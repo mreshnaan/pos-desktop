@@ -27,7 +27,9 @@ Firestore reads stay well inside free limits for a single shop.
 | Offline | Firestore `persistentLocalCache` (multi-tab) | Local cache is source for reads; writes queue offline |
 | Dev backend | Firebase Emulator Suite | Full local dev without cloud usage |
 | Styling | Tailwind CSS + shadcn/ui | Professional, keyboard-friendly components |
-| State | Zustand (cart/UI state) | Server data comes via Firestore listeners, not duplicated in a store |
+| Server state | TanStack Query (react-query) | Caching, invalidation, `useInfiniteQuery` for cursor pagination |
+| UI state | Zustand (cart/UI state) | Server data lives in TanStack Query, never duplicated in a store |
+| Tables | TanStack Table + shadcn/ui Table | One generic `DataTable` component: sorting, column defs, infinite scroll |
 | Data access | Repository layer (`src/data/repositories/`) | Screens never call Firestore directly; enables cache-first discipline, testing, future portability |
 | Forms | react-hook-form + Zod | Same Zod schemas validate forms and documents before write |
 | PDF | pdfmake | A4 invoices generated on-device; works offline; $0 |
@@ -157,8 +159,14 @@ Firestore Security Rules enforce:
 - All cashier flows work with zero connectivity: selling, printing, customer create,
   payments. Writes queue and sync automatically; increments merge safely.
 - Online/offline indicator in the app shell; queued-writes count shown when offline.
-- Cache-first discipline (free-tier guard): list screens use bounded queries + pagination;
-  reports query by date range only; no unbounded collection listeners.
+- Cache-first discipline (free-tier guard): **nothing loads a whole collection.** List
+  screens use Firestore cursor pagination (`orderBy` + `limit` + `startAfter`) through
+  TanStack `useInfiniteQuery`, rendered with infinite scroll (next page fetches when the
+  sentinel row becomes visible). All entity pickers are **searchable comboboxes**
+  (shadcn Command + Popover) that run debounced, `limit`ed prefix queries server-side and
+  paginate on scroll. Barcode scans resolve via a single `where("sku","==",…) limit 1`
+  query. Reports query by date range only. Small config data (settings, categories) may
+  use live listeners; large collections (products, customers, sales) never do.
 
 ## 10. Error Handling
 

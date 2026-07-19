@@ -31,7 +31,7 @@ Firestore reads stay well inside free limits for a single shop.
 | Data access | Repository layer (`src/data/repositories/`) | Screens never call Firestore directly; enables cache-first discipline, testing, future portability |
 | Forms | react-hook-form + Zod | Same Zod schemas validate forms and documents before write |
 | PDF | pdfmake | A4 invoices generated on-device; works offline; $0 |
-| Testing | Vitest, React Testing Library, `@firebase/rules-unit-testing` | Heaviest coverage on money math and security rules |
+| Testing | Vitest, React Testing Library, `@firebase/rules-unit-testing`, Playwright (e2e) | Heaviest coverage on money math and security rules; e2e covers full user journeys |
 | Quality | ESLint, Prettier, strict TS | |
 
 **Money rule:** all monetary amounts are stored as integer cents (e.g. LKR 1,250.50 →
@@ -178,6 +178,20 @@ Money math is where bugs cost real money — heaviest coverage there.
 - **Rules tests:** `@firebase/rules-unit-testing` against the emulator — cashier cannot read
   cost, cannot write settings, etc.
 - **Emulator-based integration:** sale batch writes stock movement + increments correctly.
+- **End-to-end (Playwright):** full user journeys against the app running on the Firebase
+  emulators (isolated, seeded data per run — never the real project). Covers the flows and
+  edge cases where regressions hurt most:
+  - login as admin and cashier; role-gated screens actually blocked
+  - full sale: search/scan → cart → discounts → pay cash with change → invoice appears in
+    history, stock decremented
+  - credit sale to a wholesale customer → dues increase → receive payment → dues clear
+  - edge cases: selling more than stock, zero/negative qty and price inputs, 100% + fixed
+    discounts, walk-in vs customer sale, tax on/off, empty-cart checkout blocked
+  - offline journey: simulate offline (network interception) → make a sale → back online →
+    data synced, invoice number unchanged
+  - purchase entry updates stock and weighted-average cost visible to admin
+  - invoice PDF generated and download triggered; template switch reflected
+  Runs headless in CI (`npm run e2e`); trace/screenshot on failure for debugging.
 
 ## 12. Project Structure
 

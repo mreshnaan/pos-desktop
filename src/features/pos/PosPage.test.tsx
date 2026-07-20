@@ -39,7 +39,7 @@ const customer = {
 };
 
 vi.mock("@/data/repositories/customers", () => ({
-  customersRepo: { searchByName: vi.fn().mockResolvedValue([customer]) },
+  customersRepo: { searchByName: vi.fn().mockImplementation(async () => [customer]) },
 }));
 vi.mock("@/data/repositories/settings", () => ({
   settingsRepo: {

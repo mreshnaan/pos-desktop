@@ -69,12 +69,6 @@ export default function PosPage() {
         cashierUid: uid!,
         prefix: invoicing.prefix,
       });
-      // If the 1.5s timeout wins the race below, `commit` keeps running in the background;
-      // a later rejection would otherwise be an unhandled promise rejection. This extra
-      // subscriber doesn't affect which promise wins the race — Promise.race still settles
-      // on whichever of `commit`/timeout resolves or rejects first, and the outer catch
-      // still sees a real commitSale failure whenever it wins the race before the timeout.
-      commit.catch(() => {});
       // Offline-safe: don't hang on server ack — the local queue is durable.
       const result = await Promise.race([
         commit,

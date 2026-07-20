@@ -25,7 +25,10 @@ export function PaymentDialog({
   const [tendered, setTendered] = useState<Cents>(0);
   const change = changeDue(grandTotalCents, tendered);
   const paid = method === "credit" ? 0 : Math.min(tendered, grandTotalCents);
-  const canConfirm = method === "credit" ? hasCustomer : tendered > 0;
+  const canConfirm =
+    method === "credit"
+      ? hasCustomer
+      : tendered >= grandTotalCents || (tendered > 0 && hasCustomer);
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>

@@ -16,6 +16,13 @@ export const app = initializeApp({
 export const auth = getAuth(app);
 export const db = initializeFirestore(app, {
   localCache: persistentLocalCache({ tabManager: persistentMultipleTabManager() }),
+  // Repository writes build payloads with `?.`/`??`, which leaves explicit
+  // `undefined` values on optional fields (Zod's `.optional()` does not strip
+  // them). Without this, Firestore throws synchronously in batch.set()/set()
+  // for the common case of an optional field being absent (e.g. a walk-in
+  // sale with no customer). Required fields can never be `undefined` after a
+  // successful schema `.parse()`, so this can't mask a missing required field.
+  ignoreUndefinedProperties: true,
 });
 
 if (import.meta.env.VITE_USE_EMULATORS === "1") {

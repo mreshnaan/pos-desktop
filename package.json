@@ -10,7 +10,9 @@
     "test": "vitest run",
     "test:watch": "vitest",
     "lint": "oxlint",
-    "format": "prettier --write ."
+    "format": "prettier --write .",
+    "emulators": "firebase emulators:start --only auth,firestore",
+    "dev:emu": "concurrently -k \"npm:emulators\" \"npm:dev\""
   },
   "dependencies": {
     "@hookform/resolvers": "^5.4.0",
@@ -48,6 +50,7 @@
     "autoprefixer": "^10.5.4",
     "concurrently": "^9.2.4",
     "cross-env": "^10.1.0",
+    "firebase-tools": "^15.24.0",
     "jsdom": "^29.1.1",
     "oxlint": "^1.71.0",
     "postcss": "^8.5.20",

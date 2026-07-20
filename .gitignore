@@ -25,3 +25,7 @@ dist-ssr
 
 # Superpowers scratch (not part of the shipped project)
 .superpowers/
+
+# Local Claude Code permission overrides (must never be shared via a repo clone)
+.claude/settings.json
+.claude/settings.local.json

@@ -3,12 +3,20 @@ import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { salesRepo, type SaleFilters } from "@/data/repositories/sales";
-import type { SaleDoc } from "@/data/schemas";
+import { settingsRepo } from "@/data/repositories/settings";
+import {
+  DEFAULT_BUSINESS,
+  DEFAULT_INVOICING,
+  type BusinessSettings,
+  type InvoicingSettings,
+  type SaleDoc,
+} from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/ui/DataTable";
 import { useDebounced } from "@/ui/useDebounced";
 import { useInfiniteList } from "@/data/useInfiniteList";
+import { downloadInvoicePdf } from "@/invoicing/printService";
 import { buildInvoiceColumns } from "./invoiceColumns";
 import { InvoiceFiltersBar } from "./InvoiceFiltersBar";
 import { InvoiceDetailDialog } from "./InvoiceDetailDialog";
@@ -20,6 +28,11 @@ export default function InvoicesPage() {
   const search = useDebounced(filter.trim());
   const [filters, setFilters] = useState<SaleFilters>({});
   const [viewing, setViewing] = useState<WithId<SaleDoc> | null>(null);
+  const [business, setBusiness] = useState<BusinessSettings>(DEFAULT_BUSINESS);
+  const [invoicing, setInvoicing] = useState<InvoicingSettings>(DEFAULT_INVOICING);
+
+  useEffect(() => settingsRepo.watchBusiness(setBusiness), []);
+  useEffect(() => settingsRepo.watchInvoicing(setInvoicing), []);
 
   // Paginated browse (infinite scroll) when not searching — filters run server-side,
   // and being part of the queryKey they reset pagination when changed:
@@ -93,7 +106,7 @@ export default function InvoicesPage() {
         open={!!viewing}
         onClose={() => setViewing(null)}
         sale={viewing}
-        onPrintA4={() => toast.info("PDF in Task 18")}
+        onPrintA4={(s) => downloadInvoicePdf(s, business, invoicing.template)}
         onPrintReceipt={() => toast.info("Receipt printing coming in Task 19")}
       />
     </div>

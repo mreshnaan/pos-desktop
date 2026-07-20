@@ -102,6 +102,7 @@ export const salesRepo = {
     for (const line of input.lines) {
       batch.update(doc(products, line.productId), {
         stockQty: increment(-line.qty),
+        stockValueCents: increment(-Math.round(line.qty * line.unitCostCents)),
         updatedAt: serverTimestamp(),
       });
       batch.set(

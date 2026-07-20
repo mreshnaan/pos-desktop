@@ -48,6 +48,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("commitSale (emulator)", (
       currency: "LKR",
       stockQty: 10,
       lowStockThreshold: 1,
+      stockValueCents: 10 * 500,
       active: true,
     });
     // Every sale now requires a customer, regardless of payment method — seed one

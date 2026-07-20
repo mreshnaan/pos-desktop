@@ -15,6 +15,7 @@ describe("schemas", () => {
       currency: "LKR",
       stockQty: 10,
       lowStockThreshold: 5,
+      stockValueCents: 900000,
       active: true,
     };
     expect(productSchema.parse(ok)).toEqual(ok);

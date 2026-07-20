@@ -1,4 +1,12 @@
-import { getDoc, getDocs, increment, limit, writeBatch } from "firebase/firestore";
+import {
+  getAggregateFromServer,
+  getDoc,
+  getDocs,
+  increment,
+  limit,
+  sum,
+  writeBatch,
+} from "firebase/firestore";
 import { productSchema, stockMovementSchema, type ProductDoc } from "@/data/schemas";
 import {
   collection,
@@ -64,7 +72,13 @@ export const productsRepo = {
     return d.exists() ? { id: d.id, ...(d.data() as ProductDoc) } : null;
   },
   async save(id: string | null, data: ProductDoc): Promise<string> {
-    const clean = parse(productSchema, { ...data, nameLower: data.name.toLowerCase() });
+    const clean = parse(productSchema, {
+      ...data,
+      nameLower: data.name.toLowerCase(),
+      // Math.round: stockQty may be fractional for weight-based units ("kg"); cents must stay int
+      // (same qty×cents rounding convention as lineSubtotal/weightedAverageCost/purchase totalCents).
+      stockValueCents: Math.round(data.stockQty * data.costPriceCents),
+    });
     const ref = id ? doc(col, id) : doc(col);
     await setDoc(ref, stamp(clean, !id), { merge: true });
     return ref.id;
@@ -72,7 +86,14 @@ export const productsRepo = {
   async deactivate(id: string): Promise<void> {
     await updateDoc(doc(col, id), { active: false, updatedAt: serverTimestamp() });
   },
+  /**
+   * Admin/infrequent flow, not the cashier hot-path — a read-then-batch race is acceptable here,
+   * same justification as purchasesRepo.record's pre-read (see comment there).
+   */
   async adjustStock(id: string, qtyDelta: number, note: string, by: string): Promise<void> {
+    const snap = await getDoc(doc(col, id));
+    if (!snap.exists()) throw new Error(`Unknown product ${id}`);
+    const { costPriceCents } = snap.data() as ProductDoc;
     const movement = parse(stockMovementSchema, {
       productId: id,
       kind: "adjustment",
@@ -82,8 +103,19 @@ export const productsRepo = {
       by,
     });
     const batch = writeBatch(db);
-    batch.update(doc(col, id), { stockQty: increment(qtyDelta), updatedAt: serverTimestamp() });
+    batch.update(doc(col, id), {
+      stockQty: increment(qtyDelta),
+      stockValueCents: increment(Math.round(qtyDelta * costPriceCents)),
+      updatedAt: serverTimestamp(),
+    });
     batch.set(doc(movements), stamp(movement, true));
     await batch.commit();
+  },
+  /** Cheap single-aggregate-read total, maintained via increment() at every stock/cost write. */
+  async getTotalStockValue(): Promise<number> {
+    const snap = await getAggregateFromServer(query(col, where("active", "==", true)), {
+      total: sum("stockValueCents"),
+    });
+    return snap.data().total;
   },
 };

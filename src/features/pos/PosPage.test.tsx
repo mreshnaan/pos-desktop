@@ -16,6 +16,7 @@ const products = [
     currency: "LKR",
     stockQty: 50,
     lowStockThreshold: 5,
+    stockValueCents: 50 * 90000,
     active: true,
   },
 ];

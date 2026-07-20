@@ -56,8 +56,17 @@ export default function ReportsPage() {
     queryFn: () => customersRepo.listWithDues(),
   });
 
-  // productsRepo.iterateAll() walks the whole catalog page by page — only worth paying for once
-  // the admin actually opens this section (see StockValuationTable's expand/collapse toggle).
+  // The grand total is now a single Firestore aggregate read (SUM over stockValueCents, DB-maintained
+  // via increment() at every stock/cost write) — cheap enough to fetch unconditionally on page load,
+  // unlike the old client-side reduce over every product. Runs eagerly, independent of the expand toggle.
+  const stockTotalQuery = useQuery({
+    queryKey: ["stock-value-total"],
+    queryFn: () => productsRepo.getTotalStockValue(),
+  });
+
+  // productsRepo.iterateAll() walks the whole catalog page by page for the per-product breakdown
+  // table — still only worth paying for once the admin actually opens this section (see
+  // StockValuationTable's expand/collapse toggle).
   const stockQuery = useQuery({
     queryKey: ["stock-valuation"],
     queryFn: () => productsRepo.iterateAll(),
@@ -149,6 +158,7 @@ export default function ReportsPage() {
         onToggle={() => setStockExpanded((v) => !v)}
         loading={stockQuery.isLoading}
         products={stockQuery.data ?? []}
+        totalValueCents={stockTotalQuery.data}
       />
     </div>
   );

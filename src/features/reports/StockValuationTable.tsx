@@ -3,23 +3,26 @@ import type { WithId } from "@/data/repositories/helpers";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MoneyText } from "@/ui/money";
-import { stockValuation } from "./reportMath";
 
 /**
  * Props-only: the walk over every product (`productsRepo.iterateAll()`) is expensive on a large
  * catalog, so ReportsPage only runs that query once this section is expanded (`expanded`/`onToggle`
  * drive a `useQuery({ enabled: expanded })` up there) — this component just renders whatever it's given.
+ * The grand total, though, comes from a cheap Firestore aggregate query (`totalValueCents`) that
+ * ReportsPage fetches eagerly, independent of this section's expand state.
  */
 export function StockValuationTable({
   expanded,
   onToggle,
   loading,
   products,
+  totalValueCents,
 }: {
   expanded: boolean;
   onToggle: () => void;
   loading: boolean;
   products: WithId<ProductDoc>[];
+  totalValueCents: number | undefined;
 }) {
   return (
     <Card>
@@ -36,7 +39,7 @@ export function StockValuationTable({
           ) : (
             <>
               <p className="mb-2 text-sm text-gray-600">
-                Total value: <MoneyText cents={stockValuation(products)} />
+                Total value: <MoneyText cents={totalValueCents ?? 0} />
               </p>
               <table className="w-full text-sm">
                 <thead>
@@ -52,7 +55,7 @@ export function StockValuationTable({
                       <td className="py-1.5">{p.name}</td>
                       <td className="text-right tabular-nums">{p.stockQty}</td>
                       <td className="text-right">
-                        <MoneyText cents={Math.max(0, p.stockQty) * p.costPriceCents} />
+                        <MoneyText cents={p.stockValueCents} />
                       </td>
                     </tr>
                   ))}

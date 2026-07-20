@@ -50,6 +50,7 @@ await setDoc("products/prod-rice", {
   currency: "LKR",
   stockQty: 50,
   lowStockThreshold: 10,
+  stockValueCents: 50 * 90000,
   active: true,
 });
 await setDoc("products/prod-cola", {
@@ -64,6 +65,7 @@ await setDoc("products/prod-cola", {
   currency: "LKR",
   stockQty: 100,
   lowStockThreshold: 20,
+  stockValueCents: 100 * 20000,
   active: true,
 });
 await setDoc("customers/cust-kamal", {

@@ -17,7 +17,7 @@ import {
 } from "@/components/ui/select";
 import { MoneyInput } from "@/ui/money";
 
-const EMPTY: Omit<ProductDoc, "nameLower"> = {
+const EMPTY: Omit<ProductDoc, "nameLower" | "stockValueCents"> = {
   name: "",
   sku: "",
   categoryId: "",
@@ -42,13 +42,13 @@ export function ProductFormDialog({
   editing: WithId<ProductDoc> | null;
   categories: WithId<CategoryDoc>[];
 }) {
-  const form = useForm<Omit<ProductDoc, "nameLower">>({
-    resolver: zodResolver(productSchema.omit({ nameLower: true })),
+  const form = useForm<Omit<ProductDoc, "nameLower" | "stockValueCents">>({
+    resolver: zodResolver(productSchema.omit({ nameLower: true, stockValueCents: true })),
     values: editing ?? EMPTY,
   });
   const err = form.formState.errors;
 
-  async function onSubmit(data: Omit<ProductDoc, "nameLower">) {
+  async function onSubmit(data: Omit<ProductDoc, "nameLower" | "stockValueCents">) {
     try {
       await productsRepo.save(editing?.id ?? null, data as ProductDoc);
       toast.success("Product saved");

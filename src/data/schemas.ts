@@ -33,6 +33,7 @@ export const productSchema = z.object({
   currency: z.literal("LKR"),
   stockQty: z.number(),
   lowStockThreshold: z.number().min(0),
+  stockValueCents: cents,
   active: z.boolean(),
 });
 

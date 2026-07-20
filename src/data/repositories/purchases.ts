@@ -67,9 +67,16 @@ export const purchasesRepo = {
         line.qty,
         line.unitCostCents,
       );
+      // Weighted-average cost changes AND stock increases in the same write, so the value delta
+      // isn't just qty*cost of the new stock — it's the full new total minus the doc's current total.
+      // Math.round each side: qty may be fractional for weight-based units, cents must stay int.
+      const newStockValueCents = Math.round((current.stockQty + line.qty) * newCost);
+      const oldStockValueCents = Math.round(current.stockQty * current.costPriceCents);
+      const deltaStockValueCents = newStockValueCents - oldStockValueCents;
       batch.update(doc(products, line.productId), {
         stockQty: increment(line.qty),
         costPriceCents: newCost,
+        stockValueCents: increment(deltaStockValueCents),
         updatedAt: serverTimestamp(),
       });
       batch.set(

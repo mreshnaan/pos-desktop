@@ -28,8 +28,18 @@ vi.mock("@/data/repositories/products", () => ({
       .mockImplementation(async (sku: string) => products.find((p) => p.sku === sku) ?? null),
   },
 }));
+const customer = {
+  id: "cust1",
+  name: "Jane Doe",
+  nameLower: "jane doe",
+  phone: "0771234567",
+  type: "retail" as const,
+  balanceCents: 0,
+  active: true,
+};
+
 vi.mock("@/data/repositories/customers", () => ({
-  customersRepo: { searchByName: vi.fn().mockResolvedValue([]) },
+  customersRepo: { searchByName: vi.fn().mockResolvedValue([customer]) },
 }));
 vi.mock("@/data/repositories/settings", () => ({
   settingsRepo: {
@@ -66,6 +76,10 @@ describe("PosPage", () => {
     await user.type(screen.getByPlaceholderText(/scan barcode/i), "1000001{Enter}");
     expect(screen.getByText("Rice 5kg")).toBeInTheDocument();
     expect(screen.getAllByText("Rs 1,100.00").length).toBeGreaterThan(0);
+
+    // A customer is required for every sale, regardless of payment method.
+    await user.click(screen.getByRole("combobox"));
+    await user.click(await screen.findByText("Jane Doe (retail)"));
 
     await user.click(screen.getByRole("button", { name: /pay/i }));
     await user.type(

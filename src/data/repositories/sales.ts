@@ -64,6 +64,7 @@ export const salesRepo = {
   /** One offline-safe batch: sale + stock decrements + movements + customer balance. */
   async commitSale(input: CommitSaleInput): Promise<{ id: string; invoiceNo: string }> {
     if (input.lines.length === 0) throw new Error("Cart is empty");
+    if (!input.customer) throw new Error("A customer is required for every sale");
     const totals = computeTotals({
       lines: input.lines,
       invoiceDiscount: input.invoiceDiscount,
@@ -71,8 +72,6 @@ export const salesRepo = {
     });
     const paidCents = Math.min(input.paidCents, totals.grandTotalCents);
     const balanceCents = totals.grandTotalCents - paidCents;
-    if ((balanceCents > 0 || input.paymentMethod === "credit") && !input.customer)
-      throw new Error("Partial or credit sales require a customer");
     const invoiceNo = nextInvoiceNo(input.prefix);
     const sale = parse(saleSchema, {
       invoiceNo,

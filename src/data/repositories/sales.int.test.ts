@@ -3,7 +3,19 @@ import { beforeAll, describe, expect, it } from "vitest";
 import { signInAnonymously } from "firebase/auth";
 import { doc, getDoc, setDoc } from "firebase/firestore";
 import { auth, db } from "@/data/firebase";
+import type { CustomerDoc } from "@/data/schemas";
+import type { WithId } from "@/data/repositories/helpers";
 import { salesRepo } from "./sales";
+
+const customer: WithId<CustomerDoc> = {
+  id: "ic1",
+  name: "Walk-in Test Customer",
+  nameLower: "walk-in test customer",
+  phone: "0770000000",
+  type: "retail",
+  balanceCents: 0,
+  active: true,
+};
 
 describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("commitSale (emulator)", () => {
   beforeAll(async () => {
@@ -38,6 +50,10 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("commitSale (emulator)", (
       lowStockThreshold: 1,
       active: true,
     });
+    // Every sale now requires a customer, regardless of payment method — seed one
+    // via setDoc the same way products/ip1 is seeded (before rules-guarded writes).
+    const { id, ...customerDoc } = customer;
+    await setDoc(doc(db, "customers", id), customerDoc);
   });
 
   it("writes sale, decrements stock, records movement", async () => {
@@ -53,7 +69,7 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("commitSale (emulator)", (
         },
       ],
       type: "retail",
-      customer: null,
+      customer,
       paidCents: 2000,
       paymentMethod: "cash",
       cashierUid: auth.currentUser!.uid,

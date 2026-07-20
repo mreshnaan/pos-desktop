@@ -25,10 +25,7 @@ export function PaymentDialog({
   const [tendered, setTendered] = useState<Cents>(0);
   const change = changeDue(grandTotalCents, tendered);
   const paid = method === "credit" ? 0 : Math.min(tendered, grandTotalCents);
-  const canConfirm =
-    method === "credit"
-      ? hasCustomer
-      : tendered >= grandTotalCents || (tendered > 0 && hasCustomer);
+  const canConfirm = hasCustomer && (method === "credit" ? true : tendered > 0);
 
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
@@ -65,8 +62,8 @@ export function PaymentDialog({
             </p>
           </div>
         )}
-        {method === "credit" && !hasCustomer && (
-          <p className="text-sm text-red-600">Select a customer to allow credit sales.</p>
+        {!hasCustomer && (
+          <p className="text-sm text-red-600">Select a customer to complete this sale.</p>
         )}
         <Button
           className="w-full"

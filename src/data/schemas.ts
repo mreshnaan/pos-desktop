@@ -23,6 +23,7 @@ export const categorySchema = z.object({
 
 export const productSchema = z.object({
   name: z.string().min(1),
+  nameLower: z.string().min(1),
   sku: z.string().min(1),
   categoryId: z.string().min(1),
   unit: z.string().min(1), // "pcs", "kg", ...
@@ -37,6 +38,7 @@ export const productSchema = z.object({
 
 export const customerSchema = z.object({
   name: z.string().min(1),
+  nameLower: z.string().min(1),
   phone: z.string().min(3),
   email: z.email().optional(),
   address: z.string().optional(),
@@ -48,6 +50,7 @@ export const customerSchema = z.object({
 
 export const supplierSchema = z.object({
   name: z.string().min(1),
+  nameLower: z.string().min(1),
   phone: z.string().optional(),
   address: z.string().optional(),
   active: z.boolean(),

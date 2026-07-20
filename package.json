@@ -9,10 +9,12 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
+    "test:int": "firebase emulators:exec --only auth,firestore \"cross-env FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 vitest run src/data/repositories/sales.int.test.ts\"",
     "lint": "oxlint",
     "format": "prettier --write .",
     "emulators": "firebase emulators:start --only auth,firestore",
-    "dev:emu": "concurrently -k \"npm:emulators\" \"npm:dev\""
+    "dev:emu": "concurrently -k \"npm:emulators\" \"npm:dev\"",
+    "seed": "node scripts/seed.mjs"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.4.0",

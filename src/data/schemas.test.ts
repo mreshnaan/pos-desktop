@@ -5,6 +5,7 @@ describe("schemas", () => {
   it("accepts a valid product and rejects negative prices/non-integer cents", () => {
     const ok = {
       name: "Rice 5kg",
+      nameLower: "rice 5kg",
       sku: "4791234567890",
       categoryId: "c1",
       unit: "pcs",

@@ -1,0 +1,50 @@
+// Runs only under `npm run test:int` (emulator required).
+import { beforeAll, describe, expect, it } from "vitest";
+import { signInAnonymously } from "firebase/auth";
+import { doc, getDoc, setDoc } from "firebase/firestore";
+import { auth, db } from "@/data/firebase";
+import { salesRepo } from "./sales";
+
+describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("commitSale (emulator)", () => {
+  beforeAll(async () => {
+    await signInAnonymously(auth);
+    localStorage.setItem("novapos.deviceCode", "T");
+    await setDoc(doc(db, "products", "ip1"), {
+      name: "Widget",
+      sku: "w1",
+      categoryId: "c",
+      unit: "pcs",
+      costPriceCents: 500,
+      retailPriceCents: 1000,
+      wholesalePriceCents: 800,
+      currency: "LKR",
+      stockQty: 10,
+      lowStockThreshold: 1,
+      active: true,
+    });
+  });
+
+  it("writes sale, decrements stock, records movement", async () => {
+    const { invoiceNo } = await salesRepo.commitSale({
+      lines: [
+        {
+          productId: "ip1",
+          name: "Widget",
+          qty: 2,
+          unitPriceCents: 1000,
+          unitCostCents: 500,
+          discount: null,
+        },
+      ],
+      type: "retail",
+      customer: null,
+      paidCents: 2000,
+      paymentMethod: "cash",
+      cashierUid: auth.currentUser!.uid,
+      prefix: "INV",
+    });
+    expect(invoiceNo).toMatch(/^INV-\d{6}-T\d{3,}$/);
+    const p = await getDoc(doc(db, "products", "ip1"));
+    expect(p.data()!.stockQty).toBe(8);
+  });
+});

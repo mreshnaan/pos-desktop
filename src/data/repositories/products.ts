@@ -44,6 +44,17 @@ export const productsRepo = {
   searchByName(prefix: string, max = 10): Promise<WithId<ProductDoc>[]> {
     return prefixSearch<ProductDoc>(col, "nameLower", prefix.toLowerCase(), max, ACTIVE);
   },
+  /** Admin-only full walk for stock valuation, page by page (never one giant read). */
+  async iterateAll(perPage = 100): Promise<WithId<ProductDoc>[]> {
+    const all: WithId<ProductDoc>[] = [];
+    let after: Cursor;
+    do {
+      const page = await this.listPage({}, after, perPage);
+      all.push(...page.rows);
+      after = page.cursor;
+    } while (after);
+    return all;
+  },
   async getBySku(sku: string): Promise<WithId<ProductDoc> | null> {
     const snap = await getDocs(query(col, where("sku", "==", sku), limit(1)));
     return snap.empty ? null : { id: snap.docs[0].id, ...(snap.docs[0].data() as ProductDoc) };

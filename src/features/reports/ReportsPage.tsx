@@ -1,3 +1,155 @@
+import { useEffect, useMemo, useState } from "react";
+import { useQuery } from "@tanstack/react-query";
+import { summariesRepo } from "@/data/repositories/summaries";
+import { customersRepo } from "@/data/repositories/customers";
+import { productsRepo } from "@/data/repositories/products";
+import { usersRepo } from "@/data/repositories/users";
+import type { UserDoc } from "@/data/schemas";
+import type { WithId } from "@/data/repositories/helpers";
+import { dateKey } from "@/domain/invoiceNumber";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
+import { mergeSummaries } from "./reportMath";
+import { SummaryCards } from "./SummaryCards";
+import { TopProductsTable } from "./TopProductsTable";
+import { CashierBreakdownTable } from "./CashierBreakdownTable";
+import { DuesTable } from "./DuesTable";
+import { StockValuationTable } from "./StockValuationTable";
+
+// <input type="date"> works in local "YYYY-MM-DD" strings; going through Date#toISOString would
+// shift the date at negative UTC offsets, so convert by hand instead.
+function toInputValue(date: Date): string {
+  const yyyy = date.getFullYear();
+  const mm = String(date.getMonth() + 1).padStart(2, "0");
+  const dd = String(date.getDate()).padStart(2, "0");
+  return `${yyyy}-${mm}-${dd}`;
+}
+
+function fromInputValue(value: string): Date {
+  const [y, m, d] = value.split("-").map(Number);
+  return new Date(y, m - 1, d);
+}
+
 export default function ReportsPage() {
-  return <h1 className="text-xl font-bold">Reports</h1>;
+  const today = useMemo(() => toInputValue(new Date()), []);
+  const [from, setFrom] = useState(today);
+  const [to, setTo] = useState(today);
+  const [stockExpanded, setStockExpanded] = useState(false);
+  const [cashiers, setCashiers] = useState<WithId<UserDoc>[]>([]);
+
+  useEffect(() => usersRepo.watchAll(setCashiers), []);
+
+  const fromKey = dateKey(fromInputValue(from));
+  const toKey = dateKey(fromInputValue(to));
+
+  // Reports read the DB-maintained summaries/{YYMMDD} day docs — a 30-day range is ≤ 30 small
+  // document reads, never a scan of raw sales.
+  const reportsQuery = useQuery({
+    queryKey: ["reports", fromKey, toKey],
+    queryFn: () => summariesRepo.getRange(fromKey, toKey),
+  });
+  const merged = useMemo(() => mergeSummaries(reportsQuery.data ?? []), [reportsQuery.data]);
+
+  const duesQuery = useQuery({
+    queryKey: ["dues"],
+    queryFn: () => customersRepo.listWithDues(),
+  });
+
+  // productsRepo.iterateAll() walks the whole catalog page by page — only worth paying for once
+  // the admin actually opens this section (see StockValuationTable's expand/collapse toggle).
+  const stockQuery = useQuery({
+    queryKey: ["stock-valuation"],
+    queryFn: () => productsRepo.iterateAll(),
+    enabled: stockExpanded,
+  });
+
+  const cashierRows = useMemo(
+    () =>
+      merged.byCashier
+        .map((c) => ({
+          ...c,
+          name: cashiers.find((u) => u.id === c.cashierUid)?.name ?? c.cashierUid,
+        }))
+        .sort((a, b) => b.revenueCents - a.revenueCents),
+    [merged.byCashier, cashiers],
+  );
+
+  return (
+    <div className="space-y-4">
+      <h1 className="text-xl font-bold">Reports</h1>
+
+      <div className="flex flex-wrap items-end gap-2">
+        <div>
+          <Label htmlFor="reportFrom" className="text-sm text-gray-600">
+            From
+          </Label>
+          <Input
+            id="reportFrom"
+            type="date"
+            value={from}
+            max={to}
+            onChange={(e) => setFrom(e.target.value || today)}
+          />
+        </div>
+        <div>
+          <Label htmlFor="reportTo" className="text-sm text-gray-600">
+            To
+          </Label>
+          <Input
+            id="reportTo"
+            type="date"
+            value={to}
+            min={from}
+            onChange={(e) => setTo(e.target.value || today)}
+          />
+        </div>
+      </div>
+
+      {reportsQuery.isLoading ? (
+        <p className="text-sm text-gray-500">Loading…</p>
+      ) : (
+        <>
+          <SummaryCards
+            salesCount={merged.salesCount}
+            revenueCents={merged.revenueCents}
+            profitCents={merged.profitCents}
+            discountCents={merged.discountCents}
+          />
+          <Card>
+            <CardHeader>
+              <CardTitle>Top products</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <TopProductsTable products={merged.topProducts} />
+            </CardContent>
+          </Card>
+          <Card>
+            <CardHeader>
+              <CardTitle>By cashier</CardTitle>
+            </CardHeader>
+            <CardContent>
+              <CashierBreakdownTable rows={cashierRows} />
+            </CardContent>
+          </Card>
+        </>
+      )}
+
+      <Card>
+        <CardHeader>
+          <CardTitle>Customer dues</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <DuesTable customers={duesQuery.data ?? []} />
+        </CardContent>
+      </Card>
+
+      <StockValuationTable
+        expanded={stockExpanded}
+        onToggle={() => setStockExpanded((v) => !v)}
+        loading={stockQuery.isLoading}
+        products={stockQuery.data ?? []}
+      />
+    </div>
+  );
 }

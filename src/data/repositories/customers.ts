@@ -1,3 +1,4 @@
+import { getDocs, limit } from "firebase/firestore";
 import { customerSchema, type CustomerDoc } from "@/data/schemas";
 import {
   collection,
@@ -7,7 +8,9 @@ import {
   orderBy,
   parse,
   prefixSearch,
+  query,
   setDoc,
+  snapshotToRows,
   stamp,
   updateDoc,
   where,
@@ -43,6 +46,13 @@ export const customersRepo = {
   },
   searchByName(prefix: string, max = 10): Promise<WithId<CustomerDoc>[]> {
     return prefixSearch<CustomerDoc>(col, "nameLower", prefix.toLowerCase(), max, ACTIVE);
+  },
+  /** Customers who owe money, worst first, bounded — reports use only (never live). */
+  async listWithDues(max = 100): Promise<WithId<CustomerDoc>[]> {
+    const snap = await getDocs(
+      query(col, where("balanceCents", ">", 0), orderBy("balanceCents", "desc"), limit(max)),
+    );
+    return snapshotToRows<CustomerDoc>(snap);
   },
   async save(id: string | null, data: CustomerDoc): Promise<string> {
     const clean = parse(customerSchema, { ...data, nameLower: data.name.toLowerCase() });

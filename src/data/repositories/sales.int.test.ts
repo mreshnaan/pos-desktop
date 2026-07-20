@@ -9,6 +9,22 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("commitSale (emulator)", (
   beforeAll(async () => {
     await signInAnonymously(auth);
     localStorage.setItem("novapos.deviceCode", "T");
+    // Real rules require an active users/{uid} doc; seed it via REST (bypasses
+    // rules with the emulator's "owner" bearer token) before any rules-guarded writes.
+    await fetch(
+      `http://127.0.0.1:8080/v1/projects/novapos-app/databases/(default)/documents/users/${auth.currentUser!.uid}`,
+      {
+        method: "PATCH",
+        headers: { "Content-Type": "application/json", Authorization: "Bearer owner" },
+        body: JSON.stringify({
+          fields: {
+            name: { stringValue: "T" },
+            role: { stringValue: "admin" },
+            active: { booleanValue: true },
+          },
+        }),
+      },
+    );
     await setDoc(doc(db, "products", "ip1"), {
       name: "Widget",
       sku: "w1",

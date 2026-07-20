@@ -1,6 +1,92 @@
 rules_version = '2';
 service cloud.firestore {
-  match /databases/{database}/documents {
-    match /{document=**} { allow read, write: if request.auth != null; }
+  match /databases/{db}/documents {
+
+    function me() {
+      return get(/databases/$(db)/documents/users/$(request.auth.uid)).data;
+    }
+    function isActive() {
+      return request.auth != null && me().active == true;
+    }
+    function isAdmin() {
+      return isActive() && me().role == 'admin';
+    }
+
+    match /users/{uid} {
+      allow read: if isActive() && (request.auth.uid == uid || isAdmin());
+      allow write: if isAdmin();
+    }
+
+    match /categories/{id} {
+      allow read: if isActive();
+      allow write: if isAdmin();
+    }
+
+    match /products/{id} {
+      allow read: if isActive();
+      allow create, delete: if isAdmin();
+      // cashiers may only change stockQty/updatedAt (sale decrements)
+      allow update: if isAdmin()
+        || (isActive() && request.resource.data.diff(resource.data)
+              .affectedKeys().hasOnly(['stockQty', 'updatedAt']));
+    }
+
+    match /customers/{id} {
+      allow read, create, update: if isActive();
+      allow delete: if isAdmin();
+    }
+
+    match /suppliers/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    match /purchases/{id} {
+      allow read, write: if isAdmin();
+    }
+
+    match /sales/{id} {
+      allow create: if isActive()
+        && request.resource.data.cashierUid == request.auth.uid
+        && request.resource.data.grandTotalCents ==
+             request.resource.data.subtotalCents
+             - request.resource.data.discountTotalCents
+             + request.resource.data.taxCents
+        && request.resource.data.grandTotalCents >= 0
+        && request.resource.data.paidCents >= 0;
+      allow read: if isAdmin() || (isActive() && resource.data.cashierUid == request.auth.uid);
+      allow update, delete: if isAdmin();
+    }
+
+    match /payments/{id} {
+      allow read, create: if isActive();
+      allow update, delete: if isAdmin();
+    }
+
+    match /stockMovements/{id} {
+      allow create: if isActive();
+      allow read: if isAdmin();
+      allow update, delete: if false;
+    }
+
+    match /settings/{docId} {
+      allow read: if isActive();
+      allow write: if isAdmin();
+    }
+
+    match /ledger/{id} {
+      allow read, create: if isActive();
+      allow update, delete: if false; // append-only
+    }
+
+    match /summaries/{day} {
+      allow read: if isAdmin();          // contains cost/profit
+      allow create, update: if isActive(); // incremented inside every sale batch
+      allow delete: if false;
+    }
+
+    match /devices/{code} {
+      allow read, create: if isActive();
+      allow update, delete: if isAdmin();
+    }
   }
 }

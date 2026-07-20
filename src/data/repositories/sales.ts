@@ -71,7 +71,7 @@ export const salesRepo = {
     });
     const paidCents = Math.min(input.paidCents, totals.grandTotalCents);
     const balanceCents = totals.grandTotalCents - paidCents;
-    if (balanceCents > 0 && !input.customer)
+    if ((balanceCents > 0 || input.paymentMethod === "credit") && !input.customer)
       throw new Error("Partial or credit sales require a customer");
     const invoiceNo = nextInvoiceNo(input.prefix);
     const sale = parse(saleSchema, {

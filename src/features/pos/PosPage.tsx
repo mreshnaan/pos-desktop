@@ -5,7 +5,9 @@ import { customersRepo } from "@/data/repositories/customers";
 import { settingsRepo } from "@/data/repositories/settings";
 import { salesRepo } from "@/data/repositories/sales";
 import {
+  DEFAULT_BUSINESS,
   DEFAULT_INVOICING,
+  type BusinessSettings,
   type CustomerDoc,
   type InvoicingSettings,
   type ProductDoc,
@@ -14,6 +16,7 @@ import type { WithId } from "@/data/repositories/helpers";
 import { useAuth } from "@/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
 import { SearchCombobox } from "@/ui/SearchCombobox";
+import { printReceipt } from "@/invoicing/printService";
 import { cartTotals, useCartStore } from "./cartStore";
 import { ProductSearch } from "./ProductSearch";
 import { CartTable } from "./CartTable";
@@ -25,10 +28,12 @@ export default function PosPage() {
   const nav = useNavigate();
   const cart = useCartStore();
   const [invoicing, setInvoicing] = useState<InvoicingSettings>(DEFAULT_INVOICING);
+  const [business, setBusiness] = useState<BusinessSettings>(DEFAULT_BUSINESS);
   const [payOpen, setPayOpen] = useState(false);
   const [busy, setBusy] = useState(false);
 
   useEffect(() => settingsRepo.watchInvoicing(setInvoicing), []);
+  useEffect(() => settingsRepo.watchBusiness(setBusiness), []);
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -74,7 +79,29 @@ export default function PosPage() {
         commit,
         new Promise<null>((res) => setTimeout(() => res(null), 1500)),
       ]);
-      toast.success(result ? `Invoice ${result.invoiceNo} saved` : "Sale saved (queued offline)");
+      const msg = result ? `Invoice ${result.invoiceNo} saved` : "Sale saved (queued offline)";
+      toast.success(
+        msg,
+        result
+          ? {
+              action: {
+                label: "Receipt",
+                onClick: () => {
+                  // Lazy fetch: don't block the success toast on a round-trip, and don't
+                  // reconstruct the SaleDoc client-side (commitSale's assembly — totals,
+                  // invoice numbering — mutates local device-sequence state and would drift
+                  // out of sync if duplicated here). The write just succeeded, so this reads
+                  // back from Firestore's persistent local cache and resolves fast/offline-safely.
+                  void (async () => {
+                    const sale = await salesRepo.get(result.id);
+                    if (sale) void printReceipt(sale, business);
+                    else toast.error("Could not find that invoice to print");
+                  })();
+                },
+              },
+            }
+          : undefined,
+      );
       cart.clear();
       setPayOpen(false);
       if (result) nav(`/invoices?justSold=${result.id}`);

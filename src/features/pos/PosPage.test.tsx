@@ -47,11 +47,16 @@ vi.mock("@/data/repositories/settings", () => ({
       cb({ template: "classic", prefix: "INV", taxEnabled: false, taxRatePct: 0, currency: "LKR" });
       return () => {};
     },
+    watchBusiness: (cb: (s: unknown) => void) => {
+      cb({ name: "My Shop" });
+      return () => {};
+    },
   },
 }));
 const commitSale = vi.fn().mockResolvedValue({ id: "s1", invoiceNo: "INV-260720-A001" });
+const get = vi.fn().mockResolvedValue(null);
 vi.mock("@/data/repositories/sales", () => ({
-  salesRepo: { commitSale: (...a: unknown[]) => commitSale(...a) },
+  salesRepo: { commitSale: (...a: unknown[]) => commitSale(...a), get: (...a: unknown[]) => get(...a) },
 }));
 vi.mock("@/auth/AuthProvider", () => ({ useAuth: () => ({ uid: "u1", isAdmin: false }) }));
 

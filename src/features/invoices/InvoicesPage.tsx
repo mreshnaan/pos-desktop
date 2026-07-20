@@ -16,7 +16,7 @@ import { Button } from "@/components/ui/button";
 import { DataTable } from "@/ui/DataTable";
 import { useDebounced } from "@/ui/useDebounced";
 import { useInfiniteList } from "@/data/useInfiniteList";
-import { downloadInvoicePdf } from "@/invoicing/printService";
+import { downloadInvoicePdf, printReceipt } from "@/invoicing/printService";
 import { buildInvoiceColumns } from "./invoiceColumns";
 import { InvoiceFiltersBar } from "./InvoiceFiltersBar";
 import { InvoiceDetailDialog } from "./InvoiceDetailDialog";
@@ -107,7 +107,7 @@ export default function InvoicesPage() {
         onClose={() => setViewing(null)}
         sale={viewing}
         onPrintA4={(s) => downloadInvoicePdf(s, business, invoicing.template)}
-        onPrintReceipt={() => toast.info("Receipt printing coming in Task 19")}
+        onPrintReceipt={(s) => void printReceipt(s, business)}
       />
     </div>
   );

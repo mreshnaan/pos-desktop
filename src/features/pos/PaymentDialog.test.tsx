@@ -1,9 +1,7 @@
-import { afterEach, describe, expect, it, vi } from "vitest";
-import { cleanup, render, screen } from "@testing-library/react";
+import { describe, expect, it, vi } from "vitest";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { PaymentDialog } from "./PaymentDialog";
-
-afterEach(cleanup);
 
 describe("PaymentDialog", () => {
   it("blocks a partial cash payment when no customer is selected", async () => {

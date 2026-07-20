@@ -32,7 +32,12 @@ service cloud.firestore {
     }
 
     match /customers/{id} {
-      allow read, create, update: if isActive();
+      allow read, create: if isActive();
+      // cashiers may edit profile/balance fields but not flip `active`
+      // (deactivation is the app's only "delete" — see products rule above)
+      allow update: if isAdmin()
+        || (isActive() && request.resource.data.diff(resource.data)
+              .affectedKeys().hasOnly(['name', 'nameLower', 'phone', 'email', 'address', 'type', 'notes', 'balanceCents', 'updatedAt']));
       allow delete: if isAdmin();
     }
 

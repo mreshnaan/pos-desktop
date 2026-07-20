@@ -34,6 +34,13 @@ beforeEach(async () => {
     await setDoc(doc(db, "products/p1"), { name: "X", stockQty: 5, retailPriceCents: 100 });
     await setDoc(doc(db, "purchases/pu1"), { totalCents: 1 });
     await setDoc(doc(db, "settings/invoicing"), { template: "classic" });
+    await setDoc(doc(db, "customers/c1"), {
+      name: "Kamal",
+      phone: "0771234567",
+      type: "retail",
+      balanceCents: 0,
+      active: true,
+    });
   });
 });
 
@@ -92,6 +99,13 @@ describe("firestore rules", () => {
     );
     await assertSucceeds(
       setDoc(doc(as("admin1"), "users/newguy"), { name: "N", role: "cashier", active: true }),
+    );
+  });
+  it("customer active flag is admin-only; balance stays cashier-writable", async () => {
+    await assertFails(updateDoc(doc(as("cash1"), "customers/c1"), { active: false }));
+    await assertSucceeds(updateDoc(doc(as("admin1"), "customers/c1"), { active: false }));
+    await assertSucceeds(
+      updateDoc(doc(as("cash1"), "customers/c1"), { balanceCents: 500, updatedAt: "now" }),
     );
   });
 });

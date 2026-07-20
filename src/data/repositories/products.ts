@@ -80,7 +80,16 @@ export const productsRepo = {
       stockValueCents: Math.round(data.stockQty * data.costPriceCents),
     });
     const ref = id ? doc(col, id) : doc(col);
-    await setDoc(ref, stamp(clean, !id), { merge: true });
+    if (id) {
+      // Editing an existing product: stockQty/stockValueCents only ever change via
+      // adjustStock/salesRepo.commitSale/purchasesRepo.record — never overwrite them here with
+      // a stale snapshot captured when the edit dialog was opened (ProductFormDialog hides the
+      // stockQty input while editing, but its stale RHF value would otherwise round-trip here).
+      const { stockQty: _stockQty, stockValueCents: _stockValueCents, ...rest } = clean;
+      await setDoc(ref, stamp(rest, false), { merge: true });
+    } else {
+      await setDoc(ref, stamp(clean, true), { merge: true });
+    }
     return ref.id;
   },
   async deactivate(id: string): Promise<void> {

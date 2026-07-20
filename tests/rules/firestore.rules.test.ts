@@ -59,6 +59,18 @@ describe("firestore rules", () => {
   it("cashier CAN decrement stock only", async () => {
     await assertSucceeds(updateDoc(doc(as("cash1"), "products/p1"), { stockQty: 4 }));
   });
+  it("cashier CAN update stockQty+stockValueCents together (sale/adjustStock write shape), but not alongside other fields", async () => {
+    await assertSucceeds(
+      updateDoc(doc(as("cash1"), "products/p1"), { stockQty: 4, stockValueCents: 400 }),
+    );
+    await assertFails(
+      updateDoc(doc(as("cash1"), "products/p1"), {
+        stockQty: 4,
+        stockValueCents: 400,
+        retailPriceCents: 999,
+      }),
+    );
+  });
   it("sale create validates totals and cashierUid", async () => {
     const base = {
       invoiceNo: "INV-1",

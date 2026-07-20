@@ -25,10 +25,10 @@ service cloud.firestore {
     match /products/{id} {
       allow read: if isActive();
       allow create, delete: if isAdmin();
-      // cashiers may only change stockQty/updatedAt (sale decrements)
+      // cashiers may only change stockQty/stockValueCents/updatedAt (sale decrements, stock adjustments)
       allow update: if isAdmin()
         || (isActive() && request.resource.data.diff(resource.data)
-              .affectedKeys().hasOnly(['stockQty', 'updatedAt']));
+              .affectedKeys().hasOnly(['stockQty', 'stockValueCents', 'updatedAt']));
     }
 
     match /customers/{id} {

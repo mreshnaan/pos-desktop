@@ -33,11 +33,13 @@
 ### Task 1: Project Scaffold & Tooling
 
 **Files:**
+
 - Create: Vite scaffold at repo root (`index.html`, `src/main.tsx`, `vite.config.ts`, `tsconfig.json`, …)
 - Create: `tailwind.config.js`, `postcss.config.js`, `src/index.css`, `.prettierrc`, `vitest.setup.ts`
 - Create: folder skeleton `src/{app,auth,domain,data/repositories,features,invoicing/templates,ui}`, `electron/`, `firebase/`
 
 **Interfaces:**
+
 - Produces: working `npm run dev`, `npm run build`, `npm run test` (Vitest, jsdom), `@/` alias, Tailwind + shadcn/ui primitives (`@/components/ui/*`), strict TS.
 
 - [ ] **Step 1: Scaffold Vite into the existing repo**
@@ -177,11 +179,13 @@ git add -A; git commit -m "chore: scaffold Vite + React + TS + Tailwind + shadcn
 ### Task 2: Firebase Setup & Emulators
 
 **Files:**
+
 - Create: `firebase.json`, `.firebaserc`, `firebase/firestore.rules` (permissive placeholder, replaced in Task 8), `firebase/firestore.indexes.json`
 - Create: `src/data/firebase.ts`, `.env.development`, `.env.production.example`
 - Modify: `package.json` (scripts), `.gitignore`
 
 **Interfaces:**
+
 - Produces: `db` (Firestore with persistent multi-tab cache), `auth` exports from `@/data/firebase`; `npm run emulators` starts Auth+Firestore emulators; env flag `VITE_USE_EMULATORS=1` routes the SDK at them.
 
 - [ ] **Step 1: Install Firebase CLI and init files**
@@ -194,13 +198,20 @@ npm i -D firebase-tools
 
 ```json
 {
-  "firestore": { "rules": "firebase/firestore.rules", "indexes": "firebase/firestore.indexes.json" },
+  "firestore": {
+    "rules": "firebase/firestore.rules",
+    "indexes": "firebase/firestore.indexes.json"
+  },
   "emulators": {
     "auth": { "port": 9099 },
     "firestore": { "port": 8080 },
     "ui": { "enabled": true, "port": 4000 }
   },
-  "hosting": { "public": "dist", "ignore": ["**/.*"], "rewrites": [{ "source": "**", "destination": "/index.html" }] }
+  "hosting": {
+    "public": "dist",
+    "ignore": ["**/.*"],
+    "rewrites": [{ "source": "**", "destination": "/index.html" }]
+  }
 }
 ```
 
@@ -301,10 +312,12 @@ git add -A; git commit -m "feat: firebase init with persistent offline cache + e
 ### Task 3: Domain — Money Utilities (TDD)
 
 **Files:**
+
 - Create: `src/domain/money.ts`
 - Test: `src/domain/money.test.ts`
 
 **Interfaces:**
+
 - Produces (exact signatures — later tasks depend on these):
   - `type Cents = number`
   - `interface CurrencyInfo { code: string; symbol: string; decimals: number }`, `const LKR: CurrencyInfo`
@@ -439,10 +452,12 @@ git add src/domain; git commit -m "feat(domain): money utils - integer cents, LK
 ### Task 4: Domain — Sale Totals, Tax, Change, Profit (TDD)
 
 **Files:**
+
 - Create: `src/domain/sale.ts`
 - Test: `src/domain/sale.test.ts`
 
 **Interfaces:**
+
 - Consumes: `Cents`, `Discount`, `discountAmount`, `percentOf`, `assertCents` from `@/domain/money`.
 - Produces:
   - `interface SaleLine { productId: string; name: string; qty: number; unitPriceCents: Cents; unitCostCents: Cents; discount?: Discount | null }`
@@ -592,7 +607,10 @@ export function changeDue(grandTotalCents: Cents, tenderedCents: Cents): Cents {
   return Math.max(0, tenderedCents - grandTotalCents);
 }
 
-export function paymentStatus(grandTotalCents: Cents, paidCents: Cents): "paid" | "partial" | "credit" {
+export function paymentStatus(
+  grandTotalCents: Cents,
+  paidCents: Cents,
+): "paid" | "partial" | "credit" {
   if (paidCents >= grandTotalCents) return "paid";
   if (paidCents > 0) return "partial";
   return "credit";
@@ -614,10 +632,12 @@ git add src/domain; git commit -m "feat(domain): sale totals, discount cascade, 
 ### Task 5: Domain — Weighted Cost, Price Tier, Invoice Numbering (TDD)
 
 **Files:**
+
 - Create: `src/domain/costing.ts`, `src/domain/pricing.ts`, `src/domain/invoiceNumber.ts`
 - Test: `src/domain/costing.test.ts`, `src/domain/pricing.test.ts`, `src/domain/invoiceNumber.test.ts`
 
 **Interfaces:**
+
 - Produces:
   - `weightedAverageCost(oldQty: number, oldCostCents: Cents, addQty: number, addCostCents: Cents): Cents`
   - `pickUnitPrice(p: { retailPriceCents: Cents; wholesalePriceCents: Cents }, customerType: "retail" | "wholesale"): Cents`
@@ -681,8 +701,14 @@ describe("invoice numbering", () => {
   });
   it("increments within the same day and resets on a new day", () => {
     expect(nextDeviceSeq(null, "260720")).toEqual({ dateKey: "260720", seq: 1 });
-    expect(nextDeviceSeq({ dateKey: "260720", seq: 14 }, "260720")).toEqual({ dateKey: "260720", seq: 15 });
-    expect(nextDeviceSeq({ dateKey: "260719", seq: 99 }, "260720")).toEqual({ dateKey: "260720", seq: 1 });
+    expect(nextDeviceSeq({ dateKey: "260720", seq: 14 }, "260720")).toEqual({
+      dateKey: "260720",
+      seq: 15,
+    });
+    expect(nextDeviceSeq({ dateKey: "260719", seq: 99 }, "260720")).toEqual({
+      dateKey: "260720",
+      seq: 1,
+    });
   });
 });
 ```
@@ -735,7 +761,12 @@ export function dateKey(date: Date): string {
   return `${yy}${mm}${dd}`;
 }
 
-export function formatInvoiceNo(prefix: string, date: Date, deviceCode: string, seq: number): string {
+export function formatInvoiceNo(
+  prefix: string,
+  date: Date,
+  deviceCode: string,
+  seq: number,
+): string {
   return `${prefix}-${dateKey(date)}-${deviceCode}${String(seq).padStart(3, "0")}`;
 }
 
@@ -763,10 +794,12 @@ git add src/domain; git commit -m "feat(domain): weighted average cost, price ti
 ### Task 6: Zod Schemas & Document Types
 
 **Files:**
+
 - Create: `src/data/schemas.ts`
 - Test: `src/data/schemas.test.ts`
 
 **Interfaces:**
+
 - Consumes: nothing (Zod only; keep Firebase out of this file so domain tests can use it).
 - Produces (schemas + inferred types used by every repository and form):
   - `userSchema` → `UserDoc { name: string; role: "admin" | "cashier"; active: boolean }`
@@ -793,9 +826,17 @@ import { productSchema, saleSchema } from "./schemas";
 describe("schemas", () => {
   it("accepts a valid product and rejects negative prices/non-integer cents", () => {
     const ok = {
-      name: "Rice 5kg", sku: "4791234567890", categoryId: "c1", unit: "pcs",
-      costPriceCents: 90000, retailPriceCents: 110000, wholesalePriceCents: 100000,
-      currency: "LKR", stockQty: 10, lowStockThreshold: 5, active: true,
+      name: "Rice 5kg",
+      sku: "4791234567890",
+      categoryId: "c1",
+      unit: "pcs",
+      costPriceCents: 90000,
+      retailPriceCents: 110000,
+      wholesalePriceCents: 100000,
+      currency: "LKR",
+      stockQty: 10,
+      lowStockThreshold: 5,
+      active: true,
     };
     expect(productSchema.parse(ok)).toEqual(ok);
     expect(() => productSchema.parse({ ...ok, retailPriceCents: -1 })).toThrow();
@@ -803,15 +844,36 @@ describe("schemas", () => {
   });
   it("rejects a sale whose grand total is inconsistent", () => {
     const sale = {
-      invoiceNo: "INV-260720-A001", type: "retail",
-      lines: [{ productId: "p1", name: "X", qty: 1, unitPriceCents: 1000, unitCostCents: 500, discount: null }],
-      subtotalCents: 1000, lineDiscountCents: 0, invoiceDiscountCents: 0, discountTotalCents: 0,
-      taxCents: 0, grandTotalCents: 999, currency: "LKR",
-      paidCents: 999, balanceCents: 0, paymentMethod: "cash", status: "paid",
-      cashierUid: "u1", date: "2026-07-20T10:00:00.000Z",
+      invoiceNo: "INV-260720-A001",
+      type: "retail",
+      lines: [
+        {
+          productId: "p1",
+          name: "X",
+          qty: 1,
+          unitPriceCents: 1000,
+          unitCostCents: 500,
+          discount: null,
+        },
+      ],
+      subtotalCents: 1000,
+      lineDiscountCents: 0,
+      invoiceDiscountCents: 0,
+      discountTotalCents: 0,
+      taxCents: 0,
+      grandTotalCents: 999,
+      currency: "LKR",
+      paidCents: 999,
+      balanceCents: 0,
+      paymentMethod: "cash",
+      status: "paid",
+      cashierUid: "u1",
+      date: "2026-07-20T10:00:00.000Z",
     };
     expect(() => saleSchema.parse(sale)).toThrow(/grand total/i);
-    expect(saleSchema.parse({ ...sale, grandTotalCents: 1000, paidCents: 1000 }).invoiceNo).toBe("INV-260720-A001");
+    expect(saleSchema.parse({ ...sale, grandTotalCents: 1000, paidCents: 1000 }).invoiceNo).toBe(
+      "INV-260720-A001",
+    );
   });
 });
 ```
@@ -925,10 +987,9 @@ export const saleSchema = z
     cashierUid: z.string().min(1),
     date: isoDate,
   })
-  .refine(
-    (s) => s.grandTotalCents === s.subtotalCents - s.discountTotalCents + s.taxCents,
-    { message: "grand total inconsistent with subtotal/discounts/tax" },
-  )
+  .refine((s) => s.grandTotalCents === s.subtotalCents - s.discountTotalCents + s.taxCents, {
+    message: "grand total inconsistent with subtotal/discounts/tax",
+  })
   .refine((s) => s.balanceCents === Math.max(0, s.grandTotalCents - s.paidCents), {
     message: "balance inconsistent",
   });
@@ -994,9 +1055,9 @@ export type LedgerDoc = z.infer<typeof ledgerSchema>;
 export interface DailySummaryDoc {
   salesCount: number;
   revenueCents: number;
-  netCents: number;      // subtotal - discounts (tax excluded)
+  netCents: number; // subtotal - discounts (tax excluded)
   costCents: number;
-  profitCents: number;   // netCents - costCents
+  profitCents: number; // netCents - costCents
   discountCents: number;
   taxCents: number;
   byCashier: Record<string, { count: number; revenueCents: number }>;
@@ -1026,11 +1087,13 @@ git add src/data; git commit -m "feat(data): zod schemas + inferred types for al
 ### Task 7: Repository Layer
 
 **Files:**
+
 - Create: `src/data/repositories/helpers.ts`, `categories.ts`, `products.ts`, `customers.ts`, `suppliers.ts`, `purchases.ts`, `sales.ts`, `payments.ts`, `ledger.ts`, `summaries.ts`, `settings.ts`, `users.ts`, `devices.ts` (all under `src/data/repositories/`)
 - Create: `scripts/seed.mjs` (emulator seed: admin + cashier users, categories, products, customers)
 - Test: `src/data/repositories/sales.int.test.ts` (runs only under emulator)
 
 **Interfaces:**
+
 - Consumes: `db`, `auth` from `@/data/firebase`; schemas from `@/data/schemas`; `computeTotals`, `paymentStatus` from `@/domain/sale`; `weightedAverageCost` from `@/domain/costing`; `formatInvoiceNo`, `dateKey`, `nextDeviceSeq` from `@/domain/invoiceNumber`.
 - Produces (signatures used by every feature screen):
   - `type WithId<T> = T & { id: string }`
@@ -1056,15 +1119,38 @@ git add src/data; git commit -m "feat(data): zod schemas + inferred types for al
 
 ```ts
 import {
-  addDoc, collection, deleteField, doc, onSnapshot, orderBy, query,
-  serverTimestamp, setDoc, updateDoc, where, type Unsubscribe,
+  addDoc,
+  collection,
+  deleteField,
+  doc,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  type Unsubscribe,
 } from "firebase/firestore";
 import type { ZodType } from "zod";
 import { db } from "@/data/firebase";
 
 export type WithId<T> = T & { id: string };
 export type Watcher<T> = (rows: WithId<T>[]) => void;
-export { db, addDoc, collection, doc, onSnapshot, orderBy, query, serverTimestamp, setDoc, updateDoc, where, deleteField };
+export {
+  db,
+  addDoc,
+  collection,
+  doc,
+  onSnapshot,
+  orderBy,
+  query,
+  serverTimestamp,
+  setDoc,
+  updateDoc,
+  where,
+  deleteField,
+};
 export type { Unsubscribe };
 
 export function stamp<T extends object>(data: T, isNew: boolean) {
@@ -1088,13 +1174,22 @@ export function nowIso(): string {
 
 // ---- Cursor pagination + prefix search (free-tier guard: nothing loads whole collections) ----
 import {
-  endAt, getDocs, limit, startAfter, startAt,
-  type QueryConstraint, type QueryDocumentSnapshot, type CollectionReference,
+  endAt,
+  getDocs,
+  limit,
+  startAfter,
+  startAt,
+  type QueryConstraint,
+  type QueryDocumentSnapshot,
+  type CollectionReference,
 } from "firebase/firestore";
 
 export type Cursor = QueryDocumentSnapshot | null | undefined;
 export type { QueryConstraint };
-export interface Page<T> { rows: WithId<T>[]; cursor: QueryDocumentSnapshot | null }
+export interface Page<T> {
+  rows: WithId<T>[];
+  cursor: QueryDocumentSnapshot | null;
+}
 
 export async function fetchPage<T>(
   col: CollectionReference,
@@ -1118,7 +1213,14 @@ export async function prefixSearch<T>(
   max = 10,
   extra: QueryConstraint[] = [],
 ): Promise<WithId<T>[]> {
-  const q = query(col, ...extra, orderBy(field), startAt(prefix), endAt(prefix + "\uf8ff"), limit(max));
+  const q = query(
+    col,
+    ...extra,
+    orderBy(field),
+    startAt(prefix),
+    endAt(prefix + "\uf8ff"),
+    limit(max),
+  );
   return snapshotToRows<T>(await getDocs(q));
 }
 ```
@@ -1132,8 +1234,21 @@ export async function prefixSearch<T>(
 ```ts
 import { categorySchema, type CategoryDoc } from "@/data/schemas";
 import {
-  collection, db, doc, onSnapshot, orderBy, parse, query, setDoc, snapshotToRows,
-  stamp, updateDoc, where, type Unsubscribe, type Watcher, serverTimestamp,
+  collection,
+  db,
+  doc,
+  onSnapshot,
+  orderBy,
+  parse,
+  query,
+  setDoc,
+  snapshotToRows,
+  stamp,
+  updateDoc,
+  where,
+  type Unsubscribe,
+  type Watcher,
+  serverTimestamp,
 } from "./helpers";
 
 const col = collection(db, "categories");
@@ -1161,9 +1276,21 @@ export const categoriesRepo = {
 // customers.ts
 import { customerSchema, type CustomerDoc } from "@/data/schemas";
 import {
-  collection, db, doc, fetchPage, orderBy, parse, prefixSearch, setDoc,
-  stamp, updateDoc, where, serverTimestamp,
-  type Cursor, type Page, type WithId,
+  collection,
+  db,
+  doc,
+  fetchPage,
+  orderBy,
+  parse,
+  prefixSearch,
+  setDoc,
+  stamp,
+  updateDoc,
+  where,
+  serverTimestamp,
+  type Cursor,
+  type Page,
+  type WithId,
 } from "./helpers";
 
 const col = collection(db, "customers");
@@ -1175,7 +1302,11 @@ export interface CustomerFilters {
 }
 
 export const customersRepo = {
-  listPage(filters: CustomerFilters = {}, after?: Cursor, pageSize = 25): Promise<Page<CustomerDoc>> {
+  listPage(
+    filters: CustomerFilters = {},
+    after?: Cursor,
+    pageSize = 25,
+  ): Promise<Page<CustomerDoc>> {
     const cs: QueryConstraint[] = [...ACTIVE];
     if (filters.type) cs.push(where("type", "==", filters.type));
     if (filters.duesOnly) {
@@ -1204,9 +1335,21 @@ export const customersRepo = {
 // suppliers.ts — identical shape to customers.ts with supplierSchema / "suppliers":
 import { supplierSchema, type SupplierDoc } from "@/data/schemas";
 import {
-  collection, db, doc, fetchPage, orderBy, parse, prefixSearch, setDoc,
-  stamp, updateDoc, where, serverTimestamp,
-  type Cursor, type Page, type WithId,
+  collection,
+  db,
+  doc,
+  fetchPage,
+  orderBy,
+  parse,
+  prefixSearch,
+  setDoc,
+  stamp,
+  updateDoc,
+  where,
+  serverTimestamp,
+  type Cursor,
+  type Page,
+  type WithId,
 } from "./helpers";
 
 const col = collection(db, "suppliers");
@@ -1239,9 +1382,24 @@ export const suppliersRepo = {
 import { getDoc, getDocs, increment, limit, writeBatch } from "firebase/firestore";
 import { productSchema, stockMovementSchema, type ProductDoc } from "@/data/schemas";
 import {
-  collection, db, doc, fetchPage, nowIso, orderBy, parse, prefixSearch, query,
-  setDoc, snapshotToRows, stamp, updateDoc, where, serverTimestamp,
-  type Cursor, type Page, type WithId,
+  collection,
+  db,
+  doc,
+  fetchPage,
+  nowIso,
+  orderBy,
+  parse,
+  prefixSearch,
+  query,
+  setDoc,
+  snapshotToRows,
+  stamp,
+  updateDoc,
+  where,
+  serverTimestamp,
+  type Cursor,
+  type Page,
+  type WithId,
 } from "./helpers";
 
 const col = collection(db, "products");
@@ -1273,7 +1431,7 @@ export const productsRepo = {
   },
   async get(id: string): Promise<WithId<ProductDoc> | null> {
     const d = await getDoc(doc(col, id));
-    return d.exists() ? ({ id: d.id, ...(d.data() as ProductDoc) }) : null;
+    return d.exists() ? { id: d.id, ...(d.data() as ProductDoc) } : null;
   },
   async save(id: string | null, data: ProductDoc): Promise<string> {
     const clean = parse(productSchema, { ...data, nameLower: data.name.toLowerCase() });
@@ -1286,7 +1444,12 @@ export const productsRepo = {
   },
   async adjustStock(id: string, qtyDelta: number, note: string, by: string): Promise<void> {
     const movement = parse(stockMovementSchema, {
-      productId: id, kind: "adjustment", qtyDelta, note, date: nowIso(), by,
+      productId: id,
+      kind: "adjustment",
+      qtyDelta,
+      note,
+      date: nowIso(),
+      by,
     });
     const batch = writeBatch(db);
     batch.update(doc(col, id), { stockQty: increment(qtyDelta), updatedAt: serverTimestamp() });
@@ -1304,12 +1467,23 @@ export const productsRepo = {
 import { getDoc, increment, writeBatch } from "firebase/firestore";
 import { weightedAverageCost } from "@/domain/costing";
 import {
-  purchaseSchema, stockMovementSchema,
-  type ProductDoc, type PurchaseDoc,
+  purchaseSchema,
+  stockMovementSchema,
+  type ProductDoc,
+  type PurchaseDoc,
 } from "@/data/schemas";
 import {
-  collection, db, doc, fetchPage, nowIso, orderBy, parse, stamp,
-  serverTimestamp, type Cursor, type Page,
+  collection,
+  db,
+  doc,
+  fetchPage,
+  nowIso,
+  orderBy,
+  parse,
+  stamp,
+  serverTimestamp,
+  type Cursor,
+  type Page,
 } from "./helpers";
 
 const col = collection(db, "purchases");
@@ -1317,7 +1491,10 @@ const products = collection(db, "products");
 const movements = collection(db, "stockMovements");
 
 export interface PurchaseLineInput {
-  productId: string; name: string; qty: number; unitCostCents: number;
+  productId: string;
+  name: string;
+  qty: number;
+  unitCostCents: number;
 }
 
 export const purchasesRepo = {
@@ -1326,13 +1503,18 @@ export const purchasesRepo = {
    * affected product docs directly (cache-first getDoc; purchases are an
    * online/admin flow, so the read-then-batch race is acceptable).
    */
-  async record(
-    input: { supplierId?: string; lines: PurchaseLineInput[]; by: string },
-  ): Promise<string> {
+  async record(input: {
+    supplierId?: string;
+    lines: PurchaseLineInput[];
+    by: string;
+  }): Promise<string> {
     const totalCents = input.lines.reduce((s, l) => s + Math.round(l.qty * l.unitCostCents), 0);
     const purchase = parse(purchaseSchema, {
-      supplierId: input.supplierId, lines: input.lines, totalCents,
-      date: nowIso(), createdBy: input.by,
+      supplierId: input.supplierId,
+      lines: input.lines,
+      totalCents,
+      date: nowIso(),
+      createdBy: input.by,
     });
     const currentDocs = await Promise.all(
       input.lines.map(async (l) => ({ line: l, snap: await getDoc(doc(products, l.productId)) })),
@@ -1344,17 +1526,30 @@ export const purchasesRepo = {
       if (!snap.exists()) throw new Error(`Unknown product ${line.productId}`);
       const current = snap.data() as ProductDoc;
       const newCost = weightedAverageCost(
-        current.stockQty, current.costPriceCents, line.qty, line.unitCostCents,
+        current.stockQty,
+        current.costPriceCents,
+        line.qty,
+        line.unitCostCents,
       );
       batch.update(doc(products, line.productId), {
         stockQty: increment(line.qty),
         costPriceCents: newCost,
         updatedAt: serverTimestamp(),
       });
-      batch.set(doc(movements), stamp(parse(stockMovementSchema, {
-        productId: line.productId, kind: "purchase", qtyDelta: line.qty,
-        refId: pRef.id, date: nowIso(), by: input.by,
-      }), true));
+      batch.set(
+        doc(movements),
+        stamp(
+          parse(stockMovementSchema, {
+            productId: line.productId,
+            kind: "purchase",
+            qtyDelta: line.qty,
+            refId: pRef.id,
+            date: nowIso(),
+            by: input.by,
+          }),
+          true,
+        ),
+      );
     }
     await batch.commit();
     return pRef.id;
@@ -1403,11 +1598,30 @@ import { getDoc, getDocs, increment, limit, writeBatch } from "firebase/firestor
 import type { Cents, Discount } from "@/domain/money";
 import { computeTotals, paymentStatus, type SaleLine } from "@/domain/sale";
 import { dateKey, formatInvoiceNo, nextDeviceSeq } from "@/domain/invoiceNumber";
-import { ledgerSchema, saleSchema, stockMovementSchema, type CustomerDoc, type SaleDoc } from "@/data/schemas";
+import {
+  ledgerSchema,
+  saleSchema,
+  stockMovementSchema,
+  type CustomerDoc,
+  type SaleDoc,
+} from "@/data/schemas";
 import type { QueryConstraint } from "firebase/firestore";
 import {
-  collection, db, doc, fetchPage, nowIso, orderBy, parse, query, snapshotToRows, stamp,
-  serverTimestamp, where, type Cursor, type Page, type WithId,
+  collection,
+  db,
+  doc,
+  fetchPage,
+  nowIso,
+  orderBy,
+  parse,
+  query,
+  snapshotToRows,
+  stamp,
+  serverTimestamp,
+  where,
+  type Cursor,
+  type Page,
+  type WithId,
 } from "./helpers";
 
 const col = collection(db, "sales");
@@ -1420,8 +1634,10 @@ const SEQ_KEY = "novapos.deviceSeq";
 export function nextInvoiceNo(prefix: string): string {
   const deviceCode = localStorage.getItem("novapos.deviceCode") ?? "X";
   const today = dateKey(new Date());
-  const stored = JSON.parse(localStorage.getItem(SEQ_KEY) ?? "null") as
-    | { dateKey: string; seq: number } | null;
+  const stored = JSON.parse(localStorage.getItem(SEQ_KEY) ?? "null") as {
+    dateKey: string;
+    seq: number;
+  } | null;
   const next = nextDeviceSeq(stored, today);
   localStorage.setItem(SEQ_KEY, JSON.stringify(next));
   return formatInvoiceNo(prefix, new Date(), deviceCode, next.seq);
@@ -1484,10 +1700,20 @@ export const salesRepo = {
         stockQty: increment(-line.qty),
         updatedAt: serverTimestamp(),
       });
-      batch.set(doc(movements), stamp(parse(stockMovementSchema, {
-        productId: line.productId, kind: "sale", qtyDelta: -line.qty,
-        refId: sRef.id, date: nowIso(), by: input.cashierUid,
-      }), true));
+      batch.set(
+        doc(movements),
+        stamp(
+          parse(stockMovementSchema, {
+            productId: line.productId,
+            kind: "sale",
+            qtyDelta: -line.qty,
+            refId: sRef.id,
+            date: nowIso(),
+            by: input.cashierUid,
+          }),
+          true,
+        ),
+      );
     }
     if (balanceCents > 0 && input.customer) {
       batch.update(doc(customers, input.customer.id), {
@@ -1497,39 +1723,62 @@ export const salesRepo = {
     }
     // Ledger entry (write-time; statements are a single query, no client-side merging)
     if (input.customer) {
-      batch.set(doc(collection(db, "ledger")), stamp(parse(ledgerSchema, {
-        customerId: input.customer.id, kind: "sale", refId: sRef.id,
-        label: `Invoice ${invoiceNo}`, amountCents: sale.grandTotalCents, date: sale.date,
-      }), true));
+      batch.set(
+        doc(collection(db, "ledger")),
+        stamp(
+          parse(ledgerSchema, {
+            customerId: input.customer.id,
+            kind: "sale",
+            refId: sRef.id,
+            label: `Invoice ${invoiceNo}`,
+            amountCents: sale.grandTotalCents,
+            date: sale.date,
+          }),
+          true,
+        ),
+      );
     }
     // Day summary (DB-maintained aggregates; reports read 1 small doc per day)
     const net = sale.subtotalCents - sale.discountTotalCents;
-    batch.set(doc(collection(db, "summaries"), dateKey(new Date())), {
-      salesCount: increment(1),
-      revenueCents: increment(sale.grandTotalCents),
-      netCents: increment(net),
-      costCents: increment(totals.costTotalCents),
-      profitCents: increment(net - totals.costTotalCents),
-      discountCents: increment(sale.discountTotalCents),
-      taxCents: increment(sale.taxCents),
-      byCashier: { [input.cashierUid]: {
-        count: increment(1), revenueCents: increment(sale.grandTotalCents),
-      } },
-      products: Object.fromEntries(input.lines.map((l) => [l.productId, {
-        name: l.name, qty: increment(l.qty),
-        revenueCents: increment(Math.round(l.qty * l.unitPriceCents)),
-      }])),
-      updatedAt: serverTimestamp(),
-    }, { merge: true });
+    batch.set(
+      doc(collection(db, "summaries"), dateKey(new Date())),
+      {
+        salesCount: increment(1),
+        revenueCents: increment(sale.grandTotalCents),
+        netCents: increment(net),
+        costCents: increment(totals.costTotalCents),
+        profitCents: increment(net - totals.costTotalCents),
+        discountCents: increment(sale.discountTotalCents),
+        taxCents: increment(sale.taxCents),
+        byCashier: {
+          [input.cashierUid]: {
+            count: increment(1),
+            revenueCents: increment(sale.grandTotalCents),
+          },
+        },
+        products: Object.fromEntries(
+          input.lines.map((l) => [
+            l.productId,
+            {
+              name: l.name,
+              qty: increment(l.qty),
+              revenueCents: increment(Math.round(l.qty * l.unitPriceCents)),
+            },
+          ]),
+        ),
+        updatedAt: serverTimestamp(),
+      },
+      { merge: true },
+    );
 
     await batch.commit();
     return { id: sRef.id, invoiceNo };
   },
 
   async listRange(fromIso: string, toIso: string): Promise<WithId<SaleDoc>[]> {
-    const snap = await getDocs(query(
-      col, where("date", ">=", fromIso), where("date", "<=", toIso), orderBy("date", "desc"),
-    ));
+    const snap = await getDocs(
+      query(col, where("date", ">=", fromIso), where("date", "<=", toIso), orderBy("date", "desc")),
+    );
     return snapshotToRows<SaleDoc>(snap);
   },
   listPage(filters: SaleFilters = {}, after?: Cursor, pageSize = 25): Promise<Page<SaleDoc>> {
@@ -1548,7 +1797,7 @@ export const salesRepo = {
   },
   async get(id: string): Promise<WithId<SaleDoc> | null> {
     const d = await getDoc(doc(col, id));
-    return d.exists() ? ({ id: d.id, ...(d.data() as SaleDoc) }) : null;
+    return d.exists() ? { id: d.id, ...(d.data() as SaleDoc) } : null;
   },
 };
 
@@ -1557,7 +1806,7 @@ export interface SaleFilters {
   customerId?: string;
   cashierUid?: string;
   dateFrom?: string; // ISO
-  dateTo?: string;   // ISO
+  dateTo?: string; // ISO
 }
 ```
 
@@ -1571,8 +1820,18 @@ export interface SaleFilters {
 import { getDocs, increment, writeBatch } from "firebase/firestore";
 import { paymentSchema, type PaymentDoc } from "@/data/schemas";
 import {
-  collection, db, doc, nowIso, orderBy, parse, query, snapshotToRows, stamp,
-  serverTimestamp, where, type WithId,
+  collection,
+  db,
+  doc,
+  nowIso,
+  orderBy,
+  parse,
+  query,
+  snapshotToRows,
+  stamp,
+  serverTimestamp,
+  where,
+  type WithId,
 } from "./helpers";
 
 const col = collection(db, "payments");
@@ -1580,11 +1839,19 @@ const customers = collection(db, "customers");
 
 export const paymentsRepo = {
   async receive(input: {
-    customerId: string; amountCents: number; method: "cash" | "card"; by: string; saleId?: string;
+    customerId: string;
+    amountCents: number;
+    method: "cash" | "card";
+    by: string;
+    saleId?: string;
   }): Promise<void> {
     const payment = parse(paymentSchema, {
-      customerId: input.customerId, saleId: input.saleId, amountCents: input.amountCents,
-      method: input.method, date: nowIso(), receivedBy: input.by,
+      customerId: input.customerId,
+      saleId: input.saleId,
+      amountCents: input.amountCents,
+      method: input.method,
+      date: nowIso(),
+      receivedBy: input.by,
     });
     const batch = writeBatch(db);
     const pRef = doc(col);
@@ -1594,10 +1861,20 @@ export const paymentsRepo = {
       updatedAt: serverTimestamp(),
     });
     // Write-time ledger entry — statements never merge collections client-side
-    batch.set(doc(collection(db, "ledger")), stamp(parse(ledgerSchema, {
-      customerId: input.customerId, kind: "payment", refId: pRef.id,
-      label: `Payment (${input.method})`, amountCents: -input.amountCents, date: payment.date,
-    }), true));
+    batch.set(
+      doc(collection(db, "ledger")),
+      stamp(
+        parse(ledgerSchema, {
+          customerId: input.customerId,
+          kind: "payment",
+          refId: pRef.id,
+          label: `Payment (${input.method})`,
+          amountCents: -input.amountCents,
+          date: payment.date,
+        }),
+        true,
+      ),
+    );
     await batch.commit();
   },
 };
@@ -1610,17 +1887,17 @@ export const paymentsRepo = {
 ```ts
 // ledger.ts — single-query customer statement, paginated
 import { ledgerSchema, type LedgerDoc } from "@/data/schemas";
-import {
-  collection, db, fetchPage, orderBy, where,
-  type Cursor, type Page,
-} from "./helpers";
+import { collection, db, fetchPage, orderBy, where, type Cursor, type Page } from "./helpers";
 
 const col = collection(db, "ledger");
 
 export const ledgerRepo = {
   listForCustomer(customerId: string, after?: Cursor, pageSize = 25): Promise<Page<LedgerDoc>> {
     return fetchPage<LedgerDoc>(
-      col, [where("customerId", "==", customerId), orderBy("date", "desc")], after, pageSize,
+      col,
+      [where("customerId", "==", customerId), orderBy("date", "desc")],
+      after,
+      pageSize,
     );
   },
 };
@@ -1636,10 +1913,14 @@ const col = collection(db, "summaries");
 
 export const summariesRepo = {
   async getRange(fromKey: string, toKey: string): Promise<WithId<DailySummaryDoc>[]> {
-    const snap = await getDocs(query(
-      col, where(documentId(), ">=", fromKey), where(documentId(), "<=", toKey),
-      orderBy(documentId()),
-    ));
+    const snap = await getDocs(
+      query(
+        col,
+        where(documentId(), ">=", fromKey),
+        where(documentId(), "<=", toKey),
+        orderBy(documentId()),
+      ),
+    );
     return snapshotToRows<DailySummaryDoc>(snap);
   },
 };
@@ -1651,9 +1932,12 @@ export const summariesRepo = {
 
 ```ts
 import {
-  businessSettingsSchema, invoicingSettingsSchema,
-  DEFAULT_BUSINESS, DEFAULT_INVOICING,
-  type BusinessSettings, type InvoicingSettings,
+  businessSettingsSchema,
+  invoicingSettingsSchema,
+  DEFAULT_BUSINESS,
+  DEFAULT_INVOICING,
+  type BusinessSettings,
+  type InvoicingSettings,
 } from "@/data/schemas";
 import { collection, db, doc, onSnapshot, parse, setDoc, type Unsubscribe } from "./helpers";
 
@@ -1662,11 +1946,13 @@ const col = collection(db, "settings");
 export const settingsRepo = {
   watchBusiness(cb: (s: BusinessSettings) => void): Unsubscribe {
     return onSnapshot(doc(col, "business"), (d) =>
-      cb(d.exists() ? (d.data() as BusinessSettings) : DEFAULT_BUSINESS));
+      cb(d.exists() ? (d.data() as BusinessSettings) : DEFAULT_BUSINESS),
+    );
   },
   watchInvoicing(cb: (s: InvoicingSettings) => void): Unsubscribe {
     return onSnapshot(doc(col, "invoicing"), (d) =>
-      cb(d.exists() ? (d.data() as InvoicingSettings) : DEFAULT_INVOICING));
+      cb(d.exists() ? (d.data() as InvoicingSettings) : DEFAULT_INVOICING),
+    );
   },
   async saveBusiness(d: BusinessSettings): Promise<void> {
     await setDoc(doc(col, "business"), parse(businessSettingsSchema, d));
@@ -1682,14 +1968,26 @@ export const settingsRepo = {
 ```ts
 import { initializeApp, deleteApp } from "firebase/app";
 import {
-  connectAuthEmulator, createUserWithEmailAndPassword, getAuth, signOut,
+  connectAuthEmulator,
+  createUserWithEmailAndPassword,
+  getAuth,
+  signOut,
 } from "firebase/auth";
 import { getDoc } from "firebase/firestore";
 import { app } from "@/data/firebase";
 import { userSchema, type UserDoc } from "@/data/schemas";
 import {
-  collection, db, doc, onSnapshot, parse, setDoc, snapshotToRows, stamp,
-  type Unsubscribe, type Watcher, type WithId,
+  collection,
+  db,
+  doc,
+  onSnapshot,
+  parse,
+  setDoc,
+  snapshotToRows,
+  stamp,
+  type Unsubscribe,
+  type Watcher,
+  type WithId,
 } from "./helpers";
 
 const col = collection(db, "users");
@@ -1700,11 +1998,12 @@ export const usersRepo = {
   },
   watch(uid: string, cb: (u: WithId<UserDoc> | null) => void): Unsubscribe {
     return onSnapshot(doc(col, uid), (d) =>
-      cb(d.exists() ? ({ id: d.id, ...(d.data() as UserDoc) }) : null));
+      cb(d.exists() ? { id: d.id, ...(d.data() as UserDoc) } : null),
+    );
   },
   async get(uid: string): Promise<WithId<UserDoc> | null> {
     const d = await getDoc(doc(col, uid));
-    return d.exists() ? ({ id: d.id, ...(d.data() as UserDoc) }) : null;
+    return d.exists() ? { id: d.id, ...(d.data() as UserDoc) } : null;
   },
   async save(uid: string, data: UserDoc): Promise<void> {
     await setDoc(doc(col, uid), stamp(parse(userSchema, data), false), { merge: true });
@@ -1738,11 +2037,11 @@ const FS = "http://127.0.0.1:8080";
 const PROJECT = "novapos-app";
 
 async function createUser(email, password) {
-  const r = await fetch(
-    `${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo`,
-    { method: "POST", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ email, password, returnSecureToken: true }) },
-  );
+  const r = await fetch(`${AUTH}/identitytoolkit.googleapis.com/v1/accounts:signUp?key=demo`, {
+    method: "POST",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ email, password, returnSecureToken: true }),
+  });
   const j = await r.json();
   if (!j.localId) throw new Error(`seed user failed: ${JSON.stringify(j)}`);
   return j.localId;
@@ -1758,11 +2057,11 @@ function fsValue(v) {
 
 async function setDoc(path, data) {
   const fields = Object.fromEntries(Object.entries(data).map(([k, v]) => [k, fsValue(v)]));
-  const r = await fetch(
-    `${FS}/v1/projects/${PROJECT}/databases/(default)/documents/${path}`,
-    { method: "PATCH", headers: { "Content-Type": "application/json" },
-      body: JSON.stringify({ fields }) },
-  );
+  const r = await fetch(`${FS}/v1/projects/${PROJECT}/databases/(default)/documents/${path}`, {
+    method: "PATCH",
+    headers: { "Content-Type": "application/json" },
+    body: JSON.stringify({ fields }),
+  });
   if (!r.ok) throw new Error(`setDoc ${path}: ${await r.text()}`);
 }
 
@@ -1773,22 +2072,45 @@ await setDoc(`users/${cashierUid}`, { name: "Cashier", role: "cashier", active: 
 await setDoc("categories/cat-grocery", { name: "Grocery", sortOrder: 1, active: true });
 await setDoc("categories/cat-drinks", { name: "Drinks", sortOrder: 2, active: true });
 await setDoc("products/prod-rice", {
-  name: "Rice 5kg", sku: "1000001", categoryId: "cat-grocery", unit: "pcs",
-  costPriceCents: 90000, retailPriceCents: 110000, wholesalePriceCents: 100000,
-  currency: "LKR", stockQty: 50, lowStockThreshold: 10, active: true,
+  name: "Rice 5kg",
+  sku: "1000001",
+  categoryId: "cat-grocery",
+  unit: "pcs",
+  costPriceCents: 90000,
+  retailPriceCents: 110000,
+  wholesalePriceCents: 100000,
+  currency: "LKR",
+  stockQty: 50,
+  lowStockThreshold: 10,
+  active: true,
 });
 await setDoc("products/prod-cola", {
-  name: "Cola 1L", sku: "1000002", categoryId: "cat-drinks", unit: "pcs",
-  costPriceCents: 20000, retailPriceCents: 28000, wholesalePriceCents: 25000,
-  currency: "LKR", stockQty: 100, lowStockThreshold: 20, active: true,
+  name: "Cola 1L",
+  sku: "1000002",
+  categoryId: "cat-drinks",
+  unit: "pcs",
+  costPriceCents: 20000,
+  retailPriceCents: 28000,
+  wholesalePriceCents: 25000,
+  currency: "LKR",
+  stockQty: 100,
+  lowStockThreshold: 20,
+  active: true,
 });
 await setDoc("customers/cust-kamal", {
-  name: "Kamal Stores", phone: "0771234567", type: "wholesale",
-  balanceCents: 0, active: true,
+  name: "Kamal Stores",
+  phone: "0771234567",
+  type: "wholesale",
+  balanceCents: 0,
+  active: true,
 });
 await setDoc("settings/business", { name: "Nova Mart", address: "Colombo", phone: "011-1234567" });
 await setDoc("settings/invoicing", {
-  template: "classic", prefix: "INV", taxEnabled: false, taxRatePct: 0, currency: "LKR",
+  template: "classic",
+  prefix: "INV",
+  taxEnabled: false,
+  taxRatePct: 0,
+  currency: "LKR",
 });
 console.log("Seeded:", { adminUid, cashierUid });
 ```
@@ -1812,17 +2134,38 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("commitSale (emulator)", (
     await signInAnonymously(auth);
     localStorage.setItem("novapos.deviceCode", "T");
     await setDoc(doc(db, "products", "ip1"), {
-      name: "Widget", sku: "w1", categoryId: "c", unit: "pcs",
-      costPriceCents: 500, retailPriceCents: 1000, wholesalePriceCents: 800,
-      currency: "LKR", stockQty: 10, lowStockThreshold: 1, active: true,
+      name: "Widget",
+      sku: "w1",
+      categoryId: "c",
+      unit: "pcs",
+      costPriceCents: 500,
+      retailPriceCents: 1000,
+      wholesalePriceCents: 800,
+      currency: "LKR",
+      stockQty: 10,
+      lowStockThreshold: 1,
+      active: true,
     });
   });
 
   it("writes sale, decrements stock, records movement", async () => {
     const { invoiceNo } = await salesRepo.commitSale({
-      lines: [{ productId: "ip1", name: "Widget", qty: 2, unitPriceCents: 1000, unitCostCents: 500, discount: null }],
-      type: "retail", customer: null, paidCents: 2000, paymentMethod: "cash",
-      cashierUid: auth.currentUser!.uid, prefix: "INV",
+      lines: [
+        {
+          productId: "ip1",
+          name: "Widget",
+          qty: 2,
+          unitPriceCents: 1000,
+          unitCostCents: 500,
+          discount: null,
+        },
+      ],
+      type: "retail",
+      customer: null,
+      paidCents: 2000,
+      paymentMethod: "cash",
+      cashierUid: auth.currentUser!.uid,
+      prefix: "INV",
     });
     expect(invoiceNo).toMatch(/^INV-\d{6}-T\d{3,}$/);
     const p = await getDoc(doc(db, "products", "ip1"));
@@ -1834,7 +2177,9 @@ describe.skipIf(!process.env.FIRESTORE_EMULATOR_HOST)("commitSale (emulator)", (
 Add script (uses permissive placeholder rules from Task 2 — Task 8 test setup keeps this working via its own rules loading):
 
 ```json
-{ "test:int": "firebase emulators:exec --only auth,firestore \"cross-env FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 vitest run src/data/repositories/sales.int.test.ts\"" }
+{
+  "test:int": "firebase emulators:exec --only auth,firestore \"cross-env FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 vitest run src/data/repositories/sales.int.test.ts\""
+}
 ```
 
 - [ ] **Step 8: Run everything**
@@ -1857,11 +2202,13 @@ git add -A; git commit -m "feat(data): repository layer with offline-safe batche
 ### Task 8: Firestore Security Rules + Rules Tests
 
 **Files:**
+
 - Modify: `firebase/firestore.rules` (replace the placeholder)
 - Test: `tests/rules/firestore.rules.test.ts`
 - Modify: `package.json` (scripts), `vite.config.ts` (exclude `tests/` from unit run)
 
 **Interfaces:**
+
 - Consumes: collection layout from Task 7; role model from spec §3/§8.
 - Produces: enforced rules; `npm run test:rules`.
 
@@ -1976,7 +2323,9 @@ npm i -D @firebase/rules-unit-testing
 import { readFileSync } from "node:fs";
 import { afterAll, beforeAll, beforeEach, describe, expect, it } from "vitest";
 import {
-  assertFails, assertSucceeds, initializeTestEnvironment,
+  assertFails,
+  assertSucceeds,
+  initializeTestEnvironment,
   type RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
 import { doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
@@ -1986,10 +2335,16 @@ let env: RulesTestEnvironment;
 beforeAll(async () => {
   env = await initializeTestEnvironment({
     projectId: "novapos-rules-test",
-    firestore: { rules: readFileSync("firebase/firestore.rules", "utf8"), host: "127.0.0.1", port: 8080 },
+    firestore: {
+      rules: readFileSync("firebase/firestore.rules", "utf8"),
+      host: "127.0.0.1",
+      port: 8080,
+    },
   });
 });
-afterAll(async () => { await env.cleanup(); });
+afterAll(async () => {
+  await env.cleanup();
+});
 
 beforeEach(async () => {
   await env.clearFirestore();
@@ -2021,15 +2376,28 @@ describe("firestore rules", () => {
   });
   it("sale create validates totals and cashierUid", async () => {
     const base = {
-      invoiceNo: "INV-1", type: "retail", lines: [], subtotalCents: 1000,
-      lineDiscountCents: 0, invoiceDiscountCents: 0, discountTotalCents: 100,
-      taxCents: 0, grandTotalCents: 900, currency: "LKR", paidCents: 900,
-      balanceCents: 0, paymentMethod: "cash", status: "paid",
-      cashierUid: "cash1", date: "2026-07-20T00:00:00.000Z",
+      invoiceNo: "INV-1",
+      type: "retail",
+      lines: [],
+      subtotalCents: 1000,
+      lineDiscountCents: 0,
+      invoiceDiscountCents: 0,
+      discountTotalCents: 100,
+      taxCents: 0,
+      grandTotalCents: 900,
+      currency: "LKR",
+      paidCents: 900,
+      balanceCents: 0,
+      paymentMethod: "cash",
+      status: "paid",
+      cashierUid: "cash1",
+      date: "2026-07-20T00:00:00.000Z",
     };
     await assertSucceeds(setDoc(doc(as("cash1"), "sales/s1"), base));
     await assertFails(setDoc(doc(as("cash1"), "sales/s2"), { ...base, grandTotalCents: 950 }));
-    await assertFails(setDoc(doc(as("cash1"), "sales/s3"), { ...base, cashierUid: "someone-else" }));
+    await assertFails(
+      setDoc(doc(as("cash1"), "sales/s3"), { ...base, cashierUid: "someone-else" }),
+    );
   });
   it("cashier reads own sales only; admin reads all", async () => {
     await env.withSecurityRulesDisabled(async (ctx) => {
@@ -2041,8 +2409,12 @@ describe("firestore rules", () => {
     await assertSucceeds(getDoc(doc(as("admin1"), "sales/theirs")));
   });
   it("only admin manages users", async () => {
-    await assertFails(setDoc(doc(as("cash1"), "users/newguy"), { name: "N", role: "admin", active: true }));
-    await assertSucceeds(setDoc(doc(as("admin1"), "users/newguy"), { name: "N", role: "cashier", active: true }));
+    await assertFails(
+      setDoc(doc(as("cash1"), "users/newguy"), { name: "N", role: "admin", active: true }),
+    );
+    await assertSucceeds(
+      setDoc(doc(as("admin1"), "users/newguy"), { name: "N", role: "cashier", active: true }),
+    );
   });
 });
 ```
@@ -2050,7 +2422,9 @@ describe("firestore rules", () => {
 Exclude from the default unit run — in `vite.config.ts` `test.include` already limits to `src/**`; add script:
 
 ```json
-{ "test:rules": "firebase emulators:exec --only firestore \"vitest run tests/rules --environment node\"" }
+{
+  "test:rules": "firebase emulators:exec --only firestore \"vitest run tests/rules --environment node\""
+}
 ```
 
 - [ ] **Step 3: Run** — `npm run test:rules` → Expected: all rules tests PASS.
@@ -2061,11 +2435,17 @@ Exclude from the default unit run — in `vite.config.ts` `test.include` already
 // in beforeAll, before other writes:
 await fetch(
   `http://127.0.0.1:8080/v1/projects/novapos-app/databases/(default)/documents/users/${auth.currentUser!.uid}`,
-  { method: "PATCH",
+  {
+    method: "PATCH",
     headers: { "Content-Type": "application/json", Authorization: "Bearer owner" },
-    body: JSON.stringify({ fields: {
-      name: { stringValue: "T" }, role: { stringValue: "admin" }, active: { booleanValue: true },
-    } }) },
+    body: JSON.stringify({
+      fields: {
+        name: { stringValue: "T" },
+        role: { stringValue: "admin" },
+        active: { booleanValue: true },
+      },
+    }),
+  },
 );
 ```
 
@@ -2082,10 +2462,12 @@ git add -A; git commit -m "feat(security): role-based firestore rules + rules te
 ### Task 9: Auth — Login, Session, Role Guard
 
 **Files:**
+
 - Create: `src/auth/AuthProvider.tsx`, `src/auth/LoginPage.tsx`, `src/auth/RequireRole.tsx`
 - Test: `src/auth/AuthProvider.test.tsx`
 
 **Interfaces:**
+
 - Consumes: `auth` from `@/data/firebase`, `usersRepo`, `devicesRepo`.
 - Produces:
   - `useAuth(): { user: WithId<UserDoc> | null; uid: string | null; loading: boolean; isAdmin: boolean; signIn(email, password): Promise<void>; signOutUser(): Promise<void> }`
@@ -2120,10 +2502,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const [user, setUser] = useState<WithId<UserDoc> | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(() => onAuthStateChanged(auth, (u) => {
-    setUid(u?.uid ?? null);
-    if (!u) { setUser(null); setLoading(false); }
-  }), []);
+  useEffect(
+    () =>
+      onAuthStateChanged(auth, (u) => {
+        setUid(u?.uid ?? null);
+        if (!u) {
+          setUser(null);
+          setLoading(false);
+        }
+      }),
+    [],
+  );
 
   useEffect(() => {
     if (!uid) return;
@@ -2136,10 +2525,16 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   }, [uid]);
 
   const value: AuthCtx = {
-    user, uid, loading,
+    user,
+    uid,
+    loading,
     isAdmin: user?.role === "admin",
-    async signIn(email, password) { await signInWithEmailAndPassword(auth, email, password); },
-    async signOutUser() { await signOut(auth); },
+    async signIn(email, password) {
+      await signInWithEmailAndPassword(auth, email, password);
+    },
+    async signOutUser() {
+      await signOut(auth);
+    },
   };
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
@@ -2171,7 +2566,8 @@ export default function LoginPage() {
 
   async function submit(e: React.FormEvent) {
     e.preventDefault();
-    setBusy(true); setError("");
+    setBusy(true);
+    setError("");
     try {
       await signIn(email, password);
       nav("/");
@@ -2188,14 +2584,28 @@ export default function LoginPage() {
         <h1 className="text-xl font-bold">NovaPOS</h1>
         <div>
           <Label htmlFor="email">Email</Label>
-          <Input id="email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required />
+          <Input
+            id="email"
+            type="email"
+            value={email}
+            onChange={(e) => setEmail(e.target.value)}
+            required
+          />
         </div>
         <div>
           <Label htmlFor="password">Password</Label>
-          <Input id="password" type="password" value={password} onChange={(e) => setPassword(e.target.value)} required />
+          <Input
+            id="password"
+            type="password"
+            value={password}
+            onChange={(e) => setPassword(e.target.value)}
+            required
+          />
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
-        <Button type="submit" className="w-full" disabled={busy}>{busy ? "Signing in…" : "Sign in"}</Button>
+        <Button type="submit" className="w-full" disabled={busy}>
+          {busy ? "Signing in…" : "Sign in"}
+        </Button>
       </form>
     </div>
   );
@@ -2236,7 +2646,10 @@ import { MemoryRouter } from "react-router-dom";
 
 vi.mock("@/data/firebase", () => ({ auth: {}, db: {}, app: { options: {} } }));
 vi.mock("firebase/auth", () => ({
-  onAuthStateChanged: (_a: unknown, cb: (u: { uid: string } | null) => void) => { cb(null); return () => {}; },
+  onAuthStateChanged: (_a: unknown, cb: (u: { uid: string } | null) => void) => {
+    cb(null);
+    return () => {};
+  },
   signInWithEmailAndPassword: vi.fn(),
   signOut: vi.fn(),
 }));
@@ -2251,7 +2664,9 @@ describe("RequireAuth", () => {
     render(
       <MemoryRouter initialEntries={["/"]}>
         <AuthProvider>
-          <RequireAuth><div>secret</div></RequireAuth>
+          <RequireAuth>
+            <div>secret</div>
+          </RequireAuth>
         </AuthProvider>
       </MemoryRouter>,
     );
@@ -2273,10 +2688,12 @@ git add src/auth; git commit -m "feat(auth): login, session provider, role guard
 ### Task 10: App Shell, Routing, Error Boundary, Online Indicator
 
 **Files:**
+
 - Create: `src/app/router.tsx`, `src/app/Layout.tsx`, `src/app/ErrorBoundary.tsx`, `src/app/OnlineIndicator.tsx`, `src/app/nav.ts`
 - Modify: `src/main.tsx`, `src/App.tsx` (delete; router replaces it)
 
 **Interfaces:**
+
 - Consumes: `AuthProvider`, `RequireAuth`, `RequireRole`, `useAuth`.
 - Produces: routes `/login, /, /pos, /products, /categories, /customers, /suppliers, /purchases, /invoices, /reports, /settings`; feature pages are lazy-loaded default exports at `@/features/<name>/<Name>Page` (later tasks must match those paths); `NAV_ITEMS` list filtered by role.
 
@@ -2291,7 +2708,11 @@ npx shadcn@latest add tabs form textarea switch separator
 `src/app/nav.ts`:
 
 ```ts
-export interface NavItem { to: string; label: string; adminOnly: boolean }
+export interface NavItem {
+  to: string;
+  label: string;
+  adminOnly: boolean;
+}
 export const NAV_ITEMS: NavItem[] = [
   { to: "/", label: "Dashboard", adminOnly: false },
   { to: "/pos", label: "POS", adminOnly: false },
@@ -2318,7 +2739,10 @@ export function OnlineIndicator() {
     const down = () => setOnline(false);
     window.addEventListener("online", up);
     window.addEventListener("offline", down);
-    return () => { window.removeEventListener("online", up); window.removeEventListener("offline", down); };
+    return () => {
+      window.removeEventListener("online", up);
+      window.removeEventListener("offline", down);
+    };
   }, []);
   return (
     <span
@@ -2338,15 +2762,22 @@ import { Component, type ReactNode } from "react";
 
 export class ErrorBoundary extends Component<{ children: ReactNode }, { error: Error | null }> {
   state = { error: null as Error | null };
-  static getDerivedStateFromError(error: Error) { return { error }; }
+  static getDerivedStateFromError(error: Error) {
+    return { error };
+  }
   render() {
     if (this.state.error) {
       return (
         <div className="p-8">
           <h1 className="text-xl font-bold text-red-600">Something went wrong</h1>
           <p className="mt-2 text-sm text-gray-600">{String(this.state.error)}</p>
-          <button className="mt-4 rounded bg-gray-900 px-4 py-2 text-white"
-            onClick={() => { this.setState({ error: null }); location.assign("/"); }}>
+          <button
+            className="mt-4 rounded bg-gray-900 px-4 py-2 text-white"
+            onClick={() => {
+              this.setState({ error: null });
+              location.assign("/");
+            }}
+          >
             Back to Dashboard
           </button>
         </div>
@@ -2376,16 +2807,25 @@ export default function Layout() {
         <div className="mb-4 px-2 text-lg font-bold">NovaPOS</div>
         <nav className="flex-1 space-y-1">
           {NAV_ITEMS.filter((i) => !i.adminOnly || isAdmin).map((i) => (
-            <NavLink key={i.to} to={i.to} end={i.to === "/"}
+            <NavLink
+              key={i.to}
+              to={i.to}
+              end={i.to === "/"}
               className={({ isActive }) =>
-                `block rounded px-2 py-1.5 text-sm ${isActive ? "bg-gray-700" : "hover:bg-gray-800"}`}>
+                `block rounded px-2 py-1.5 text-sm ${isActive ? "bg-gray-700" : "hover:bg-gray-800"}`
+              }
+            >
               {i.label}
             </NavLink>
           ))}
         </nav>
         <div className="space-y-2 px-2 text-xs">
-          <div>{user?.name} ({user?.role})</div>
-          <Button variant="secondary" size="sm" onClick={() => void signOutUser()}>Sign out</Button>
+          <div>
+            {user?.name} ({user?.role})
+          </div>
+          <Button variant="secondary" size="sm" onClick={() => void signOutUser()}>
+            Sign out
+          </Button>
         </div>
       </aside>
       <main className="flex-1 bg-gray-50">
@@ -2393,7 +2833,9 @@ export default function Layout() {
           <OnlineIndicator />
         </header>
         <ErrorBoundary>
-          <div className="p-4"><Outlet /></div>
+          <div className="p-4">
+            <Outlet />
+          </div>
         </ErrorBoundary>
       </main>
       <Toaster richColors position="top-right" />
@@ -2423,13 +2865,19 @@ const InvoicesPage = lazy(() => import("@/features/invoices/InvoicesPage"));
 const ReportsPage = lazy(() => import("@/features/reports/ReportsPage"));
 const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"));
 
-const wrap = (el: React.ReactNode) => <Suspense fallback={<div className="p-8">Loading…</div>}>{el}</Suspense>;
+const wrap = (el: React.ReactNode) => (
+  <Suspense fallback={<div className="p-8">Loading…</div>}>{el}</Suspense>
+);
 const admin = (el: React.ReactNode) => wrap(<RequireRole role="admin">{el}</RequireRole>);
 
 const router = createBrowserRouter([
   { path: "/login", element: wrap(<LoginPage />) },
   {
-    element: <RequireAuth><Layout /></RequireAuth>,
+    element: (
+      <RequireAuth>
+        <Layout />
+      </RequireAuth>
+    ),
     children: [
       { path: "/", element: wrap(<DashboardPage />) },
       { path: "/pos", element: wrap(<PosPage />) },
@@ -2471,7 +2919,9 @@ import { AppRouter } from "@/app/router";
 import "./index.css";
 
 ReactDOM.createRoot(document.getElementById("root")!).render(
-  <React.StrictMode><AppRouter /></React.StrictMode>,
+  <React.StrictMode>
+    <AppRouter />
+  </React.StrictMode>,
 );
 ```
 
@@ -2498,11 +2948,13 @@ git add -A; git commit -m "feat(app): shell, role-aware nav, routing, error boun
 ### Task 11: Shared Data Components + Categories Feature (CRUD exemplar)
 
 **Files:**
+
 - Create: `src/ui/money.tsx`, `src/ui/DataTable.tsx`, `src/ui/SearchCombobox.tsx`, `src/ui/useDebounced.ts`, `src/data/useInfiniteList.ts`
 - Create: `src/features/categories/CategoriesPage.tsx` (replace placeholder), `CategoryFormDialog.tsx`
 - Test: `src/ui/DataTable.test.tsx`
 
 **Interfaces:**
+
 - Consumes: `categoriesRepo`, `categorySchema`, TanStack Table/Query, shadcn `Table/Dialog/Command/Popover`, `toast` from sonner.
 - Produces (shared by every later feature):
   - `DataTable<T>({ columns: ColumnDef<T, any>[]; data: T[]; onEndReached?: () => void; loadingMore?: boolean })` — TanStack Table rendered with shadcn Table; when `onEndReached` is set, an `IntersectionObserver` sentinel row triggers the next page (infinite scroll)
@@ -2526,19 +2978,26 @@ export function MoneyText({ cents }: { cents: Cents }) {
 }
 
 /** Edits in rupees ("1250.50"), reports integer cents via onCents. */
-export const MoneyInput = forwardRef<HTMLInputElement, {
-  valueCents: number;
-  onCents: (c: Cents) => void;
-  id?: string;
-  disabled?: boolean;
-}>(function MoneyInput({ valueCents, onCents, ...rest }, ref) {
+export const MoneyInput = forwardRef<
+  HTMLInputElement,
+  {
+    valueCents: number;
+    onCents: (c: Cents) => void;
+    id?: string;
+    disabled?: boolean;
+  }
+>(function MoneyInput({ valueCents, onCents, ...rest }, ref) {
   return (
     <Input
       ref={ref}
       inputMode="decimal"
       defaultValue={valueCents ? (valueCents / 100).toFixed(2) : ""}
       onChange={(e) => {
-        try { onCents(toCents(e.target.value || "0")); } catch { /* keep last valid */ }
+        try {
+          onCents(toCents(e.target.value || "0"));
+        } catch {
+          /* keep last valid */
+        }
       }}
       {...rest}
     />
@@ -2585,14 +3044,22 @@ export function useInfiniteList<T>(key: QueryKey, fetcher: (after?: Cursor) => P
 
 ```tsx
 import { useEffect, useRef } from "react";
+import { flexRender, getCoreRowModel, useReactTable, type ColumnDef } from "@tanstack/react-table";
 import {
-  flexRender, getCoreRowModel, useReactTable, type ColumnDef,
-} from "@tanstack/react-table";
-import {
-  Table, TableBody, TableCell, TableHead, TableHeader, TableRow,
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
 } from "@/components/ui/table";
 
-export function DataTable<T>({ columns, data, onEndReached, loadingMore }: {
+export function DataTable<T>({
+  columns,
+  data,
+  onEndReached,
+  loadingMore,
+}: {
   columns: ColumnDef<T, any>[];
   data: T[];
   onEndReached?: () => void;
@@ -2603,7 +3070,9 @@ export function DataTable<T>({ columns, data, onEndReached, loadingMore }: {
 
   useEffect(() => {
     if (!onEndReached || !sentinel.current) return;
-    const obs = new IntersectionObserver((es) => { if (es[0].isIntersecting) onEndReached(); });
+    const obs = new IntersectionObserver((es) => {
+      if (es[0].isIntersecting) onEndReached();
+    });
     obs.observe(sentinel.current);
     return () => obs.disconnect();
   }, [onEndReached]);
@@ -2633,9 +3102,11 @@ export function DataTable<T>({ columns, data, onEndReached, loadingMore }: {
             </TableRow>
           ))}
           {data.length === 0 && (
-            <TableRow><TableCell colSpan={columns.length} className="py-8 text-center text-gray-400">
-              No records
-            </TableCell></TableRow>
+            <TableRow>
+              <TableCell colSpan={columns.length} className="py-8 text-center text-gray-400">
+                No records
+              </TableCell>
+            </TableRow>
           )}
         </TableBody>
       </Table>
@@ -2653,13 +3124,22 @@ import { useEffect, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
-  Command, CommandEmpty, CommandInput, CommandItem, CommandList,
+  Command,
+  CommandEmpty,
+  CommandInput,
+  CommandItem,
+  CommandList,
 } from "@/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "@/components/ui/popover";
 import { useDebounced } from "./useDebounced";
 
 export function SearchCombobox<T extends { id: string }>({
-  value, onSelect, search, getLabel, placeholder = "Search…", allowClear,
+  value,
+  onSelect,
+  search,
+  getLabel,
+  placeholder = "Search…",
+  allowClear,
 }: {
   value: T | null;
   onSelect: (v: T | null) => void;
@@ -2678,7 +3158,9 @@ export function SearchCombobox<T extends { id: string }>({
     enabled: open, // fetch only while open; "" prefix = first page
   });
 
-  useEffect(() => { if (!open) setTerm(""); }, [open]);
+  useEffect(() => {
+    if (!open) setTerm("");
+  }, [open]);
 
   return (
     <Popover open={open} onOpenChange={setOpen}>
@@ -2693,11 +3175,24 @@ export function SearchCombobox<T extends { id: string }>({
           <CommandList>
             <CommandEmpty>{isFetching ? "Searching…" : "No results"}</CommandEmpty>
             {allowClear && value && (
-              <CommandItem onSelect={() => { onSelect(null); setOpen(false); }}>— Clear —</CommandItem>
+              <CommandItem
+                onSelect={() => {
+                  onSelect(null);
+                  setOpen(false);
+                }}
+              >
+                — Clear —
+              </CommandItem>
             )}
             {options.map((o) => (
-              <CommandItem key={o.id} value={o.id}
-                onSelect={() => { onSelect(o); setOpen(false); }}>
+              <CommandItem
+                key={o.id}
+                value={o.id}
+                onSelect={() => {
+                  onSelect(o);
+                  setOpen(false);
+                }}
+              >
                 {getLabel(o)}
               </CommandItem>
             ))}
@@ -2717,7 +3212,10 @@ import { render, screen } from "@testing-library/react";
 import type { ColumnDef } from "@tanstack/react-table";
 import { DataTable } from "./DataTable";
 
-interface Row { id: string; name: string }
+interface Row {
+  id: string;
+  name: string;
+}
 const columns: ColumnDef<Row, any>[] = [{ accessorKey: "name", header: "Name" }];
 
 describe("DataTable", () => {
@@ -2730,11 +3228,18 @@ describe("DataTable", () => {
   it("calls onEndReached when sentinel intersects", () => {
     const cb = vi.fn();
     let trigger: (e: { isIntersecting: boolean }[]) => void = () => {};
-    vi.stubGlobal("IntersectionObserver", class {
-      constructor(f: typeof trigger) { trigger = f; }
-      observe() { trigger([{ isIntersecting: true }]); }
-      disconnect() {}
-    });
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(f: typeof trigger) {
+          trigger = f;
+        }
+        observe() {
+          trigger([{ isIntersecting: true }]);
+        }
+        disconnect() {}
+      },
+    );
     render(<DataTable columns={columns} data={[]} onEndReached={cb} />);
     expect(cb).toHaveBeenCalled();
     vi.unstubAllGlobals();
@@ -2758,7 +3263,11 @@ import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/u
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 
-export function CategoryFormDialog({ open, onClose, editing }: {
+export function CategoryFormDialog({
+  open,
+  onClose,
+  editing,
+}: {
   open: boolean;
   onClose: () => void;
   editing: WithId<CategoryDoc> | null;
@@ -2777,7 +3286,9 @@ export function CategoryFormDialog({ open, onClose, editing }: {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
-        <DialogHeader><DialogTitle>{editing ? "Edit category" : "New category"}</DialogTitle></DialogHeader>
+        <DialogHeader>
+          <DialogTitle>{editing ? "Edit category" : "New category"}</DialogTitle>
+        </DialogHeader>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3">
           <div>
             <Label htmlFor="name">Name</Label>
@@ -2788,9 +3299,15 @@ export function CategoryFormDialog({ open, onClose, editing }: {
           </div>
           <div>
             <Label htmlFor="sortOrder">Sort order</Label>
-            <Input id="sortOrder" type="number" {...form.register("sortOrder", { valueAsNumber: true })} />
+            <Input
+              id="sortOrder"
+              type="number"
+              {...form.register("sortOrder", { valueAsNumber: true })}
+            />
           </div>
-          <Button type="submit" disabled={form.formState.isSubmitting}>Save</Button>
+          <Button type="submit" disabled={form.formState.isSubmitting}>
+            Save
+          </Button>
         </form>
       </DialogContent>
     </Dialog>
@@ -2818,32 +3335,60 @@ export default function CategoriesPage() {
 
   useEffect(() => categoriesRepo.watchAll(setRows), []);
 
-  const columns = useMemo<ColumnDef<WithId<CategoryDoc>, any>[]>(() => [
-    { accessorKey: "name", header: "Name" },
-    { accessorKey: "sortOrder", header: "Order" },
-    {
-      id: "actions", header: "",
-      cell: ({ row }) => (
-        <div className="space-x-2 text-right">
-          <Button size="sm" variant="outline"
-            onClick={() => { setEditing(row.original); setDialogOpen(true); }}>Edit</Button>
-          <Button size="sm" variant="destructive"
-            onClick={() => void categoriesRepo.deactivate(row.original.id).then(() => toast.success("Removed"))}>
-            Remove
-          </Button>
-        </div>
-      ),
-    },
-  ], []);
+  const columns = useMemo<ColumnDef<WithId<CategoryDoc>, any>[]>(
+    () => [
+      { accessorKey: "name", header: "Name" },
+      { accessorKey: "sortOrder", header: "Order" },
+      {
+        id: "actions",
+        header: "",
+        cell: ({ row }) => (
+          <div className="space-x-2 text-right">
+            <Button
+              size="sm"
+              variant="outline"
+              onClick={() => {
+                setEditing(row.original);
+                setDialogOpen(true);
+              }}
+            >
+              Edit
+            </Button>
+            <Button
+              size="sm"
+              variant="destructive"
+              onClick={() =>
+                void categoriesRepo.deactivate(row.original.id).then(() => toast.success("Removed"))
+              }
+            >
+              Remove
+            </Button>
+          </div>
+        ),
+      },
+    ],
+    [],
+  );
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between">
         <h1 className="text-xl font-bold">Categories</h1>
-        <Button onClick={() => { setEditing(null); setDialogOpen(true); }}>New category</Button>
+        <Button
+          onClick={() => {
+            setEditing(null);
+            setDialogOpen(true);
+          }}
+        >
+          New category
+        </Button>
       </div>
       <DataTable columns={columns} data={rows} />
-      <CategoryFormDialog open={dialogOpen} onClose={() => setDialogOpen(false)} editing={editing} />
+      <CategoryFormDialog
+        open={dialogOpen}
+        onClose={() => setDialogOpen(false)}
+        editing={editing}
+      />
     </div>
   );
 }
@@ -2862,9 +3407,11 @@ git add src/features/categories src/ui src/data; git commit -m "feat(ui): DataTa
 ### Task 12: Products Feature
 
 **Files:**
+
 - Create in `src/features/products/`: `ProductsPage.tsx` (replace placeholder), `productColumns.tsx`, `ProductFiltersBar.tsx`, `ProductFormDialog.tsx`, `StockAdjustDialog.tsx`
 
 **Interfaces:**
+
 - Consumes: `productsRepo` (`listPage`/`searchByName`), `categoriesRepo`, `productSchema`, `useInfiniteList`, `DataTable`, `useDebounced`, `useAuth` (hide cost from cashiers), `MoneyText`/`MoneyInput`, `useQueryClient` (invalidate `["products"]` after mutations).
 - Produces: `/products` — infinite-scroll paginated table; typing in the search box switches to server-side prefix search; full CRUD + stock adjustment.
 - **Form schema rule (applies to every form from here on):** `nameLower` is repo-injected, so forms resolve with `productSchema.omit({ nameLower: true })` (same for customer/supplier forms) and the form value type is `Omit<ProductDoc, "nameLower">`.
@@ -2884,22 +3431,44 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { MoneyInput } from "@/ui/money";
 
 const EMPTY: ProductDoc = {
-  name: "", sku: "", categoryId: "", unit: "pcs",
-  costPriceCents: 0, retailPriceCents: 0, wholesalePriceCents: 0,
-  currency: "LKR", stockQty: 0, lowStockThreshold: 0, active: true,
+  name: "",
+  sku: "",
+  categoryId: "",
+  unit: "pcs",
+  costPriceCents: 0,
+  retailPriceCents: 0,
+  wholesalePriceCents: 0,
+  currency: "LKR",
+  stockQty: 0,
+  lowStockThreshold: 0,
+  active: true,
 };
 
-export function ProductFormDialog({ open, onClose, editing, categories }: {
+export function ProductFormDialog({
+  open,
+  onClose,
+  editing,
+  categories,
+}: {
   open: boolean;
   onClose: () => void;
   editing: WithId<ProductDoc> | null;
   categories: WithId<CategoryDoc>[];
 }) {
-  const form = useForm<ProductDoc>({ resolver: zodResolver(productSchema), values: editing ?? EMPTY });
+  const form = useForm<ProductDoc>({
+    resolver: zodResolver(productSchema),
+    values: editing ?? EMPTY,
+  });
   const err = form.formState.errors;
 
   async function onSubmit(data: ProductDoc) {
@@ -2908,12 +3477,17 @@ export function ProductFormDialog({ open, onClose, editing, categories }: {
     onClose();
   }
 
-  const moneyField = (name: "costPriceCents" | "retailPriceCents" | "wholesalePriceCents", label: string) => (
+  const moneyField = (
+    name: "costPriceCents" | "retailPriceCents" | "wholesalePriceCents",
+    label: string,
+  ) => (
     <div>
       <Label>{label}</Label>
-      <Controller name={name} control={form.control} render={({ field }) => (
-        <MoneyInput valueCents={field.value} onCents={field.onChange} />
-      )} />
+      <Controller
+        name={name}
+        control={form.control}
+        render={({ field }) => <MoneyInput valueCents={field.value} onCents={field.onChange} />}
+      />
       {err[name] && <p className="text-sm text-red-600">{err[name]?.message}</p>}
     </div>
   );
@@ -2921,7 +3495,9 @@ export function ProductFormDialog({ open, onClose, editing, categories }: {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-lg">
-        <DialogHeader><DialogTitle>{editing ? "Edit product" : "New product"}</DialogTitle></DialogHeader>
+        <DialogHeader>
+          <DialogTitle>{editing ? "Edit product" : "New product"}</DialogTitle>
+        </DialogHeader>
         <form onSubmit={form.handleSubmit(onSubmit)} className="grid grid-cols-2 gap-3">
           <div className="col-span-2">
             <Label htmlFor="name">Name</Label>
@@ -2935,14 +3511,24 @@ export function ProductFormDialog({ open, onClose, editing, categories }: {
           </div>
           <div>
             <Label>Category</Label>
-            <Controller name="categoryId" control={form.control} render={({ field }) => (
-              <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger><SelectValue placeholder="Pick category" /></SelectTrigger>
-                <SelectContent>
-                  {categories.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
-                </SelectContent>
-              </Select>
-            )} />
+            <Controller
+              name="categoryId"
+              control={form.control}
+              render={({ field }) => (
+                <Select value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger>
+                    <SelectValue placeholder="Pick category" />
+                  </SelectTrigger>
+                  <SelectContent>
+                    {categories.map((c) => (
+                      <SelectItem key={c.id} value={c.id}>
+                        {c.name}
+                      </SelectItem>
+                    ))}
+                  </SelectContent>
+                </Select>
+              )}
+            />
             {err.categoryId && <p className="text-sm text-red-600">Required</p>}
           </div>
           <div>
@@ -2951,8 +3537,11 @@ export function ProductFormDialog({ open, onClose, editing, categories }: {
           </div>
           <div>
             <Label htmlFor="lowStockThreshold">Low-stock alert at</Label>
-            <Input id="lowStockThreshold" type="number"
-              {...form.register("lowStockThreshold", { valueAsNumber: true })} />
+            <Input
+              id="lowStockThreshold"
+              type="number"
+              {...form.register("lowStockThreshold", { valueAsNumber: true })}
+            />
           </div>
           {moneyField("costPriceCents", "Cost price")}
           {moneyField("retailPriceCents", "Retail price")}
@@ -2960,12 +3549,18 @@ export function ProductFormDialog({ open, onClose, editing, categories }: {
           {!editing && (
             <div>
               <Label htmlFor="stockQty">Opening stock</Label>
-              <Input id="stockQty" type="number" step="any"
-                {...form.register("stockQty", { valueAsNumber: true })} />
+              <Input
+                id="stockQty"
+                type="number"
+                step="any"
+                {...form.register("stockQty", { valueAsNumber: true })}
+              />
             </div>
           )}
           <div className="col-span-2">
-            <Button type="submit" disabled={form.formState.isSubmitting}>Save</Button>
+            <Button type="submit" disabled={form.formState.isSubmitting}>
+              Save
+            </Button>
           </div>
         </form>
       </DialogContent>
@@ -2998,8 +3593,14 @@ const adjustSchema = z.object({
 });
 type AdjustForm = z.infer<typeof adjustSchema>;
 
-export function StockAdjustDialog({ open, onClose, product }: {
-  open: boolean; onClose: () => void; product: WithId<ProductDoc> | null;
+export function StockAdjustDialog({
+  open,
+  onClose,
+  product,
+}: {
+  open: boolean;
+  onClose: () => void;
+  product: WithId<ProductDoc> | null;
 }) {
   const { uid } = useAuth();
   const form = useForm<AdjustForm>({
@@ -3017,12 +3618,20 @@ export function StockAdjustDialog({ open, onClose, product }: {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
-        <DialogHeader><DialogTitle>Adjust stock — {product.name} (now {product.stockQty})</DialogTitle></DialogHeader>
+        <DialogHeader>
+          <DialogTitle>
+            Adjust stock — {product.name} (now {product.stockQty})
+          </DialogTitle>
+        </DialogHeader>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3">
           <div>
             <Label htmlFor="qtyDelta">Change (+/−)</Label>
-            <Input id="qtyDelta" type="number" step="any"
-              {...form.register("qtyDelta", { valueAsNumber: true })} />
+            <Input
+              id="qtyDelta"
+              type="number"
+              step="any"
+              {...form.register("qtyDelta", { valueAsNumber: true })}
+            />
             {form.formState.errors.qtyDelta && (
               <p className="text-sm text-red-600">{form.formState.errors.qtyDelta.message}</p>
             )}
@@ -3061,31 +3670,63 @@ export function buildProductColumns(opts: {
 }): ColumnDef<WithId<ProductDoc>, any>[] {
   return [
     { accessorKey: "name", header: "Name" },
-    { accessorKey: "sku", header: "SKU",
-      cell: ({ getValue }) => <span className="font-mono text-xs">{getValue<string>()}</span> },
+    {
+      accessorKey: "sku",
+      header: "SKU",
+      cell: ({ getValue }) => <span className="font-mono text-xs">{getValue<string>()}</span>,
+    },
     ...(opts.showCost
-      ? [{ accessorKey: "costPriceCents", header: "Cost",
-           cell: ({ getValue }) => <MoneyText cents={getValue<number>()} /> } as ColumnDef<WithId<ProductDoc>, any>]
+      ? [
+          {
+            accessorKey: "costPriceCents",
+            header: "Cost",
+            cell: ({ getValue }) => <MoneyText cents={getValue<number>()} />,
+          } as ColumnDef<WithId<ProductDoc>, any>,
+        ]
       : []),
-    { accessorKey: "retailPriceCents", header: "Retail",
-      cell: ({ getValue }) => <MoneyText cents={getValue<number>()} /> },
-    { accessorKey: "wholesalePriceCents", header: "Wholesale",
-      cell: ({ getValue }) => <MoneyText cents={getValue<number>()} /> },
-    { accessorKey: "stockQty", header: "Stock",
+    {
+      accessorKey: "retailPriceCents",
+      header: "Retail",
+      cell: ({ getValue }) => <MoneyText cents={getValue<number>()} />,
+    },
+    {
+      accessorKey: "wholesalePriceCents",
+      header: "Wholesale",
+      cell: ({ getValue }) => <MoneyText cents={getValue<number>()} />,
+    },
+    {
+      accessorKey: "stockQty",
+      header: "Stock",
       cell: ({ row }) => (
         <>
           {row.original.stockQty}{" "}
-          {row.original.stockQty <= row.original.lowStockThreshold && <Badge variant="destructive">Low</Badge>}
+          {row.original.stockQty <= row.original.lowStockThreshold && (
+            <Badge variant="destructive">Low</Badge>
+          )}
         </>
-      ) },
-    { id: "actions", header: "",
+      ),
+    },
+    {
+      id: "actions",
+      header: "",
       cell: ({ row }) => (
         <div className="space-x-1 text-right">
-          {opts.isAdmin && <Button size="sm" variant="outline" onClick={() => opts.onEdit(row.original)}>Edit</Button>}
-          <Button size="sm" variant="outline" onClick={() => opts.onAdjust(row.original)}>Stock</Button>
-          {opts.isAdmin && <Button size="sm" variant="destructive" onClick={() => opts.onDeactivate(row.original)}>Remove</Button>}
+          {opts.isAdmin && (
+            <Button size="sm" variant="outline" onClick={() => opts.onEdit(row.original)}>
+              Edit
+            </Button>
+          )}
+          <Button size="sm" variant="outline" onClick={() => opts.onAdjust(row.original)}>
+            Stock
+          </Button>
+          {opts.isAdmin && (
+            <Button size="sm" variant="destructive" onClick={() => opts.onDeactivate(row.original)}>
+              Remove
+            </Button>
+          )}
         </div>
-      ) },
+      ),
+    },
   ];
 }
 ```
@@ -3125,7 +3766,9 @@ export default function ProductsPage() {
   const [filters, setFilters] = useState<ProductFilters>({});
   // Paginated browse (infinite scroll) when not searching — filters run server-side,
   // and being part of the queryKey they reset pagination when changed:
-  const paged = useInfiniteList(["products", filters], (after) => productsRepo.listPage(filters, after));
+  const paged = useInfiniteList(["products", filters], (after) =>
+    productsRepo.listPage(filters, after),
+  );
   // …server-side prefix search when the box has text (limited, debounced — never full loads)
   const searched = useQuery({
     queryKey: ["products", "search", search],
@@ -3136,31 +3779,76 @@ export default function ProductsPage() {
   const rows = search ? (searched.data ?? []) : paged.rows;
   const invalidate = () => void qc.invalidateQueries({ queryKey: ["products"] });
 
-  const columns = useMemo(() => buildProductColumns({
-    showCost: isAdmin, isAdmin,
-    onEdit: (r) => { setEditing(r); setFormOpen(true); },
-    onAdjust: (r) => setAdjusting(r),
-    onDeactivate: (r) => void productsRepo.deactivate(r.id).then(() => { toast.success("Removed"); invalidate(); }),
-  }), [isAdmin]);
+  const columns = useMemo(
+    () =>
+      buildProductColumns({
+        showCost: isAdmin,
+        isAdmin,
+        onEdit: (r) => {
+          setEditing(r);
+          setFormOpen(true);
+        },
+        onAdjust: (r) => setAdjusting(r),
+        onDeactivate: (r) =>
+          void productsRepo.deactivate(r.id).then(() => {
+            toast.success("Removed");
+            invalidate();
+          }),
+      }),
+    [isAdmin],
+  );
 
   return (
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-xl font-bold">Products</h1>
-        {isAdmin && <Button onClick={() => { setEditing(null); setFormOpen(true); }}>New product</Button>}
+        {isAdmin && (
+          <Button
+            onClick={() => {
+              setEditing(null);
+              setFormOpen(true);
+            }}
+          >
+            New product
+          </Button>
+        )}
       </div>
       <ProductFiltersBar
-        search={filter} onSearch={setFilter}
-        filters={filters} onFilters={setFilters}
+        search={filter}
+        onSearch={setFilter}
+        filters={filters}
+        onFilters={setFilters}
         categories={categories}
       />
-      <DataTable columns={columns} data={rows}
-        onEndReached={search ? undefined : () => { if (paged.hasNextPage && !paged.isFetchingNextPage) void paged.fetchNextPage(); }}
-        loadingMore={paged.isFetchingNextPage} />
-      <ProductFormDialog open={formOpen} onClose={() => { setFormOpen(false); invalidate(); }}
-        editing={editing} categories={categories} />
-      <StockAdjustDialog open={!!adjusting} onClose={() => { setAdjusting(null); invalidate(); }}
-        product={adjusting} />
+      <DataTable
+        columns={columns}
+        data={rows}
+        onEndReached={
+          search
+            ? undefined
+            : () => {
+                if (paged.hasNextPage && !paged.isFetchingNextPage) void paged.fetchNextPage();
+              }
+        }
+        loadingMore={paged.isFetchingNextPage}
+      />
+      <ProductFormDialog
+        open={formOpen}
+        onClose={() => {
+          setFormOpen(false);
+          invalidate();
+        }}
+        editing={editing}
+        categories={categories}
+      />
+      <StockAdjustDialog
+        open={!!adjusting}
+        onClose={() => {
+          setAdjusting(null);
+          invalidate();
+        }}
+        product={adjusting}
+      />
     </div>
   );
 }
@@ -3176,11 +3864,23 @@ import type { WithId } from "@/data/repositories/helpers";
 import type { ProductFilters } from "@/data/repositories/products";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 const ALL = "__all__";
 
-export function ProductFiltersBar({ search, onSearch, filters, onFilters, categories }: {
+export function ProductFiltersBar({
+  search,
+  onSearch,
+  filters,
+  onFilters,
+  categories,
+}: {
   search: string;
   onSearch: (v: string) => void;
   filters: ProductFilters;
@@ -3189,25 +3889,54 @@ export function ProductFiltersBar({ search, onSearch, filters, onFilters, catego
 }) {
   return (
     <div className="flex flex-wrap items-center gap-2">
-      <Input className="max-w-xs" placeholder="Search name…"
-        value={search} onChange={(e) => onSearch(e.target.value)} />
-      <Select value={filters.categoryId ?? ALL}
-        onValueChange={(v) => onFilters({ ...filters, categoryId: v === ALL ? undefined : v })}>
-        <SelectTrigger className="w-44"><SelectValue placeholder="All categories" /></SelectTrigger>
+      <Input
+        className="max-w-xs"
+        placeholder="Search name…"
+        value={search}
+        onChange={(e) => onSearch(e.target.value)}
+      />
+      <Select
+        value={filters.categoryId ?? ALL}
+        onValueChange={(v) => onFilters({ ...filters, categoryId: v === ALL ? undefined : v })}
+      >
+        <SelectTrigger className="w-44">
+          <SelectValue placeholder="All categories" />
+        </SelectTrigger>
         <SelectContent>
           <SelectItem value={ALL}>All categories</SelectItem>
-          {categories.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+          {categories.map((c) => (
+            <SelectItem key={c.id} value={c.id}>
+              {c.name}
+            </SelectItem>
+          ))}
         </SelectContent>
       </Select>
       <div className="flex items-center gap-1">
         <span className="text-sm text-gray-600">Stock ≤</span>
-        <Input className="w-20" type="number" min="0" value={filters.maxStock ?? ""}
-          onChange={(e) => onFilters({
-            ...filters, maxStock: e.target.value === "" ? undefined : Number(e.target.value),
-          })} />
+        <Input
+          className="w-20"
+          type="number"
+          min="0"
+          value={filters.maxStock ?? ""}
+          onChange={(e) =>
+            onFilters({
+              ...filters,
+              maxStock: e.target.value === "" ? undefined : Number(e.target.value),
+            })
+          }
+        />
       </div>
       {(filters.categoryId || filters.maxStock !== undefined || search) && (
-        <Button variant="ghost" size="sm" onClick={() => { onSearch(""); onFilters({}); }}>Clear</Button>
+        <Button
+          variant="ghost"
+          size="sm"
+          onClick={() => {
+            onSearch("");
+            onFilters({});
+          }}
+        >
+          Clear
+        </Button>
       )}
     </div>
   );
@@ -3227,9 +3956,11 @@ git add src/features/products; git commit -m "feat(products): CRUD, cost visibil
 ### Task 13: Customers Feature (list + detail Tabs + receive payment)
 
 **Files:**
+
 - Create in `src/features/customers/`: `CustomersPage.tsx` (replace placeholder), `customerColumns.tsx`, `CustomerFiltersBar.tsx`, `CustomerFormDialog.tsx`, `CustomerDetailDialog.tsx`, `StatementTab.tsx`, `ReceivePaymentDialog.tsx`
 
 **Interfaces:**
+
 - Consumes: `customersRepo` (`listPage(filters)`/`searchByName`), `paymentsRepo.receive`, `ledgerRepo.listForCustomer` (statement — single write-time ledger query, no client-side merging), `useInfiniteList`, `DataTable`, `useAuth`, `MoneyText`, shadcn `Tabs`.
 - Produces: `/customers` with dues visible; detail dialog with **Tabs: Details | Statement**; payments reduce `balanceCents` and append a ledger entry.
 
@@ -3248,12 +3979,24 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 
 const EMPTY: CustomerDoc = { name: "", phone: "", type: "retail", balanceCents: 0, active: true };
 
-export function CustomerFormDialog({ open, onClose, editing }: {
-  open: boolean; onClose: () => void; editing: WithId<CustomerDoc> | null;
+export function CustomerFormDialog({
+  open,
+  onClose,
+  editing,
+}: {
+  open: boolean;
+  onClose: () => void;
+  editing: WithId<CustomerDoc> | null;
 }) {
   const form = useForm<Omit<CustomerDoc, "nameLower">>({
     resolver: zodResolver(customerSchema.omit({ nameLower: true })),
@@ -3270,7 +4013,9 @@ export function CustomerFormDialog({ open, onClose, editing }: {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
-        <DialogHeader><DialogTitle>{editing ? "Edit customer" : "New customer"}</DialogTitle></DialogHeader>
+        <DialogHeader>
+          <DialogTitle>{editing ? "Edit customer" : "New customer"}</DialogTitle>
+        </DialogHeader>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3">
           <div>
             <Label htmlFor="name">Name</Label>
@@ -3284,21 +4029,29 @@ export function CustomerFormDialog({ open, onClose, editing }: {
           </div>
           <div>
             <Label>Type</Label>
-            <Controller name="type" control={form.control} render={({ field }) => (
-              <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="retail">Retail</SelectItem>
-                  <SelectItem value="wholesale">Wholesale</SelectItem>
-                </SelectContent>
-              </Select>
-            )} />
+            <Controller
+              name="type"
+              control={form.control}
+              render={({ field }) => (
+                <Select value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="retail">Retail</SelectItem>
+                    <SelectItem value="wholesale">Wholesale</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+            />
           </div>
           <div>
             <Label htmlFor="address">Address</Label>
             <Input id="address" {...form.register("address")} />
           </div>
-          <Button type="submit" disabled={form.formState.isSubmitting}>Save</Button>
+          <Button type="submit" disabled={form.formState.isSubmitting}>
+            Save
+          </Button>
         </form>
       </DialogContent>
     </Dialog>
@@ -3320,7 +4073,13 @@ import type { WithId } from "@/data/repositories/helpers";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Label } from "@/components/ui/label";
-import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
 import { MoneyInput, MoneyText } from "@/ui/money";
 
 const schema = z.object({
@@ -3329,15 +4088,29 @@ const schema = z.object({
 });
 type Form = z.infer<typeof schema>;
 
-export function ReceivePaymentDialog({ open, onClose, customer }: {
-  open: boolean; onClose: () => void; customer: WithId<CustomerDoc> | null;
+export function ReceivePaymentDialog({
+  open,
+  onClose,
+  customer,
+}: {
+  open: boolean;
+  onClose: () => void;
+  customer: WithId<CustomerDoc> | null;
 }) {
   const { uid } = useAuth();
-  const form = useForm<Form>({ resolver: zodResolver(schema), values: { amountCents: 0, method: "cash" } });
+  const form = useForm<Form>({
+    resolver: zodResolver(schema),
+    values: { amountCents: 0, method: "cash" },
+  });
   if (!customer) return null;
 
   async function onSubmit(data: Form) {
-    await paymentsRepo.receive({ customerId: customer!.id, amountCents: data.amountCents, method: data.method, by: uid! });
+    await paymentsRepo.receive({
+      customerId: customer!.id,
+      amountCents: data.amountCents,
+      method: data.method,
+      by: uid!,
+    });
     toast.success("Payment recorded");
     onClose();
   }
@@ -3346,31 +4119,45 @@ export function ReceivePaymentDialog({ open, onClose, customer }: {
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
         <DialogHeader>
-          <DialogTitle>Receive payment — {customer.name} (due: <MoneyText cents={customer.balanceCents} />)</DialogTitle>
+          <DialogTitle>
+            Receive payment — {customer.name} (due: <MoneyText cents={customer.balanceCents} />)
+          </DialogTitle>
         </DialogHeader>
         <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3">
           <div>
             <Label>Amount</Label>
-            <Controller name="amountCents" control={form.control} render={({ field }) => (
-              <MoneyInput valueCents={field.value} onCents={field.onChange} />
-            )} />
+            <Controller
+              name="amountCents"
+              control={form.control}
+              render={({ field }) => (
+                <MoneyInput valueCents={field.value} onCents={field.onChange} />
+              )}
+            />
             {form.formState.errors.amountCents && (
               <p className="text-sm text-red-600">{form.formState.errors.amountCents.message}</p>
             )}
           </div>
           <div>
             <Label>Method</Label>
-            <Controller name="method" control={form.control} render={({ field }) => (
-              <Select value={field.value} onValueChange={field.onChange}>
-                <SelectTrigger><SelectValue /></SelectTrigger>
-                <SelectContent>
-                  <SelectItem value="cash">Cash</SelectItem>
-                  <SelectItem value="card">Card</SelectItem>
-                </SelectContent>
-              </Select>
-            )} />
+            <Controller
+              name="method"
+              control={form.control}
+              render={({ field }) => (
+                <Select value={field.value} onValueChange={field.onChange}>
+                  <SelectTrigger>
+                    <SelectValue />
+                  </SelectTrigger>
+                  <SelectContent>
+                    <SelectItem value="cash">Cash</SelectItem>
+                    <SelectItem value="card">Card</SelectItem>
+                  </SelectContent>
+                </Select>
+              )}
+            />
           </div>
-          <Button type="submit" disabled={form.formState.isSubmitting}>Record payment</Button>
+          <Button type="submit" disabled={form.formState.isSubmitting}>
+            Record payment
+          </Button>
         </form>
       </DialogContent>
     </Dialog>
@@ -3388,7 +4175,8 @@ import { MoneyText } from "@/ui/money";
 
 export function StatementTab({ customerId }: { customerId: string }) {
   const q = useInfiniteList(["ledger", customerId], (after) =>
-    ledgerRepo.listForCustomer(customerId, after));
+    ledgerRepo.listForCustomer(customerId, after),
+  );
 
   return (
     <div>
@@ -3403,12 +4191,21 @@ export function StatementTab({ customerId }: { customerId: string }) {
               </td>
             </tr>
           ))}
-          {q.rows.length === 0 && <tr><td className="py-4 text-gray-500">No activity yet</td></tr>}
+          {q.rows.length === 0 && (
+            <tr>
+              <td className="py-4 text-gray-500">No activity yet</td>
+            </tr>
+          )}
         </tbody>
       </table>
       {q.hasNextPage && (
-        <Button variant="ghost" size="sm" className="mt-2 w-full"
-          disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
+        <Button
+          variant="ghost"
+          size="sm"
+          className="mt-2 w-full"
+          disabled={q.isFetchingNextPage}
+          onClick={() => void q.fetchNextPage()}
+        >
           Load more
         </Button>
       )}
@@ -3429,14 +4226,22 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { MoneyText } from "@/ui/money";
 import { StatementTab } from "./StatementTab";
 
-export function CustomerDetailDialog({ open, onClose, customer }: {
-  open: boolean; onClose: () => void; customer: WithId<CustomerDoc> | null;
+export function CustomerDetailDialog({
+  open,
+  onClose,
+  customer,
+}: {
+  open: boolean;
+  onClose: () => void;
+  customer: WithId<CustomerDoc> | null;
 }) {
   if (!customer) return null;
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-xl">
-        <DialogHeader><DialogTitle>{customer.name}</DialogTitle></DialogHeader>
+        <DialogHeader>
+          <DialogTitle>{customer.name}</DialogTitle>
+        </DialogHeader>
         <Tabs defaultValue="details">
           <TabsList>
             <TabsTrigger value="details">Details</TabsTrigger>
@@ -3446,7 +4251,9 @@ export function CustomerDetailDialog({ open, onClose, customer }: {
             <p>Phone: {customer.phone}</p>
             <p>Type: {customer.type}</p>
             <p>Address: {customer.address ?? "—"}</p>
-            <p className="font-semibold">Due: <MoneyText cents={customer.balanceCents} /></p>
+            <p className="font-semibold">
+              Due: <MoneyText cents={customer.balanceCents} />
+            </p>
           </TabsContent>
           <TabsContent value="statement">
             <StatementTab customerId={customer.id} />
@@ -3473,10 +4280,12 @@ git add -A; git commit -m "feat(customers): CRUD, detail tabs with statement, re
 ### Task 14: Suppliers + Purchases (stock-in)
 
 **Files:**
+
 - Create in `src/features/suppliers/`: `SuppliersPage.tsx` (replace placeholder), `SupplierTable.tsx`, `SupplierFormDialog.tsx` — identical pattern to categories (fields: name, phone, address).
 - Create in `src/features/purchases/`: `PurchasesPage.tsx` (replace placeholder), `PurchaseFormDialog.tsx`, `PurchaseLinesEditor.tsx`, `PurchaseTable.tsx`
 
 **Interfaces:**
+
 - Consumes: `purchasesRepo.record(input)` (reads product docs itself), `purchasesRepo.listPage`, `suppliersRepo.searchByName`/`listPage`, `productsRepo.searchByName`, `SearchCombobox`, `DataTable`, `useInfiniteList`, `MoneyInput`/`MoneyText`.
 - Produces: recording a purchase increases stock and updates weighted-average cost.
 
@@ -3496,9 +4305,14 @@ import { Input } from "@/components/ui/input";
 import { SearchCombobox } from "@/ui/SearchCombobox";
 import { MoneyInput, MoneyText } from "@/ui/money";
 
-export interface EditorLine extends PurchaseLineInput { product: WithId<ProductDoc> | null }
+export interface EditorLine extends PurchaseLineInput {
+  product: WithId<ProductDoc> | null;
+}
 
-export function PurchaseLinesEditor({ lines, onChange }: {
+export function PurchaseLinesEditor({
+  lines,
+  onChange,
+}: {
   lines: EditorLine[];
   onChange: (lines: EditorLine[]) => void;
 }) {
@@ -3511,23 +4325,49 @@ export function PurchaseLinesEditor({ lines, onChange }: {
         <div key={i} className="grid grid-cols-[1fr_90px_130px_100px_36px] items-center gap-2">
           <SearchCombobox<WithId<ProductDoc>>
             value={l.product}
-            onSelect={(p) => p && set(i, {
-              product: p, productId: p.id, name: p.name, unitCostCents: p.costPriceCents,
-            })}
+            onSelect={(p) =>
+              p &&
+              set(i, {
+                product: p,
+                productId: p.id,
+                name: p.name,
+                unitCostCents: p.costPriceCents,
+              })
+            }
             search={(prefix) => productsRepo.searchByName(prefix)}
             getLabel={(p) => p.name}
             placeholder="Search product…"
           />
-          <Input type="number" step="any" min="0" value={l.qty || ""}
-            placeholder="Qty" onChange={(e) => set(i, { qty: Number(e.target.value) })} />
+          <Input
+            type="number"
+            step="any"
+            min="0"
+            value={l.qty || ""}
+            placeholder="Qty"
+            onChange={(e) => set(i, { qty: Number(e.target.value) })}
+          />
           <MoneyInput valueCents={l.unitCostCents} onCents={(c) => set(i, { unitCostCents: c })} />
-          <div className="text-right text-sm"><MoneyText cents={Math.round(l.qty * l.unitCostCents) || 0} /></div>
-          <Button type="button" variant="ghost" size="sm"
-            onClick={() => onChange(lines.filter((_, j) => j !== i))}>✕</Button>
+          <div className="text-right text-sm">
+            <MoneyText cents={Math.round(l.qty * l.unitCostCents) || 0} />
+          </div>
+          <Button
+            type="button"
+            variant="ghost"
+            size="sm"
+            onClick={() => onChange(lines.filter((_, j) => j !== i))}
+          >
+            ✕
+          </Button>
         </div>
       ))}
-      <Button type="button" variant="outline" size="sm"
-        onClick={() => onChange([...lines, { product: null, productId: "", name: "", qty: 0, unitCostCents: 0 }])}>
+      <Button
+        type="button"
+        variant="outline"
+        size="sm"
+        onClick={() =>
+          onChange([...lines, { product: null, productId: "", name: "", qty: 0, unitCostCents: 0 }])
+        }
+      >
         + Add line
       </Button>
     </div>
@@ -3552,14 +4392,21 @@ import { SearchCombobox } from "@/ui/SearchCombobox";
 import { MoneyText } from "@/ui/money";
 import { PurchaseLinesEditor, type EditorLine } from "./PurchaseLinesEditor";
 
-export function PurchaseFormDialog({ open, onClose, onSaved }: {
-  open: boolean; onClose: () => void; onSaved: () => void;
+export function PurchaseFormDialog({
+  open,
+  onClose,
+  onSaved,
+}: {
+  open: boolean;
+  onClose: () => void;
+  onSaved: () => void;
 }) {
   const { uid } = useAuth();
   const [supplier, setSupplier] = useState<WithId<SupplierDoc> | null>(null);
   const [lines, setLines] = useState<EditorLine[]>([]);
   const total = lines.reduce((s, l) => s + (Math.round(l.qty * l.unitCostCents) || 0), 0);
-  const valid = lines.length > 0 && lines.every((l) => l.productId && l.qty > 0 && l.unitCostCents >= 0);
+  const valid =
+    lines.length > 0 && lines.every((l) => l.productId && l.qty > 0 && l.unitCostCents >= 0);
 
   async function save() {
     try {
@@ -3569,8 +4416,10 @@ export function PurchaseFormDialog({ open, onClose, onSaved }: {
         by: uid!,
       });
       toast.success("Purchase recorded — stock updated");
-      setLines([]); setSupplier(null);
-      onSaved(); onClose();
+      setLines([]);
+      setSupplier(null);
+      onSaved();
+      onClose();
     } catch (e) {
       toast.error(String(e));
     }
@@ -3579,19 +4428,29 @@ export function PurchaseFormDialog({ open, onClose, onSaved }: {
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-2xl">
-        <DialogHeader><DialogTitle>New purchase (stock-in)</DialogTitle></DialogHeader>
+        <DialogHeader>
+          <DialogTitle>New purchase (stock-in)</DialogTitle>
+        </DialogHeader>
         <div className="space-y-3">
           <div>
             <Label>Supplier (optional)</Label>
             <SearchCombobox<WithId<SupplierDoc>>
-              value={supplier} onSelect={setSupplier} allowClear
+              value={supplier}
+              onSelect={setSupplier}
+              allowClear
               search={(prefix) => suppliersRepo.searchByName(prefix)}
-              getLabel={(s) => s.name} placeholder="Search supplier…" />
+              getLabel={(s) => s.name}
+              placeholder="Search supplier…"
+            />
           </div>
           <PurchaseLinesEditor lines={lines} onChange={setLines} />
           <div className="flex items-center justify-between border-t pt-3">
-            <span className="font-semibold">Total: <MoneyText cents={total} /></span>
-            <Button disabled={!valid} onClick={() => void save()}>Record purchase</Button>
+            <span className="font-semibold">
+              Total: <MoneyText cents={total} />
+            </span>
+            <Button disabled={!valid} onClick={() => void save()}>
+              Record purchase
+            </Button>
           </div>
         </div>
       </DialogContent>
@@ -3615,10 +4474,12 @@ git add -A; git commit -m "feat(purchases): stock-in with weighted-average cost 
 ### Task 15: POS Cart Store (TDD)
 
 **Files:**
+
 - Create: `src/features/pos/cartStore.ts`
 - Test: `src/features/pos/cartStore.test.ts`
 
 **Interfaces:**
+
 - Consumes: `SaleLine`, `computeTotals`, `pickUnitPrice`, `Discount`, `ProductDoc`, `CustomerDoc`.
 - Produces (Zustand store used by the POS screen):
   - `useCartStore` state: `{ lines: SaleLine[]; customer: WithId<CustomerDoc> | null; invoiceDiscount: Discount | null }`
@@ -3636,9 +4497,18 @@ import type { ProductDoc } from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
 
 const rice: WithId<ProductDoc> = {
-  id: "p1", name: "Rice", sku: "1", categoryId: "c", unit: "pcs",
-  costPriceCents: 90000, retailPriceCents: 110000, wholesalePriceCents: 100000,
-  currency: "LKR", stockQty: 50, lowStockThreshold: 5, active: true,
+  id: "p1",
+  name: "Rice",
+  sku: "1",
+  categoryId: "c",
+  unit: "pcs",
+  costPriceCents: 90000,
+  retailPriceCents: 110000,
+  wholesalePriceCents: 100000,
+  currency: "LKR",
+  stockQty: 50,
+  lowStockThreshold: 5,
+  active: true,
 };
 
 beforeEach(() => useCartStore.getState().clear());
@@ -3656,7 +4526,12 @@ describe("cart store", () => {
   it("re-prices to wholesale when a wholesale customer is chosen", () => {
     useCartStore.getState().addProduct(rice);
     useCartStore.getState().setCustomer({
-      id: "cust1", name: "Kamal", phone: "077", type: "wholesale", balanceCents: 0, active: true,
+      id: "cust1",
+      name: "Kamal",
+      phone: "077",
+      type: "wholesale",
+      balanceCents: 0,
+      active: true,
     });
     expect(useCartStore.getState().lines[0].unitPriceCents).toBe(100000);
   });
@@ -3710,25 +4585,37 @@ export const useCartStore = create<CartState>((set, get) => ({
     const tier = get().customer?.type ?? "retail";
     const existing = get().lines.find((l) => l.productId === p.id);
     if (existing) {
-      set({ lines: get().lines.map((l) => l.productId === p.id ? { ...l, qty: l.qty + 1 } : l) });
+      set({ lines: get().lines.map((l) => (l.productId === p.id ? { ...l, qty: l.qty + 1 } : l)) });
     } else {
-      set({ lines: [...get().lines, {
-        productId: p.id, name: p.name, qty: 1,
-        unitPriceCents: pickUnitPrice(p, tier),
-        unitCostCents: p.costPriceCents,
-        discount: null,
-      }] });
+      set({
+        lines: [
+          ...get().lines,
+          {
+            productId: p.id,
+            name: p.name,
+            qty: 1,
+            unitPriceCents: pickUnitPrice(p, tier),
+            unitCostCents: p.costPriceCents,
+            discount: null,
+          },
+        ],
+      });
     }
   },
   setQty(productId, qty) {
     set({
-      lines: qty <= 0
-        ? get().lines.filter((l) => l.productId !== productId)
-        : get().lines.map((l) => (l.productId === productId ? { ...l, qty } : l)),
+      lines:
+        qty <= 0
+          ? get().lines.filter((l) => l.productId !== productId)
+          : get().lines.map((l) => (l.productId === productId ? { ...l, qty } : l)),
     });
   },
   setUnitPrice(productId, cents) {
-    set({ lines: get().lines.map((l) => (l.productId === productId ? { ...l, unitPriceCents: cents } : l)) });
+    set({
+      lines: get().lines.map((l) =>
+        l.productId === productId ? { ...l, unitPriceCents: cents } : l,
+      ),
+    });
   },
   setLineDiscount(productId, d) {
     set({ lines: get().lines.map((l) => (l.productId === productId ? { ...l, discount: d } : l)) });
@@ -3739,8 +4626,12 @@ export const useCartStore = create<CartState>((set, get) => ({
     const tier = c?.type ?? "retail";
     set({ lines: get().lines.map((l) => ({ ...l, unitPriceCents: repriceIfStandard(l, tier) })) });
   },
-  setInvoiceDiscount(d) { set({ invoiceDiscount: d }); },
-  clear() { set({ lines: [], customer: null, invoiceDiscount: null }); },
+  setInvoiceDiscount(d) {
+    set({ invoiceDiscount: d });
+  },
+  clear() {
+    set({ lines: [], customer: null, invoiceDiscount: null });
+  },
 }));
 
 // Custom-priced lines can't be detected without the product, so store keeps a map of
@@ -3779,10 +4670,12 @@ git add src/features/pos; git commit -m "feat(pos): cart store with tier re-pric
 ### Task 16: POS Screen (search/scan, cart, payment) + RTL test
 
 **Files:**
+
 - Create in `src/features/pos/`: `PosPage.tsx` (replace placeholder), `ProductSearch.tsx`, `CartTable.tsx`, `TotalsPanel.tsx`, `PaymentDialog.tsx`
 - Test: `src/features/pos/PosPage.test.tsx`
 
 **Interfaces:**
+
 - Consumes: `useCartStore`/`cartTotals`, `productsRepo.searchByName/getBySku`, `customersRepo.searchByName` (via `SearchCombobox`), `settingsRepo.watchInvoicing`, `salesRepo.commitSale`, `useAuth`, `changeDue`, `MoneyText`.
 - Produces: working `/pos`; after commit, navigates to `/invoices?justSold=<saleId>` where printing happens (Task 18/19 wire the print buttons).
 
@@ -3833,15 +4726,25 @@ export function ProductSearch({ onPick }: { onPick: (p: WithId<ProductDoc>) => v
         placeholder="Scan barcode or type product name… (F2)"
         value={q}
         onChange={(e) => setQ(e.target.value)}
-        onKeyDown={(e) => { if (e.key === "Enter") { e.preventDefault(); void onEnter(); } }}
+        onKeyDown={(e) => {
+          if (e.key === "Enter") {
+            e.preventDefault();
+            void onEnter();
+          }
+        }}
       />
       {matches.length > 0 && (
         <ul className="absolute z-10 mt-1 w-full rounded border bg-white shadow">
           {matches.map((p) => (
             <li key={p.id}>
-              <button type="button" className="flex w-full justify-between px-3 py-2 text-sm hover:bg-gray-100"
-                onClick={() => pick(p)}>
-                <span>{p.name} <span className="text-xs text-gray-500">({p.stockQty} in stock)</span></span>
+              <button
+                type="button"
+                className="flex w-full justify-between px-3 py-2 text-sm hover:bg-gray-100"
+                onClick={() => pick(p)}
+              >
+                <span>
+                  {p.name} <span className="text-xs text-gray-500">({p.stockQty} in stock)</span>
+                </span>
                 <MoneyText cents={p.retailPriceCents} />
               </button>
             </li>
@@ -3869,8 +4772,12 @@ export function CartTable({ lines }: { lines: SaleLine[] }) {
     <table className="w-full text-sm">
       <thead>
         <tr className="border-b text-left text-xs uppercase text-gray-500">
-          <th className="py-1">Item</th><th>Qty</th><th>Price</th><th>Disc %</th>
-          <th className="text-right">Total</th><th />
+          <th className="py-1">Item</th>
+          <th>Qty</th>
+          <th>Price</th>
+          <th>Disc %</th>
+          <th className="text-right">Total</th>
+          <th />
         </tr>
       </thead>
       <tbody>
@@ -3878,26 +4785,45 @@ export function CartTable({ lines }: { lines: SaleLine[] }) {
           <tr key={l.productId} className="border-b">
             <td className="py-1.5">{l.name}</td>
             <td className="w-20">
-              <Input type="number" step="any" min="0" value={l.qty}
-                onChange={(e) => setQty(l.productId, Number(e.target.value))} />
+              <Input
+                type="number"
+                step="any"
+                min="0"
+                value={l.qty}
+                onChange={(e) => setQty(l.productId, Number(e.target.value))}
+              />
             </td>
-            <td><MoneyText cents={l.unitPriceCents} /></td>
+            <td>
+              <MoneyText cents={l.unitPriceCents} />
+            </td>
             <td className="w-20">
-              <Input type="number" min="0" max="100"
+              <Input
+                type="number"
+                min="0"
+                max="100"
                 value={l.discount?.kind === "percent" ? l.discount.value : ""}
                 onChange={(e) => {
                   const v = Number(e.target.value);
                   setLineDiscount(l.productId, v > 0 ? { kind: "percent", value: v } : null);
-                }} />
+                }}
+              />
             </td>
-            <td className="text-right"><MoneyText cents={lineTotal(l)} /></td>
+            <td className="text-right">
+              <MoneyText cents={lineTotal(l)} />
+            </td>
             <td className="w-8 text-right">
-              <Button variant="ghost" size="sm" onClick={() => setQty(l.productId, 0)}>✕</Button>
+              <Button variant="ghost" size="sm" onClick={() => setQty(l.productId, 0)}>
+                ✕
+              </Button>
             </td>
           </tr>
         ))}
         {lines.length === 0 && (
-          <tr><td colSpan={6} className="py-8 text-center text-gray-400">Scan a product to start</td></tr>
+          <tr>
+            <td colSpan={6} className="py-8 text-center text-gray-400">
+              Scan a product to start
+            </td>
+          </tr>
         )}
       </tbody>
     </table>
@@ -3914,7 +4840,12 @@ import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { MoneyText } from "@/ui/money";
 
-export function TotalsPanel({ totals, invoiceDiscount, onInvoiceDiscount, taxRatePct }: {
+export function TotalsPanel({
+  totals,
+  invoiceDiscount,
+  onInvoiceDiscount,
+  taxRatePct,
+}: {
   totals: SaleTotals;
   invoiceDiscount: Discount | null;
   onInvoiceDiscount: (d: Discount | null) => void;
@@ -3922,27 +4853,46 @@ export function TotalsPanel({ totals, invoiceDiscount, onInvoiceDiscount, taxRat
 }) {
   return (
     <div className="space-y-1 text-sm">
-      <Row label="Subtotal"><MoneyText cents={totals.subtotalCents} /></Row>
+      <Row label="Subtotal">
+        <MoneyText cents={totals.subtotalCents} />
+      </Row>
       <div className="flex items-center justify-between">
         <Label className="text-sm">Invoice discount %</Label>
-        <Input className="w-20" type="number" min="0" max="100"
+        <Input
+          className="w-20"
+          type="number"
+          min="0"
+          max="100"
           value={invoiceDiscount?.kind === "percent" ? invoiceDiscount.value : ""}
           onChange={(e) => {
             const v = Number(e.target.value);
             onInvoiceDiscount(v > 0 ? { kind: "percent", value: v } : null);
-          }} />
+          }}
+        />
       </div>
-      <Row label="Discounts">−<MoneyText cents={totals.discountTotalCents} /></Row>
-      {taxRatePct ? <Row label={`Tax ${taxRatePct}%`}><MoneyText cents={totals.taxCents} /></Row> : null}
+      <Row label="Discounts">
+        −<MoneyText cents={totals.discountTotalCents} />
+      </Row>
+      {taxRatePct ? (
+        <Row label={`Tax ${taxRatePct}%`}>
+          <MoneyText cents={totals.taxCents} />
+        </Row>
+      ) : null}
       <div className="flex justify-between border-t pt-2 text-lg font-bold">
-        <span>Total</span><MoneyText cents={totals.grandTotalCents} />
+        <span>Total</span>
+        <MoneyText cents={totals.grandTotalCents} />
       </div>
     </div>
   );
 }
 
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
-  return <div className="flex justify-between"><span className="text-gray-600">{label}</span><span>{children}</span></div>;
+  return (
+    <div className="flex justify-between">
+      <span className="text-gray-600">{label}</span>
+      <span>{children}</span>
+    </div>
+  );
 }
 ```
 
@@ -3959,9 +4909,17 @@ import { MoneyInput, MoneyText } from "@/ui/money";
 
 export type PaymentResult = { method: "cash" | "card" | "credit"; paidCents: Cents };
 
-export function PaymentDialog({ open, onClose, grandTotalCents, hasCustomer, onConfirm }: {
-  open: boolean; onClose: () => void;
-  grandTotalCents: Cents; hasCustomer: boolean;
+export function PaymentDialog({
+  open,
+  onClose,
+  grandTotalCents,
+  hasCustomer,
+  onConfirm,
+}: {
+  open: boolean;
+  onClose: () => void;
+  grandTotalCents: Cents;
+  hasCustomer: boolean;
   onConfirm: (r: PaymentResult) => void;
 }) {
   const [method, setMethod] = useState<PaymentResult["method"]>("cash");
@@ -3973,10 +4931,18 @@ export function PaymentDialog({ open, onClose, grandTotalCents, hasCustomer, onC
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent>
-        <DialogHeader><DialogTitle>Payment — <MoneyText cents={grandTotalCents} /></DialogTitle></DialogHeader>
+        <DialogHeader>
+          <DialogTitle>
+            Payment — <MoneyText cents={grandTotalCents} />
+          </DialogTitle>
+        </DialogHeader>
         <div className="flex gap-2">
           {(["cash", "card", "credit"] as const).map((m) => (
-            <Button key={m} variant={method === m ? "default" : "outline"} onClick={() => setMethod(m)}>
+            <Button
+              key={m}
+              variant={method === m ? "default" : "outline"}
+              onClick={() => setMethod(m)}
+            >
               {m.toUpperCase()}
             </Button>
           ))}
@@ -3985,17 +4951,26 @@ export function PaymentDialog({ open, onClose, grandTotalCents, hasCustomer, onC
           <div className="space-y-2">
             <Label>Amount tendered</Label>
             <MoneyInput valueCents={tendered} onCents={setTendered} />
-            <p className="text-sm">Change: <b><MoneyText cents={change} /></b></p>
+            <p className="text-sm">
+              Change:{" "}
+              <b>
+                <MoneyText cents={change} />
+              </b>
+            </p>
             <p className="text-xs text-gray-500">
-              Tip: tendering less than the total records a partial (credit) balance — requires a customer.
+              Tip: tendering less than the total records a partial (credit) balance — requires a
+              customer.
             </p>
           </div>
         )}
         {method === "credit" && !hasCustomer && (
           <p className="text-sm text-red-600">Select a customer to allow credit sales.</p>
         )}
-        <Button className="w-full" disabled={!canConfirm}
-          onClick={() => onConfirm({ method, paidCents: method === "credit" ? 0 : paid })}>
+        <Button
+          className="w-full"
+          disabled={!canConfirm}
+          onClick={() => onConfirm({ method, paidCents: method === "credit" ? 0 : paid })}
+        >
           Complete sale (Enter)
         </Button>
       </DialogContent>
@@ -4013,7 +4988,12 @@ import { toast } from "sonner";
 import { customersRepo } from "@/data/repositories/customers";
 import { settingsRepo } from "@/data/repositories/settings";
 import { salesRepo } from "@/data/repositories/sales";
-import { DEFAULT_INVOICING, type CustomerDoc, type InvoicingSettings, type ProductDoc } from "@/data/schemas";
+import {
+  DEFAULT_INVOICING,
+  type CustomerDoc,
+  type InvoicingSettings,
+  type ProductDoc,
+} from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
 import { useAuth } from "@/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
@@ -4089,15 +5069,28 @@ export default function PosPage() {
           placeholder="Walk-in customer"
           allowClear
         />
-        <TotalsPanel totals={totals} invoiceDiscount={cart.invoiceDiscount}
-          onInvoiceDiscount={cart.setInvoiceDiscount} taxRatePct={taxRatePct} />
-        <Button className="w-full" size="lg" disabled={cart.lines.length === 0 || busy}
-          onClick={() => setPayOpen(true)}>
+        <TotalsPanel
+          totals={totals}
+          invoiceDiscount={cart.invoiceDiscount}
+          onInvoiceDiscount={cart.setInvoiceDiscount}
+          taxRatePct={taxRatePct}
+        />
+        <Button
+          className="w-full"
+          size="lg"
+          disabled={cart.lines.length === 0 || busy}
+          onClick={() => setPayOpen(true)}
+        >
           Pay (F9)
         </Button>
       </div>
-      <PaymentDialog open={payOpen} onClose={() => setPayOpen(false)}
-        grandTotalCents={totals.grandTotalCents} hasCustomer={!!cart.customer} onConfirm={complete} />
+      <PaymentDialog
+        open={payOpen}
+        onClose={() => setPayOpen(false)}
+        grandTotalCents={totals.grandTotalCents}
+        hasCustomer={!!cart.customer}
+        onConfirm={complete}
+      />
     </div>
   );
 }
@@ -4108,7 +5101,10 @@ Add global shortcuts in `PosPage` (inside component, after state):
 ```tsx
 useEffect(() => {
   const h = (e: KeyboardEvent) => {
-    if (e.key === "F9" && cart.lines.length > 0) { e.preventDefault(); setPayOpen(true); }
+    if (e.key === "F9" && cart.lines.length > 0) {
+      e.preventDefault();
+      setPayOpen(true);
+    }
     if (e.key === "F2") {
       e.preventDefault();
       document.querySelector<HTMLInputElement>("input[placeholder^='Scan']")?.focus();
@@ -4129,30 +5125,46 @@ import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
 
-const products = [{
-  id: "p1", name: "Rice 5kg", sku: "1000001", categoryId: "c", unit: "pcs",
-  costPriceCents: 90000, retailPriceCents: 110000, wholesalePriceCents: 100000,
-  currency: "LKR", stockQty: 50, lowStockThreshold: 5, active: true,
-}];
+const products = [
+  {
+    id: "p1",
+    name: "Rice 5kg",
+    sku: "1000001",
+    categoryId: "c",
+    unit: "pcs",
+    costPriceCents: 90000,
+    retailPriceCents: 110000,
+    wholesalePriceCents: 100000,
+    currency: "LKR",
+    stockQty: 50,
+    lowStockThreshold: 5,
+    active: true,
+  },
+];
 
 vi.mock("@/data/repositories/products", () => ({
   productsRepo: {
     searchByName: vi.fn().mockResolvedValue([]),
-    getBySku: vi.fn().mockImplementation(async (sku: string) =>
-      products.find((p) => p.sku === sku) ?? null),
+    getBySku: vi
+      .fn()
+      .mockImplementation(async (sku: string) => products.find((p) => p.sku === sku) ?? null),
   },
 }));
 vi.mock("@/data/repositories/customers", () => ({
   customersRepo: { searchByName: vi.fn().mockResolvedValue([]) },
 }));
 vi.mock("@/data/repositories/settings", () => ({
-  settingsRepo: { watchInvoicing: (cb: (s: unknown) => void) => {
-    cb({ template: "classic", prefix: "INV", taxEnabled: false, taxRatePct: 0, currency: "LKR" });
-    return () => {};
-  } },
+  settingsRepo: {
+    watchInvoicing: (cb: (s: unknown) => void) => {
+      cb({ template: "classic", prefix: "INV", taxEnabled: false, taxRatePct: 0, currency: "LKR" });
+      return () => {};
+    },
+  },
 }));
 const commitSale = vi.fn().mockResolvedValue({ id: "s1", invoiceNo: "INV-260720-A001" });
-vi.mock("@/data/repositories/sales", () => ({ salesRepo: { commitSale: (...a: unknown[]) => commitSale(...a) } }));
+vi.mock("@/data/repositories/sales", () => ({
+  salesRepo: { commitSale: (...a: unknown[]) => commitSale(...a) },
+}));
 vi.mock("@/auth/AuthProvider", () => ({ useAuth: () => ({ uid: "u1", isAdmin: false }) }));
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
@@ -4167,7 +5179,9 @@ describe("PosPage", () => {
     const user = userEvent.setup();
     render(
       <QueryClientProvider client={qc}>
-        <MemoryRouter><PosPage /></MemoryRouter>
+        <MemoryRouter>
+          <PosPage />
+        </MemoryRouter>
       </QueryClientProvider>,
     );
 
@@ -4176,7 +5190,10 @@ describe("PosPage", () => {
     expect(screen.getAllByText("Rs 1,100.00").length).toBeGreaterThan(0);
 
     await user.click(screen.getByRole("button", { name: /pay/i }));
-    await user.type(screen.getByLabelText(/amount tendered/i) ?? screen.getByRole("textbox"), "1200");
+    await user.type(
+      screen.getByLabelText(/amount tendered/i) ?? screen.getByRole("textbox"),
+      "1200",
+    );
     expect(screen.getByText("Rs 100.00")).toBeInTheDocument(); // change
     await user.click(screen.getByRole("button", { name: /complete sale/i }));
     expect(commitSale).toHaveBeenCalledOnce();
@@ -4199,9 +5216,11 @@ git add src/features/pos; git commit -m "feat(pos): sale screen with scan, cart,
 ### Task 17: Invoices List + Detail
 
 **Files:**
+
 - Create in `src/features/invoices/`: `InvoicesPage.tsx` (replace placeholder), `invoiceColumns.tsx`, `InvoiceFiltersBar.tsx`, `InvoiceDetailDialog.tsx`
 
 **Interfaces:**
+
 - Consumes: `salesRepo.listPage/get`, `useInfiniteList`, `DataTable`, `useAuth`, `MoneyText`; print buttons call `printA4Invoice(sale)` and `printReceipt(sale)` from Task 18/19 — until those exist, render the buttons disabled with title "coming in Task 18/19".
 - Produces: `/invoices` history; `?justSold=<id>` auto-opens that sale's detail dialog (POS lands here after a sale).
 
@@ -4218,8 +5237,16 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { MoneyText } from "@/ui/money";
 
-export function InvoiceDetailDialog({ open, onClose, sale, onPrintA4, onPrintReceipt }: {
-  open: boolean; onClose: () => void; sale: WithId<SaleDoc> | null;
+export function InvoiceDetailDialog({
+  open,
+  onClose,
+  sale,
+  onPrintA4,
+  onPrintReceipt,
+}: {
+  open: boolean;
+  onClose: () => void;
+  sale: WithId<SaleDoc> | null;
   onPrintA4: (s: WithId<SaleDoc>) => void;
   onPrintReceipt: (s: WithId<SaleDoc>) => void;
 }) {
@@ -4227,7 +5254,9 @@ export function InvoiceDetailDialog({ open, onClose, sale, onPrintA4, onPrintRec
   return (
     <Dialog open={open} onOpenChange={(o) => !o && onClose()}>
       <DialogContent className="max-w-lg">
-        <DialogHeader><DialogTitle>{sale.invoiceNo}</DialogTitle></DialogHeader>
+        <DialogHeader>
+          <DialogTitle>{sale.invoiceNo}</DialogTitle>
+        </DialogHeader>
         <div className="text-sm text-gray-600">
           {sale.date.slice(0, 10)} · {sale.customerName ?? "Walk-in"} · {sale.status.toUpperCase()}
         </div>
@@ -4235,24 +5264,47 @@ export function InvoiceDetailDialog({ open, onClose, sale, onPrintA4, onPrintRec
           <tbody>
             {sale.lines.map((l, i) => (
               <tr key={i} className="border-b">
-                <td className="py-1">{l.name} × {l.qty}</td>
-                <td className="text-right"><MoneyText cents={Math.round(l.qty * l.unitPriceCents)} /></td>
+                <td className="py-1">
+                  {l.name} × {l.qty}
+                </td>
+                <td className="text-right">
+                  <MoneyText cents={Math.round(l.qty * l.unitPriceCents)} />
+                </td>
               </tr>
             ))}
           </tbody>
         </table>
         <div className="space-y-0.5 text-sm">
-          <p className="flex justify-between"><span>Discounts</span><MoneyText cents={sale.discountTotalCents} /></p>
-          {sale.taxCents > 0 && <p className="flex justify-between"><span>Tax</span><MoneyText cents={sale.taxCents} /></p>}
-          <p className="flex justify-between text-base font-bold"><span>Total</span><MoneyText cents={sale.grandTotalCents} /></p>
-          <p className="flex justify-between"><span>Paid</span><MoneyText cents={sale.paidCents} /></p>
+          <p className="flex justify-between">
+            <span>Discounts</span>
+            <MoneyText cents={sale.discountTotalCents} />
+          </p>
+          {sale.taxCents > 0 && (
+            <p className="flex justify-between">
+              <span>Tax</span>
+              <MoneyText cents={sale.taxCents} />
+            </p>
+          )}
+          <p className="flex justify-between text-base font-bold">
+            <span>Total</span>
+            <MoneyText cents={sale.grandTotalCents} />
+          </p>
+          <p className="flex justify-between">
+            <span>Paid</span>
+            <MoneyText cents={sale.paidCents} />
+          </p>
           {sale.balanceCents > 0 && (
-            <p className="flex justify-between text-red-600"><span>Due</span><MoneyText cents={sale.balanceCents} /></p>
+            <p className="flex justify-between text-red-600">
+              <span>Due</span>
+              <MoneyText cents={sale.balanceCents} />
+            </p>
           )}
         </div>
         <div className="flex gap-2">
           <Button onClick={() => onPrintA4(sale)}>A4 Invoice (PDF)</Button>
-          <Button variant="outline" onClick={() => onPrintReceipt(sale)}>Thermal receipt</Button>
+          <Button variant="outline" onClick={() => onPrintReceipt(sale)}>
+            Thermal receipt
+          </Button>
         </div>
       </DialogContent>
     </Dialog>
@@ -4277,12 +5329,14 @@ git add src/features/invoices; git commit -m "feat(invoices): history list + det
 ### Task 18: A4 PDF Invoice Templates (classic + modern)
 
 **Files:**
+
 - Create: `src/invoicing/templates/types.ts`, `classic.ts`, `modern.ts`, `index.ts` (registry)
 - Create: `src/invoicing/pdf.ts` (pdfmake wiring), `src/invoicing/printService.ts`
 - Test: `src/invoicing/templates/templates.test.ts`
 - Modify: `src/features/invoices/InvoicesPage.tsx` (wire real handlers)
 
 **Interfaces:**
+
 - Consumes: `SaleDoc`, `BusinessSettings`, `InvoicingSettings`, `formatMoney`.
 - Produces:
   - `type InvoiceTemplate = (sale: SaleDoc, business: BusinessSettings) => TDocumentDefinitions`
@@ -4345,10 +5399,7 @@ export const classic: InvoiceTemplate = (sale, business) => ({
     { text: "INVOICE", style: "h2", margin: [0, 20, 0, 4] },
     {
       columns: [
-        [
-          { text: `No: ${sale.invoiceNo}` },
-          { text: `Date: ${sale.date.slice(0, 10)}` },
-        ],
+        [{ text: `No: ${sale.invoiceNo}` }, { text: `Date: ${sale.date.slice(0, 10)}` }],
         [
           { text: `Bill to: ${sale.customerName ?? "Walk-in customer"}`, alignment: "right" },
           { text: `Type: ${sale.type}`, alignment: "right" },
@@ -4362,12 +5413,14 @@ export const classic: InvoiceTemplate = (sale, business) => ({
         headerRows: 1,
         body: [
           [
-            { text: "Item", bold: true }, { text: "Qty", bold: true },
+            { text: "Item", bold: true },
+            { text: "Qty", bold: true },
             { text: "Price", bold: true, alignment: "right" },
             { text: "Total", bold: true, alignment: "right" },
           ],
           ...sale.lines.map((l) => [
-            l.name, String(l.qty),
+            l.name,
+            String(l.qty),
             { text: formatMoney(l.unitPriceCents), alignment: "right" },
             { text: formatMoney(lineTotal(l)), alignment: "right" },
           ]),
@@ -4384,18 +5437,36 @@ export const classic: InvoiceTemplate = (sale, business) => ({
           ["Subtotal", { text: formatMoney(sale.subtotalCents), alignment: "right" }],
           ["Discounts", { text: `-${formatMoney(sale.discountTotalCents)}`, alignment: "right" }],
           ...(sale.taxCents > 0
-            ? [[`Tax ${sale.taxRatePct ?? 0}%`, { text: formatMoney(sale.taxCents), alignment: "right" }]]
+            ? [
+                [
+                  `Tax ${sale.taxRatePct ?? 0}%`,
+                  { text: formatMoney(sale.taxCents), alignment: "right" },
+                ],
+              ]
             : []),
-          [{ text: "TOTAL", bold: true }, { text: formatMoney(sale.grandTotalCents), bold: true, alignment: "right" }],
+          [
+            { text: "TOTAL", bold: true },
+            { text: formatMoney(sale.grandTotalCents), bold: true, alignment: "right" },
+          ],
           ["Paid", { text: formatMoney(sale.paidCents), alignment: "right" }],
           ...(sale.balanceCents > 0
-            ? [[{ text: "Balance due", bold: true }, { text: formatMoney(sale.balanceCents), bold: true, alignment: "right" }]]
+            ? [
+                [
+                  { text: "Balance due", bold: true },
+                  { text: formatMoney(sale.balanceCents), bold: true, alignment: "right" },
+                ],
+              ]
             : []),
         ],
       },
       layout: "noBorders",
     },
-    { text: business.footerNote ?? "Thank you for your business!", margin: [0, 30, 0, 0], italics: true, alignment: "center" },
+    {
+      text: business.footerNote ?? "Thank you for your business!",
+      margin: [0, 30, 0, 0],
+      italics: true,
+      alignment: "center",
+    },
   ],
   styles: { h1: { fontSize: 16, bold: true }, h2: { fontSize: 20, bold: true } },
   defaultStyle: { fontSize: 10 },
@@ -4422,10 +5493,18 @@ import type { BusinessSettings, SaleDoc } from "@/data/schemas";
 import { downloadPdf, openPdf } from "./pdf";
 import { TEMPLATES, type TemplateId } from "./templates";
 
-export function downloadInvoicePdf(sale: SaleDoc, business: BusinessSettings, template: TemplateId): void {
+export function downloadInvoicePdf(
+  sale: SaleDoc,
+  business: BusinessSettings,
+  template: TemplateId,
+): void {
   downloadPdf(TEMPLATES[template](sale, business), `${sale.invoiceNo}.pdf`);
 }
-export function printInvoicePdf(sale: SaleDoc, business: BusinessSettings, template: TemplateId): void {
+export function printInvoicePdf(
+  sale: SaleDoc,
+  business: BusinessSettings,
+  template: TemplateId,
+): void {
   openPdf(TEMPLATES[template](sale, business));
 }
 ```
@@ -4440,11 +5519,31 @@ import { TEMPLATES } from "./index";
 import type { SaleDoc } from "@/data/schemas";
 
 const sale: SaleDoc = {
-  invoiceNo: "INV-260720-A001", type: "retail",
-  lines: [{ productId: "p", name: "Rice", qty: 2, unitPriceCents: 110000, unitCostCents: 90000, discount: null }],
-  subtotalCents: 220000, lineDiscountCents: 0, invoiceDiscountCents: 0, discountTotalCents: 0,
-  taxCents: 0, grandTotalCents: 220000, currency: "LKR", paidCents: 220000, balanceCents: 0,
-  paymentMethod: "cash", status: "paid", cashierUid: "u", date: "2026-07-20T10:00:00.000Z",
+  invoiceNo: "INV-260720-A001",
+  type: "retail",
+  lines: [
+    {
+      productId: "p",
+      name: "Rice",
+      qty: 2,
+      unitPriceCents: 110000,
+      unitCostCents: 90000,
+      discount: null,
+    },
+  ],
+  subtotalCents: 220000,
+  lineDiscountCents: 0,
+  invoiceDiscountCents: 0,
+  discountTotalCents: 0,
+  taxCents: 0,
+  grandTotalCents: 220000,
+  currency: "LKR",
+  paidCents: 220000,
+  balanceCents: 0,
+  paymentMethod: "cash",
+  status: "paid",
+  cashierUid: "u",
+  date: "2026-07-20T10:00:00.000Z",
 };
 
 describe("invoice templates", () => {
@@ -4474,10 +5573,12 @@ git add -A; git commit -m "feat(invoicing): pluggable A4 PDF templates (classic,
 ### Task 19: Thermal Receipt + Print Bridge
 
 **Files:**
+
 - Create: `src/invoicing/receipt.ts` (80mm HTML), extend `src/invoicing/printService.ts`
 - Create: `src/types/global.d.ts` (Electron bridge typing)
 
 **Interfaces:**
+
 - Consumes: `SaleDoc`, `BusinessSettings`, `formatMoney`.
 - Produces:
   - `receiptHtml(sale: SaleDoc, business: BusinessSettings): string` — self-contained HTML with inline CSS, 80mm width
@@ -4494,10 +5595,14 @@ import { lineTotal } from "@/domain/sale";
 import type { BusinessSettings, SaleDoc } from "@/data/schemas";
 
 export function receiptHtml(sale: SaleDoc, business: BusinessSettings): string {
-  const rows = sale.lines.map((l) => `
+  const rows = sale.lines
+    .map(
+      (l) => `
     <tr><td colspan="2">${esc(l.name)}</td></tr>
     <tr><td>${l.qty} x ${formatMoney(l.unitPriceCents)}</td>
-        <td class="r">${formatMoney(lineTotal(l))}</td></tr>`).join("");
+        <td class="r">${formatMoney(lineTotal(l))}</td></tr>`,
+    )
+    .join("");
   return `<!doctype html><html><head><meta charset="utf-8"><style>
     @page { size: 80mm auto; margin: 2mm; }
     body { width: 72mm; font: 12px/1.35 "Courier New", monospace; margin: 0; }
@@ -4578,10 +5683,12 @@ git add -A; git commit -m "feat(invoicing): 80mm thermal receipt with electron/w
 ### Task 20: Reports (admin)
 
 **Files:**
+
 - Create in `src/features/reports/`: `ReportsPage.tsx` (replace placeholder), `SummaryCards.tsx`, `TopProductsTable.tsx`, `DuesTable.tsx`, `StockValuationTable.tsx`, `reportMath.ts`
 - Test: `src/features/reports/reportMath.test.ts`
 
 **Interfaces:**
+
 - Consumes: `summariesRepo.getRange` (day aggregates maintained by the DB — Task 7), `customersRepo.listWithDues`, `productsRepo.iterateAll`, `dateKey` from `@/domain/invoiceNumber`.
 - Add two repo methods first (paginated — reports never listen live):
 
@@ -4606,6 +5713,7 @@ async iterateAll(perPage = 100): Promise<WithId<ProductDoc>[]> {
   return all;
 },
 ```
+
 - Produces: pure `reportMath.ts` (unit-tested):
   - `summarize(sales: SaleDoc[]): { count: number; revenueCents: number; profitCents: number; discountCents: number }` — profit per sale = `subtotal − discountTotal − Σ(qty×unitCost)` (tax excluded; recompute from stored line snapshots)
   - `topProducts(sales: SaleDoc[], max?: number): { name: string; qty: number; revenueCents: number }[]`
@@ -4622,8 +5730,13 @@ import { mergeSummaries, stockValuation } from "./reportMath";
 import type { DailySummaryDoc } from "@/data/schemas";
 
 const day = (over: Partial<DailySummaryDoc>): DailySummaryDoc => ({
-  salesCount: 1, revenueCents: 2000, netCents: 2000, costCents: 1200,
-  profitCents: 800, discountCents: 0, taxCents: 0,
+  salesCount: 1,
+  revenueCents: 2000,
+  netCents: 2000,
+  costCents: 1200,
+  profitCents: 800,
+  discountCents: 0,
+  taxCents: 0,
   byCashier: { u1: { count: 1, revenueCents: 2000 } },
   products: { p1: { name: "Rice", qty: 2, revenueCents: 2000 } },
   ...over,
@@ -4631,7 +5744,10 @@ const day = (over: Partial<DailySummaryDoc>): DailySummaryDoc => ({
 
 describe("reportMath", () => {
   it("merges day summaries into period totals", () => {
-    const m = mergeSummaries([day({}), day({ revenueCents: 1500, netCents: 1500, profitCents: 300, discountCents: 500 })]);
+    const m = mergeSummaries([
+      day({}),
+      day({ revenueCents: 1500, netCents: 1500, profitCents: 300, discountCents: 500 }),
+    ]);
     expect(m.salesCount).toBe(2);
     expect(m.revenueCents).toBe(3500);
     expect(m.profitCents).toBe(1100);
@@ -4640,9 +5756,13 @@ describe("reportMath", () => {
   it("merges per-product and per-cashier maps across days, sorted by revenue", () => {
     const m = mergeSummaries([
       day({}),
-      day({ products: { p1: { name: "Rice", qty: 1, revenueCents: 1000 },
-                        p2: { name: "Cola", qty: 5, revenueCents: 1250 } },
-            byCashier: { u2: { count: 1, revenueCents: 1500 } } }),
+      day({
+        products: {
+          p1: { name: "Rice", qty: 1, revenueCents: 1000 },
+          p2: { name: "Cola", qty: 5, revenueCents: 1250 },
+        },
+        byCashier: { u2: { count: 1, revenueCents: 1500 } },
+      }),
     ]);
     expect(m.topProducts[0]).toEqual({ productId: "p1", name: "Rice", qty: 3, revenueCents: 3000 });
     expect(m.topProducts[1]).toEqual({ productId: "p2", name: "Cola", qty: 5, revenueCents: 1250 });
@@ -4652,10 +5772,12 @@ describe("reportMath", () => {
     expect(mergeSummaries([]).salesCount).toBe(0);
   });
   it("stockValuation clamps negative stock", () => {
-    expect(stockValuation([
-      { stockQty: 10, costPriceCents: 100 } as never,
-      { stockQty: -5, costPriceCents: 100 } as never,
-    ])).toBe(1000);
+    expect(
+      stockValuation([
+        { stockQty: 10, costPriceCents: 100 } as never,
+        { stockQty: -5, costPriceCents: 100 } as never,
+      ]),
+    ).toBe(1000);
   });
 });
 ```
@@ -4681,8 +5803,15 @@ export interface PeriodSummary {
 
 export function mergeSummaries(days: DailySummaryDoc[], maxProducts = 10): PeriodSummary {
   const out: PeriodSummary = {
-    salesCount: 0, revenueCents: 0, netCents: 0, costCents: 0,
-    profitCents: 0, discountCents: 0, taxCents: 0, topProducts: [], byCashier: [],
+    salesCount: 0,
+    revenueCents: 0,
+    netCents: 0,
+    costCents: 0,
+    profitCents: 0,
+    discountCents: 0,
+    taxCents: 0,
+    topProducts: [],
+    byCashier: [],
   };
   const products = new Map<string, { name: string; qty: number; revenueCents: number }>();
   const cashiers = new Map<string, { count: number; revenueCents: number }>();
@@ -4696,12 +5825,14 @@ export function mergeSummaries(days: DailySummaryDoc[], maxProducts = 10): Perio
     out.taxCents += d.taxCents;
     for (const [id, p] of Object.entries(d.products ?? {})) {
       const e = products.get(id) ?? { name: p.name, qty: 0, revenueCents: 0 };
-      e.qty += p.qty; e.revenueCents += p.revenueCents;
+      e.qty += p.qty;
+      e.revenueCents += p.revenueCents;
       products.set(id, e);
     }
     for (const [uid, c] of Object.entries(d.byCashier ?? {})) {
       const e = cashiers.get(uid) ?? { count: 0, revenueCents: 0 };
-      e.count += c.count; e.revenueCents += c.revenueCents;
+      e.count += c.count;
+      e.revenueCents += c.revenueCents;
       cashiers.set(uid, e);
     }
   }
@@ -4735,10 +5866,12 @@ git add src/features/reports; git commit -m "feat(reports): period sales/profit,
 ### Task 21: Dashboard + Settings (Tabs: Business | Invoicing | Users)
 
 **Files:**
+
 - Create in `src/features/dashboard/`: `DashboardPage.tsx` (replace placeholder), `StatCard.tsx`, `LowStockList.tsx`
 - Create in `src/features/settings/`: `SettingsPage.tsx` (replace placeholder), `BusinessTab.tsx`, `InvoicingTab.tsx`, `UsersTab.tsx`, `UserFormDialog.tsx`
 
 **Interfaces:**
+
 - Consumes: `salesRepo.listRange` (today), `productsRepo/customersRepo` watchers, `settingsRepo`, `usersRepo` (incl. `createWithAuth`), `summarize` from reports, shadcn `Tabs`/`Switch`.
 - Produces: `/` dashboard (today's sales, revenue, profit [admin], total dues, low-stock list); `/settings` with three tab components.
 
@@ -4764,9 +5897,15 @@ export default function SettingsPage() {
           <TabsTrigger value="invoicing">Invoicing</TabsTrigger>
           <TabsTrigger value="users">Users</TabsTrigger>
         </TabsList>
-        <TabsContent value="business"><BusinessTab /></TabsContent>
-        <TabsContent value="invoicing"><InvoicingTab /></TabsContent>
-        <TabsContent value="users"><UsersTab /></TabsContent>
+        <TabsContent value="business">
+          <BusinessTab />
+        </TabsContent>
+        <TabsContent value="invoicing">
+          <InvoicingTab />
+        </TabsContent>
+        <TabsContent value="users">
+          <UsersTab />
+        </TabsContent>
       </Tabs>
     </div>
   );
@@ -4792,10 +5931,12 @@ git add -A; git commit -m "feat(dashboard,settings): stat cards, low stock, sett
 ### Task 22: Electron Desktop (silent print, installer)
 
 **Files:**
+
 - Create: `electron/main.cjs`, `electron/preload.cjs`
 - Modify: `package.json` (main field, scripts, build config)
 
 **Interfaces:**
+
 - Consumes: `dist/` web build (relative `base: "./"` already set in Task 1); `window.novapos.printReceipt` contract from Task 19.
 - Produces: `npm run electron:dev` (Vite + Electron against emulators), `npm run electron:build` (NSIS `.exe` via electron-builder).
 
@@ -4834,16 +5975,17 @@ ipcMain.handle("print-receipt", async (_e, html) => {
   const w = new BrowserWindow({ show: false, width: 320, height: 600 });
   await w.loadURL("data:text/html;charset=utf-8," + encodeURIComponent(html));
   await new Promise((resolve, reject) => {
-    w.webContents.print(
-      { silent: true, margins: { marginType: "none" } },
-      (ok, err) => (ok ? resolve() : reject(new Error(err || "print failed"))),
+    w.webContents.print({ silent: true, margins: { marginType: "none" } }, (ok, err) =>
+      ok ? resolve() : reject(new Error(err || "print failed")),
     );
   });
   w.destroy();
 });
 
 app.whenReady().then(createWindow);
-app.on("window-all-closed", () => { if (process.platform !== "darwin") app.quit(); });
+app.on("window-all-closed", () => {
+  if (process.platform !== "darwin") app.quit();
+});
 ```
 
 `electron/preload.cjs`:
@@ -4886,10 +6028,12 @@ git add -A; git commit -m "feat(desktop): electron wrapper with silent receipt p
 ### Task 23: Playwright E2E Suite
 
 **Files:**
+
 - Create: `playwright.config.ts`, `e2e/helpers.ts`, `e2e/auth.spec.ts`, `e2e/sale.spec.ts`, `e2e/credit.spec.ts`, `e2e/offline.spec.ts`, `e2e/purchase.spec.ts`, `e2e/invoice.spec.ts`
 - Modify: `package.json` (scripts), `.gitignore` (`playwright-report/`, `test-results/`)
 
 **Interfaces:**
+
 - Consumes: seeded emulator data (Task 7 `scripts/seed.mjs`): `admin@novapos.test/admin123`, `cashier@novapos.test/cashier123`, products `Rice 5kg` (sku 1000001, stock 50) / `Cola 1L` (sku 1000002, stock 100), wholesale customer `Kamal Stores`.
 - Produces: `npm run e2e` — boots emulators + Vite, seeds, runs all journeys headless; traces/screenshots on failure.
 
@@ -5016,7 +6160,9 @@ test("full cash sale: scan, discount, change, invoice, stock drop", async ({ pag
   expect(stockAfter).not.toBe(stockBefore); // decreased by 2
 });
 
-test("edge cases: empty cart blocked, overselling warns, zero qty removes line", async ({ page }) => {
+test("edge cases: empty cart blocked, overselling warns, zero qty removes line", async ({
+  page,
+}) => {
   await login(page, CASHIER.email, CASHIER.password);
   await page.goto("/pos");
   await expect(page.getByRole("button", { name: /^Pay/ })).toBeDisabled();
@@ -5069,7 +6215,10 @@ test("wholesale credit sale raises dues; payment clears them", async ({ page }) 
 import { expect, test } from "@playwright/test";
 import { CASHIER, login, scan } from "./helpers";
 
-test("sale made offline syncs when back online, invoice number unchanged", async ({ page, context }) => {
+test("sale made offline syncs when back online, invoice number unchanged", async ({
+  page,
+  context,
+}) => {
   await login(page, CASHIER.email, CASHIER.password);
   await page.goto("/pos");
   await scan(page, "1000002");
@@ -5154,6 +6303,7 @@ git add -A; git commit -m "test(e2e): playwright journeys - auth, sale, credit, 
 ### Task 24: Deploy (Hosting) + README
 
 **Files:**
+
 - Create: `README.md`
 - Modify: `package.json` (deploy script)
 
@@ -5190,6 +6340,3 @@ git add -A; git commit -m "docs: README with dev/test/deploy runbook"
 - Data-fetch architecture (user requirement + spec §2/§9): TanStack Query everywhere server data is read (Tasks 10–21), TanStack Table via shared `DataTable` (Task 11), cursor pagination + infinite scroll on products/customers/suppliers/purchases/invoices lists, searchable `SearchCombobox` pickers with debounced limited server-side search (POS customer, purchase product/supplier), barcode via single-doc `getBySku` — nothing loads a whole large collection (allowed watcher exceptions: settings, auth user doc, categories, users admin tab).
 - No-frontend-heavy-lifting (user requirement + spec §4b): write-time denormalization throughout; `summaries/{YYMMDD}` day aggregates incremented inside the sale batch (Task 7) feed reports/dashboard (Tasks 20–21) — a 30-day report is ≤30 doc reads and zero client aggregation of raw sales; `ledger` entries written with sales/payments make statements a single query (Task 13); all list filtering is server-side `where`-clause based via `listPage(filters, …)` with filter bars on every list screen: products (search/category/stock≤N), customers (search/type/dues), suppliers (search), invoices (invoiceNo search/status/dates/customer/cashier), purchases (dates/supplier) — Tasks 12–14, 17. Client computes only the in-flight cart (offline requirement; rules re-validate totals) and formatting.
 - Known intentional simplifications (documented, not placeholders): supplier ledger/PO flow excluded (spec §14); dashboard cashier scope limited by rules; e2e relies on seeded emulator state with order-independent assertions.
-
-
-

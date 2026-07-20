@@ -19,22 +19,22 @@ Firestore reads stay well inside free limits for a single shop.
 
 ## 2. Tech Stack
 
-| Concern | Choice | Rationale |
-|---|---|---|
-| Build/UI | Vite + React 18 + TypeScript (strict) | One codebase for web + desktop |
-| Desktop | Electron + electron-builder | Windows installer, silent thermal printing, kiosk-friendly |
-| Backend | Firebase: Auth, Firestore, Hosting | Free tier; offline/online sync built in |
-| Offline | Firestore `persistentLocalCache` (multi-tab) | Local cache is source for reads; writes queue offline |
-| Dev backend | Firebase Emulator Suite | Full local dev without cloud usage |
-| Styling | Tailwind CSS + shadcn/ui | Professional, keyboard-friendly components |
-| Server state | TanStack Query (react-query) | Caching, invalidation, `useInfiniteQuery` for cursor pagination |
-| UI state | Zustand (cart/UI state) | Server data lives in TanStack Query, never duplicated in a store |
-| Tables | TanStack Table + shadcn/ui Table | One generic `DataTable` component: sorting, column defs, infinite scroll |
-| Data access | Repository layer (`src/data/repositories/`) | Screens never call Firestore directly; enables cache-first discipline, testing, future portability |
-| Forms | react-hook-form + Zod | Same Zod schemas validate forms and documents before write |
-| PDF | pdfmake | A4 invoices generated on-device; works offline; $0 |
-| Testing | Vitest, React Testing Library, `@firebase/rules-unit-testing`, Playwright (e2e) | Heaviest coverage on money math and security rules; e2e covers full user journeys |
-| Quality | ESLint, Prettier, strict TS | |
+| Concern      | Choice                                                                          | Rationale                                                                                          |
+| ------------ | ------------------------------------------------------------------------------- | -------------------------------------------------------------------------------------------------- |
+| Build/UI     | Vite + React 18 + TypeScript (strict)                                           | One codebase for web + desktop                                                                     |
+| Desktop      | Electron + electron-builder                                                     | Windows installer, silent thermal printing, kiosk-friendly                                         |
+| Backend      | Firebase: Auth, Firestore, Hosting                                              | Free tier; offline/online sync built in                                                            |
+| Offline      | Firestore `persistentLocalCache` (multi-tab)                                    | Local cache is source for reads; writes queue offline                                              |
+| Dev backend  | Firebase Emulator Suite                                                         | Full local dev without cloud usage                                                                 |
+| Styling      | Tailwind CSS + shadcn/ui                                                        | Professional, keyboard-friendly components                                                         |
+| Server state | TanStack Query (react-query)                                                    | Caching, invalidation, `useInfiniteQuery` for cursor pagination                                    |
+| UI state     | Zustand (cart/UI state)                                                         | Server data lives in TanStack Query, never duplicated in a store                                   |
+| Tables       | TanStack Table + shadcn/ui Table                                                | One generic `DataTable` component: sorting, column defs, infinite scroll                           |
+| Data access  | Repository layer (`src/data/repositories/`)                                     | Screens never call Firestore directly; enables cache-first discipline, testing, future portability |
+| Forms        | react-hook-form + Zod                                                           | Same Zod schemas validate forms and documents before write                                         |
+| PDF          | pdfmake                                                                         | A4 invoices generated on-device; works offline; $0                                                 |
+| Testing      | Vitest, React Testing Library, `@firebase/rules-unit-testing`, Playwright (e2e) | Heaviest coverage on money math and security rules; e2e covers full user journeys                  |
+| Quality      | ESLint, Prettier, strict TS                                                     |                                                                                                    |
 
 **Money rule:** all monetary amounts are stored as integer cents (e.g. LKR 1,250.50 →
 `125050`) with a `currency` code field (`"LKR"` in v1). Never floats. A single
@@ -124,6 +124,7 @@ pattern here is **the database does the work at write time**:
 Printed numbers must never change after sync, and two offline devices must never collide.
 
 Format: `{prefix}-{YYMMDD}-{deviceCode}{seq}` → e.g. `INV-260720-A014`.
+
 - `deviceCode`: single letter assigned per device at first login (stored in `settings/devices` and locally).
 - `seq`: per-device, per-day counter kept locally (and mirrored to Firestore for visibility).
 - Prefix configurable in Settings.
@@ -180,6 +181,7 @@ queries (with composite indexes), combined with cursor pagination:
 ## 8. Security
 
 Firestore Security Rules enforce:
+
 - Only authenticated, `active` users read/write anything.
 - Role checks via `get(/users/$(request.auth.uid))`.
 - Cashiers: cannot read `purchases` or `suppliers`, cannot write `products`, `categories`,
@@ -220,6 +222,7 @@ Firestore Security Rules enforce:
 ## 11. Testing Strategy
 
 Money math is where bugs cost real money — heaviest coverage there.
+
 - **Unit (Vitest):** pricing tier selection, line/invoice discount math, tax, change
   calculation, weighted-average cost, profit computation, invoice numbering, Money utils.
   Domain logic lives in pure functions (`src/domain/`) with no Firebase imports.
@@ -240,7 +243,7 @@ Money math is where bugs cost real money — heaviest coverage there.
     data synced, invoice number unchanged
   - purchase entry updates stock and weighted-average cost visible to admin
   - invoice PDF generated and download triggered; template switch reflected
-  Runs headless in CI (`npm run e2e`); trace/screenshot on failure for debugging.
+    Runs headless in CI (`npm run e2e`); trace/screenshot on failure for debugging.
 
 ## 12. Project Structure
 

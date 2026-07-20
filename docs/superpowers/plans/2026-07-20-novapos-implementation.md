@@ -24,6 +24,8 @@
 - Firebase project runs on **Spark (free) plan** — no Cloud Functions anywhere in this plan.
 - Dev + tests use the **Firebase Emulator Suite** (Auth 9099, Firestore 8080, UI 4000); the real project is only touched by deploy (Task 24).
 - **Data fetching (free-tier guard):** server state goes through **TanStack Query** — never `useEffect`+`useState` fetching, and never a listener over a whole large collection. Lists use `useInfiniteQuery` over cursor-paginated repo methods (`pageSize` 25) with infinite scroll via an `IntersectionObserver` sentinel. Tables are built on **TanStack Table** rendered with shadcn `Table` through the shared `DataTable` component. Entity pickers (product/customer/supplier) use the shared **`SearchCombobox`** (shadcn `Command` + `Popover`): debounced 300ms server-side prefix search (`limit` 10) + load-more on scroll. Barcode = `where("sku","==",code) limit 1`. Mutations invalidate the relevant query keys (`["products"]`, `["customers"]`, `["sales"]`, …). Exceptions (live watchers allowed): `settings/*`, `users/{uid}` (auth), `categories` (small config collection).
+- **No heavy lifting in the frontend:** components never join/merge/aggregate data across collections. Documents are written read-ready (denormalized snapshots); day-level aggregates live in `summaries/{YYMMDD}` maintained by increments inside the sale batch; customer statements read the write-time `ledger` collection. All list filtering/search is **server-side** (Firestore `where`/`orderBy` + composite indexes) through repo `listPage(filters, after, pageSize)` — never `.filter()`/`.map()` over a downloaded collection. The only client computation allowed: the in-flight POS cart (offline requirement, re-validated by Security Rules) and display formatting.
+- **Filters & search on every list screen:** each list feature ships a props-only `XFiltersBar.tsx` whose state feeds the repo query — Products (name search, category, stock ≤ N), Customers (name search, type, has-dues), Suppliers (name search), Invoices (invoiceNo prefix search, status, date range, customer picker; cashier filter for admin), Purchases (date range, supplier). Changing any filter resets the infinite query (`queryKey` includes the filters object).
 - **Component discipline (SOLID):** one responsibility per file. Every feature folder splits into `XPage.tsx` (route + data wiring only), `XTable.tsx` (presentation, receives rows via props), `XFormDialog.tsx` (create/edit form), and smaller pieces as needed. No component both fetches data AND renders lists AND hosts forms. All forms use **react-hook-form + `zodResolver`** against the shared schemas from `src/data/schemas.ts` (single source of truth — Open/Closed: new fields are added in the schema, forms pick them up). Multi-section screens (Settings, Customer detail) use **shadcn `Tabs`** with each tab's content as its own component file. UI components come from shadcn/ui.
 
 ---
@@ -978,6 +980,29 @@ export type StockMovementDoc = z.infer<typeof stockMovementSchema>;
 export type BusinessSettings = z.infer<typeof businessSettingsSchema>;
 export type InvoicingSettings = z.infer<typeof invoicingSettingsSchema>;
 
+export const ledgerSchema = z.object({
+  customerId: z.string().min(1),
+  kind: z.enum(["sale", "payment"]),
+  refId: z.string().min(1),
+  label: z.string().min(1), // e.g. "Invoice INV-260720-A014" / "Payment (cash)"
+  amountCents: z.number().int(), // +charge / -payment
+  date: isoDate,
+});
+export type LedgerDoc = z.infer<typeof ledgerSchema>;
+
+/** summaries/{YYMMDD} — written only via FieldValue.increment merges, so typed (not zod-parsed). */
+export interface DailySummaryDoc {
+  salesCount: number;
+  revenueCents: number;
+  netCents: number;      // subtotal - discounts (tax excluded)
+  costCents: number;
+  profitCents: number;   // netCents - costCents
+  discountCents: number;
+  taxCents: number;
+  byCashier: Record<string, { count: number; revenueCents: number }>;
+  products: Record<string, { name: string; qty: number; revenueCents: number }>;
+}
+
 export const DEFAULT_BUSINESS: BusinessSettings = { name: "My Shop" };
 export const DEFAULT_INVOICING: InvoicingSettings = {
   template: "classic",
@@ -1001,7 +1026,7 @@ git add src/data; git commit -m "feat(data): zod schemas + inferred types for al
 ### Task 7: Repository Layer
 
 **Files:**
-- Create: `src/data/repositories/helpers.ts`, `categories.ts`, `products.ts`, `customers.ts`, `suppliers.ts`, `purchases.ts`, `sales.ts`, `payments.ts`, `settings.ts`, `users.ts`, `devices.ts` (all under `src/data/repositories/`)
+- Create: `src/data/repositories/helpers.ts`, `categories.ts`, `products.ts`, `customers.ts`, `suppliers.ts`, `purchases.ts`, `sales.ts`, `payments.ts`, `ledger.ts`, `summaries.ts`, `settings.ts`, `users.ts`, `devices.ts` (all under `src/data/repositories/`)
 - Create: `scripts/seed.mjs` (emulator seed: admin + cashier users, categories, products, customers)
 - Test: `src/data/repositories/sales.int.test.ts` (runs only under emulator)
 
@@ -1011,13 +1036,15 @@ git add src/data; git commit -m "feat(data): zod schemas + inferred types for al
   - `type WithId<T> = T & { id: string }`
   - `type Page<T> = { rows: WithId<T>[]; cursor: QueryDocumentSnapshot | null }` — `cursor` is the `startAfter` token for the next page (`null` = no more pages). Used as TanStack Query's `pageParam`.
   - `categoriesRepo: { watchAll(cb: (rows: WithId<CategoryDoc>[]) => void): Unsubscribe; save(id: string | null, data: CategoryDoc): Promise<string>; deactivate(id: string): Promise<void> }` (small config collection — live watcher allowed)
-  - `productsRepo: { listPage(after?: Cursor, pageSize?: number): Promise<Page<ProductDoc>>; searchByName(prefix: string, max?: number): Promise<WithId<ProductDoc>[]>; getBySku(sku: string): Promise<WithId<ProductDoc> | null>; get(id): Promise<WithId<ProductDoc> | null>; save(id, data): Promise<string>; deactivate(id): Promise<void>; adjustStock(id: string, qtyDelta: number, note: string, by: string): Promise<void> }`
-  - `customersRepo: { listPage(after?, pageSize?): Promise<Page<CustomerDoc>>; searchByName(prefix, max?): Promise<WithId<CustomerDoc>[]>; save(id, data): Promise<string>; deactivate(id): Promise<void> }`
+  - `productsRepo: { listPage(filters?: ProductFilters, after?: Cursor, pageSize?: number): Promise<Page<ProductDoc>>; searchByName(prefix: string, max?: number): Promise<WithId<ProductDoc>[]>; getBySku(sku: string): Promise<WithId<ProductDoc> | null>; get(id): Promise<WithId<ProductDoc> | null>; save(id, data): Promise<string>; deactivate(id): Promise<void>; adjustStock(id: string, qtyDelta: number, note: string, by: string): Promise<void> }` — `ProductFilters { categoryId?; maxStock? }`
+  - `customersRepo: { listPage(filters?: CustomerFilters, after?, pageSize?): Promise<Page<CustomerDoc>>; searchByName(prefix, max?): Promise<WithId<CustomerDoc>[]>; listWithDues(max?): Promise<WithId<CustomerDoc>[]>; save(id, data): Promise<string>; deactivate(id): Promise<void> }` — `CustomerFilters { type?; duesOnly? }`
   - `suppliersRepo: { listPage(after?, pageSize?): Promise<Page<SupplierDoc>>; searchByName(prefix, max?): Promise<WithId<SupplierDoc>[]>; save(id, data): Promise<string>; deactivate(id): Promise<void> }`
-  - `purchasesRepo: { record(input: { supplierId?: string; lines: PurchaseLineInput[]; by: string }): Promise<string>; listPage(after?, pageSize?): Promise<Page<PurchaseDoc>> }` — `record` reads each line's product doc itself (`getDoc`, cache-first) for the weighted-cost calc
-  - `salesRepo: { commitSale(input: CommitSaleInput): Promise<{ id: string; invoiceNo: string }>; listRange(fromIso: string, toIso: string): Promise<WithId<SaleDoc>[]>; listPage(after?, pageSize?): Promise<Page<SaleDoc>>; get(id: string): Promise<WithId<SaleDoc> | null> }`
+  - `purchasesRepo: { record(input: { supplierId?: string; lines: PurchaseLineInput[]; by: string }): Promise<string>; listPage(filters?: PurchaseFilters, after?, pageSize?): Promise<Page<PurchaseDoc>> }` — `record` reads each line's product doc itself (`getDoc`, cache-first) for the weighted-cost calc; `PurchaseFilters { supplierId?; dateFrom?; dateTo? }`
+  - `salesRepo: { commitSale(input: CommitSaleInput): Promise<{ id: string; invoiceNo: string }>; listRange(fromIso: string, toIso: string): Promise<WithId<SaleDoc>[]>; listPage(filters?: SaleFilters, after?, pageSize?): Promise<Page<SaleDoc>>; searchByInvoiceNo(prefix, max?): Promise<WithId<SaleDoc>[]>; get(id: string): Promise<WithId<SaleDoc> | null> }` — `SaleFilters { status?; customerId?; cashierUid?; dateFrom?; dateTo? }`; `commitSale`'s batch also writes the `ledger` entry (when a customer is attached) and increments `summaries/{YYMMDD}`
     - `interface CommitSaleInput { lines: SaleLine[]; type: "retail" | "wholesale"; customer?: WithId<CustomerDoc> | null; invoiceDiscount?: Discount | null; taxRatePct?: number | null; paidCents: Cents; paymentMethod: "cash" | "card" | "credit"; cashierUid: string; prefix: string }`
-  - `paymentsRepo: { receive(input: { customerId: string; amountCents: number; method: "cash" | "card"; by: string; saleId?: string }): Promise<void>; listForCustomer(customerId: string): Promise<WithId<PaymentDoc>[]> }`
+  - `paymentsRepo: { receive(input: { customerId: string; amountCents: number; method: "cash" | "card"; by: string; saleId?: string }): Promise<void> }` — batch also appends the customer's `ledger` entry
+  - `ledgerRepo: { listForCustomer(customerId: string, after?: Cursor, pageSize?: number): Promise<Page<LedgerDoc>> }` — statements are one paginated query
+  - `summariesRepo: { getRange(fromKey: string, toKey: string): Promise<WithId<DailySummaryDoc>[]> }` — day docs keyed `YYMMDD`, maintained by increments inside every sale batch (no client-side aggregation anywhere)
   - `settingsRepo: { watchBusiness(cb): Unsubscribe; watchInvoicing(cb): Unsubscribe; saveBusiness(d: BusinessSettings): Promise<void>; saveInvoicing(d: InvoicingSettings): Promise<void> }` (missing docs fall back to `DEFAULT_BUSINESS` / `DEFAULT_INVOICING`)
   - `usersRepo: { watchAll(cb): Unsubscribe; get(uid: string): Promise<WithId<UserDoc> | null>; watch(uid, cb): Unsubscribe; save(uid: string, data: UserDoc): Promise<void>; createWithAuth(email: string, password: string, data: UserDoc): Promise<void> }` (uses a **secondary Firebase app** so creating a user doesn't log out the admin)
   - `devicesRepo: { getDeviceCode(): Promise<string> }` (localStorage `novapos.deviceCode`; claims next free letter A–Z in `devices/{code}` when online, falls back to a random letter if offline on first run)
@@ -1066,6 +1093,7 @@ import {
 } from "firebase/firestore";
 
 export type Cursor = QueryDocumentSnapshot | null | undefined;
+export type { QueryConstraint };
 export interface Page<T> { rows: WithId<T>[]; cursor: QueryDocumentSnapshot | null }
 
 export async function fetchPage<T>(
@@ -1141,9 +1169,21 @@ import {
 const col = collection(db, "customers");
 const ACTIVE = [where("active", "==", true)];
 
+export interface CustomerFilters {
+  type?: "retail" | "wholesale";
+  duesOnly?: boolean;
+}
+
 export const customersRepo = {
-  listPage(after?: Cursor, pageSize = 25): Promise<Page<CustomerDoc>> {
-    return fetchPage<CustomerDoc>(col, [...ACTIVE, orderBy("nameLower")], after, pageSize);
+  listPage(filters: CustomerFilters = {}, after?: Cursor, pageSize = 25): Promise<Page<CustomerDoc>> {
+    const cs: QueryConstraint[] = [...ACTIVE];
+    if (filters.type) cs.push(where("type", "==", filters.type));
+    if (filters.duesOnly) {
+      cs.push(where("balanceCents", ">", 0), orderBy("balanceCents", "desc"));
+    } else {
+      cs.push(orderBy("nameLower"));
+    }
+    return fetchPage<CustomerDoc>(col, cs, after, pageSize);
   },
   searchByName(prefix: string, max = 10): Promise<WithId<CustomerDoc>[]> {
     return prefixSearch<CustomerDoc>(col, "nameLower", prefix.toLowerCase(), max, ACTIVE);
@@ -1208,9 +1248,21 @@ const col = collection(db, "products");
 const movements = collection(db, "stockMovements");
 const ACTIVE = [where("active", "==", true)];
 
+export interface ProductFilters {
+  categoryId?: string;
+  maxStock?: number; // "stock ≤ N" low-stock filter
+}
+
 export const productsRepo = {
-  listPage(after?: Cursor, pageSize = 25): Promise<Page<ProductDoc>> {
-    return fetchPage<ProductDoc>(col, [...ACTIVE, orderBy("nameLower")], after, pageSize);
+  listPage(filters: ProductFilters = {}, after?: Cursor, pageSize = 25): Promise<Page<ProductDoc>> {
+    const cs: QueryConstraint[] = [...ACTIVE];
+    if (filters.categoryId) cs.push(where("categoryId", "==", filters.categoryId));
+    if (filters.maxStock !== undefined) {
+      cs.push(where("stockQty", "<=", filters.maxStock), orderBy("stockQty"));
+    } else {
+      cs.push(orderBy("nameLower"));
+    }
+    return fetchPage<ProductDoc>(col, cs, after, pageSize);
   },
   searchByName(prefix: string, max = 10): Promise<WithId<ProductDoc>[]> {
     return prefixSearch<ProductDoc>(col, "nameLower", prefix.toLowerCase(), max, ACTIVE);
@@ -1351,7 +1403,8 @@ import { getDoc, getDocs, increment, limit, writeBatch } from "firebase/firestor
 import type { Cents, Discount } from "@/domain/money";
 import { computeTotals, paymentStatus, type SaleLine } from "@/domain/sale";
 import { dateKey, formatInvoiceNo, nextDeviceSeq } from "@/domain/invoiceNumber";
-import { saleSchema, stockMovementSchema, type CustomerDoc, type SaleDoc } from "@/data/schemas";
+import { ledgerSchema, saleSchema, stockMovementSchema, type CustomerDoc, type SaleDoc } from "@/data/schemas";
+import type { QueryConstraint } from "firebase/firestore";
 import {
   collection, db, doc, fetchPage, nowIso, orderBy, parse, query, snapshotToRows, stamp,
   serverTimestamp, where, type Cursor, type Page, type WithId,
@@ -1442,6 +1495,33 @@ export const salesRepo = {
         updatedAt: serverTimestamp(),
       });
     }
+    // Ledger entry (write-time; statements are a single query, no client-side merging)
+    if (input.customer) {
+      batch.set(doc(collection(db, "ledger")), stamp(parse(ledgerSchema, {
+        customerId: input.customer.id, kind: "sale", refId: sRef.id,
+        label: `Invoice ${invoiceNo}`, amountCents: sale.grandTotalCents, date: sale.date,
+      }), true));
+    }
+    // Day summary (DB-maintained aggregates; reports read 1 small doc per day)
+    const net = sale.subtotalCents - sale.discountTotalCents;
+    batch.set(doc(collection(db, "summaries"), dateKey(new Date())), {
+      salesCount: increment(1),
+      revenueCents: increment(sale.grandTotalCents),
+      netCents: increment(net),
+      costCents: increment(totals.costTotalCents),
+      profitCents: increment(net - totals.costTotalCents),
+      discountCents: increment(sale.discountTotalCents),
+      taxCents: increment(sale.taxCents),
+      byCashier: { [input.cashierUid]: {
+        count: increment(1), revenueCents: increment(sale.grandTotalCents),
+      } },
+      products: Object.fromEntries(input.lines.map((l) => [l.productId, {
+        name: l.name, qty: increment(l.qty),
+        revenueCents: increment(Math.round(l.qty * l.unitPriceCents)),
+      }])),
+      updatedAt: serverTimestamp(),
+    }, { merge: true });
+
     await batch.commit();
     return { id: sRef.id, invoiceNo };
   },
@@ -1452,15 +1532,36 @@ export const salesRepo = {
     ));
     return snapshotToRows<SaleDoc>(snap);
   },
-  listPage(after?: Cursor, pageSize = 25): Promise<Page<SaleDoc>> {
-    return fetchPage<SaleDoc>(col, [orderBy("date", "desc")], after, pageSize);
+  listPage(filters: SaleFilters = {}, after?: Cursor, pageSize = 25): Promise<Page<SaleDoc>> {
+    const cs: QueryConstraint[] = [];
+    if (filters.status) cs.push(where("status", "==", filters.status));
+    if (filters.customerId) cs.push(where("customerId", "==", filters.customerId));
+    if (filters.cashierUid) cs.push(where("cashierUid", "==", filters.cashierUid));
+    if (filters.dateFrom) cs.push(where("date", ">=", filters.dateFrom));
+    if (filters.dateTo) cs.push(where("date", "<=", filters.dateTo));
+    cs.push(orderBy("date", "desc"));
+    return fetchPage<SaleDoc>(col, cs, after, pageSize);
+  },
+  /** Invoice-number prefix search, e.g. "INV-2607" — server-side. */
+  searchByInvoiceNo(prefix: string, max = 10) {
+    return prefixSearch<SaleDoc>(col, "invoiceNo", prefix, max);
   },
   async get(id: string): Promise<WithId<SaleDoc> | null> {
     const d = await getDoc(doc(col, id));
     return d.exists() ? ({ id: d.id, ...(d.data() as SaleDoc) }) : null;
   },
 };
+
+export interface SaleFilters {
+  status?: "paid" | "partial" | "credit";
+  customerId?: string;
+  cashierUid?: string;
+  dateFrom?: string; // ISO
+  dateTo?: string;   // ISO
+}
 ```
+
+(Add `prefixSearch` to the helpers import in this file. The filter combinations require composite indexes — add each one the emulator/SDK error suggests to `firebase/firestore.indexes.json`.)
 
 **Important (offline batches):** `batch.commit()` resolves only after server ack. Callers in cashier flows must **not** `await` it blindly — the UI proceeds once the batch is queued. Pattern used in the POS screen (Task 16): call `commitSale` and race it with a 1.5s timeout; if still pending, treat as "queued offline" and continue (the write is durable in the local cache).
 
@@ -1486,18 +1587,60 @@ export const paymentsRepo = {
       method: input.method, date: nowIso(), receivedBy: input.by,
     });
     const batch = writeBatch(db);
-    batch.set(doc(col), stamp(payment, true));
+    const pRef = doc(col);
+    batch.set(pRef, stamp(payment, true));
     batch.update(doc(customers, input.customerId), {
       balanceCents: increment(-input.amountCents),
       updatedAt: serverTimestamp(),
     });
+    // Write-time ledger entry — statements never merge collections client-side
+    batch.set(doc(collection(db, "ledger")), stamp(parse(ledgerSchema, {
+      customerId: input.customerId, kind: "payment", refId: pRef.id,
+      label: `Payment (${input.method})`, amountCents: -input.amountCents, date: payment.date,
+    }), true));
     await batch.commit();
   },
-  async listForCustomer(customerId: string): Promise<WithId<PaymentDoc>[]> {
+};
+```
+
+(Import `ledgerSchema` in this file. The old `listForCustomer` is replaced by the ledger query below.)
+
+`src/data/repositories/ledger.ts` + `src/data/repositories/summaries.ts`:
+
+```ts
+// ledger.ts — single-query customer statement, paginated
+import { ledgerSchema, type LedgerDoc } from "@/data/schemas";
+import {
+  collection, db, fetchPage, orderBy, where,
+  type Cursor, type Page,
+} from "./helpers";
+
+const col = collection(db, "ledger");
+
+export const ledgerRepo = {
+  listForCustomer(customerId: string, after?: Cursor, pageSize = 25): Promise<Page<LedgerDoc>> {
+    return fetchPage<LedgerDoc>(
+      col, [where("customerId", "==", customerId), orderBy("date", "desc")], after, pageSize,
+    );
+  },
+};
+```
+
+```ts
+// summaries.ts — day docs keyed by YYMMDD; a date range reads ≤ range-length small docs
+import { documentId, getDocs } from "firebase/firestore";
+import type { DailySummaryDoc } from "@/data/schemas";
+import { collection, db, orderBy, query, snapshotToRows, where, type WithId } from "./helpers";
+
+const col = collection(db, "summaries");
+
+export const summariesRepo = {
+  async getRange(fromKey: string, toKey: string): Promise<WithId<DailySummaryDoc>[]> {
     const snap = await getDocs(query(
-      col, where("customerId", "==", customerId), orderBy("date", "desc"),
+      col, where(documentId(), ">=", fromKey), where(documentId(), "<=", toKey),
+      orderBy(documentId()),
     ));
-    return snapshotToRows<PaymentDoc>(snap);
+    return snapshotToRows<DailySummaryDoc>(snap);
   },
 };
 ```
@@ -1800,6 +1943,17 @@ service cloud.firestore {
     match /settings/{docId} {
       allow read: if isActive();
       allow write: if isAdmin();
+    }
+
+    match /ledger/{id} {
+      allow read, create: if isActive();
+      allow update, delete: if false; // append-only
+    }
+
+    match /summaries/{day} {
+      allow read: if isAdmin();          // contains cost/profit
+      allow create, update: if isActive(); // incremented inside every sale batch
+      allow delete: if false;
     }
 
     match /devices/{code} {
@@ -2708,7 +2862,7 @@ git add src/features/categories src/ui src/data; git commit -m "feat(ui): DataTa
 ### Task 12: Products Feature
 
 **Files:**
-- Create in `src/features/products/`: `ProductsPage.tsx` (replace placeholder), `productColumns.tsx`, `ProductFormDialog.tsx`, `StockAdjustDialog.tsx`
+- Create in `src/features/products/`: `ProductsPage.tsx` (replace placeholder), `productColumns.tsx`, `ProductFiltersBar.tsx`, `ProductFormDialog.tsx`, `StockAdjustDialog.tsx`
 
 **Interfaces:**
 - Consumes: `productsRepo` (`listPage`/`searchByName`), `categoriesRepo`, `productSchema`, `useInfiniteList`, `DataTable`, `useDebounced`, `useAuth` (hide cost from cashiers), `MoneyText`/`MoneyInput`, `useQueryClient` (invalidate `["products"]` after mutations).
@@ -2968,8 +3122,10 @@ export default function ProductsPage() {
 
   useEffect(() => categoriesRepo.watchAll(setCategories), []);
 
-  // Paginated browse (infinite scroll) when not searching…
-  const paged = useInfiniteList(["products"], (after) => productsRepo.listPage(after));
+  const [filters, setFilters] = useState<ProductFilters>({});
+  // Paginated browse (infinite scroll) when not searching — filters run server-side,
+  // and being part of the queryKey they reset pagination when changed:
+  const paged = useInfiniteList(["products", filters], (after) => productsRepo.listPage(filters, after));
   // …server-side prefix search when the box has text (limited, debounced — never full loads)
   const searched = useQuery({
     queryKey: ["products", "search", search],
@@ -2991,10 +3147,13 @@ export default function ProductsPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-xl font-bold">Products</h1>
-        <Input className="max-w-xs" placeholder="Search name…"
-          value={filter} onChange={(e) => setFilter(e.target.value)} />
         {isAdmin && <Button onClick={() => { setEditing(null); setFormOpen(true); }}>New product</Button>}
       </div>
+      <ProductFiltersBar
+        search={filter} onSearch={setFilter}
+        filters={filters} onFilters={setFilters}
+        categories={categories}
+      />
       <DataTable columns={columns} data={rows}
         onEndReached={search ? undefined : () => { if (paged.hasNextPage && !paged.isFetchingNextPage) void paged.fetchNextPage(); }}
         loadingMore={paged.isFetchingNextPage} />
@@ -3007,7 +3166,53 @@ export default function ProductsPage() {
 }
 ```
 
-(In `ProductFormDialog`, change the resolver line to `resolver: zodResolver(productSchema.omit({ nameLower: true }))` and the form type to `Omit<ProductDoc, "nameLower">` — the repo injects `nameLower` on save.)
+(In `ProductFormDialog`, change the resolver line to `resolver: zodResolver(productSchema.omit({ nameLower: true }))` and the form type to `Omit<ProductDoc, "nameLower">` — the repo injects `nameLower` on save. Add `import { ProductFiltersBar } from "./ProductFiltersBar";` and `import type { ProductFilters } from "@/data/repositories/products";` to `ProductsPage.tsx`.)
+
+`src/features/products/ProductFiltersBar.tsx` (props-only — **the filter-bar exemplar every other list page copies**):
+
+```tsx
+import type { CategoryDoc } from "@/data/schemas";
+import type { WithId } from "@/data/repositories/helpers";
+import type { ProductFilters } from "@/data/repositories/products";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "@/components/ui/select";
+
+const ALL = "__all__";
+
+export function ProductFiltersBar({ search, onSearch, filters, onFilters, categories }: {
+  search: string;
+  onSearch: (v: string) => void;
+  filters: ProductFilters;
+  onFilters: (f: ProductFilters) => void;
+  categories: WithId<CategoryDoc>[];
+}) {
+  return (
+    <div className="flex flex-wrap items-center gap-2">
+      <Input className="max-w-xs" placeholder="Search name…"
+        value={search} onChange={(e) => onSearch(e.target.value)} />
+      <Select value={filters.categoryId ?? ALL}
+        onValueChange={(v) => onFilters({ ...filters, categoryId: v === ALL ? undefined : v })}>
+        <SelectTrigger className="w-44"><SelectValue placeholder="All categories" /></SelectTrigger>
+        <SelectContent>
+          <SelectItem value={ALL}>All categories</SelectItem>
+          {categories.map((c) => <SelectItem key={c.id} value={c.id}>{c.name}</SelectItem>)}
+        </SelectContent>
+      </Select>
+      <div className="flex items-center gap-1">
+        <span className="text-sm text-gray-600">Stock ≤</span>
+        <Input className="w-20" type="number" min="0" value={filters.maxStock ?? ""}
+          onChange={(e) => onFilters({
+            ...filters, maxStock: e.target.value === "" ? undefined : Number(e.target.value),
+          })} />
+      </div>
+      {(filters.categoryId || filters.maxStock !== undefined || search) && (
+        <Button variant="ghost" size="sm" onClick={() => { onSearch(""); onFilters({}); }}>Clear</Button>
+      )}
+    </div>
+  );
+}
+```
 
 - [ ] **Step 2: Verify manually** — create a product, adjust stock (+5 with reason), search by SKU; as cashier the Cost column and New/Edit/Remove are hidden.
 
@@ -3022,21 +3227,11 @@ git add src/features/products; git commit -m "feat(products): CRUD, cost visibil
 ### Task 13: Customers Feature (list + detail Tabs + receive payment)
 
 **Files:**
-- Create in `src/features/customers/`: `CustomersPage.tsx` (replace placeholder), `CustomerTable.tsx`, `CustomerFormDialog.tsx`, `CustomerDetailDialog.tsx`, `StatementTab.tsx`, `ReceivePaymentDialog.tsx`
+- Create in `src/features/customers/`: `CustomersPage.tsx` (replace placeholder), `customerColumns.tsx`, `CustomerFiltersBar.tsx`, `CustomerFormDialog.tsx`, `CustomerDetailDialog.tsx`, `StatementTab.tsx`, `ReceivePaymentDialog.tsx`
 
 **Interfaces:**
-- Consumes: `customersRepo`, `paymentsRepo`, `salesRepo.listRange` (statement pulls sales by `customerId` — add `listForCustomer` below), `useAuth`, `MoneyText`, shadcn `Tabs`.
-- Produces: `/customers` with dues visible; detail dialog with **Tabs: Details | Statement**; payments reduce `balanceCents`.
-- Modify `src/data/repositories/sales.ts` — add to `salesRepo`:
-
-```ts
-async listForCustomer(customerId: string): Promise<WithId<SaleDoc>[]> {
-  const snap = await getDocs(query(
-    col, where("customerId", "==", customerId), orderBy("date", "desc"), limit(100),
-  ));
-  return snapshotToRows<SaleDoc>(snap);
-},
-```
+- Consumes: `customersRepo` (`listPage(filters)`/`searchByName`), `paymentsRepo.receive`, `ledgerRepo.listForCustomer` (statement — single write-time ledger query, no client-side merging), `useInfiniteList`, `DataTable`, `useAuth`, `MoneyText`, shadcn `Tabs`.
+- Produces: `/customers` with dues visible; detail dialog with **Tabs: Details | Statement**; payments reduce `balanceCents` and append a ledger entry.
 
 - [ ] **Step 1: Implement**
 
@@ -3183,50 +3378,46 @@ export function ReceivePaymentDialog({ open, onClose, customer }: {
 }
 ```
 
-`src/features/customers/StatementTab.tsx`:
+`src/features/customers/StatementTab.tsx` — one server-side query over the write-time `ledger` collection (no merging/sorting of multiple collections in the component), paginated with a Load-more button:
 
 ```tsx
-import { useEffect, useState } from "react";
-import { salesRepo } from "@/data/repositories/sales";
-import { paymentsRepo } from "@/data/repositories/payments";
+import { ledgerRepo } from "@/data/repositories/ledger";
+import { useInfiniteList } from "@/data/useInfiniteList";
+import { Button } from "@/components/ui/button";
 import { MoneyText } from "@/ui/money";
 
-interface Row { date: string; label: string; amountCents: number }
-
 export function StatementTab({ customerId }: { customerId: string }) {
-  const [rows, setRows] = useState<Row[]>([]);
-  useEffect(() => {
-    void (async () => {
-      const [sales, payments] = await Promise.all([
-        salesRepo.listForCustomer(customerId),
-        paymentsRepo.listForCustomer(customerId),
-      ]);
-      const merged: Row[] = [
-        ...sales.map((s) => ({ date: s.date, label: `Invoice ${s.invoiceNo}`, amountCents: s.grandTotalCents })),
-        ...payments.map((p) => ({ date: p.date, label: `Payment (${p.method})`, amountCents: -p.amountCents })),
-      ].sort((a, b) => b.date.localeCompare(a.date));
-      setRows(merged);
-    })();
-  }, [customerId]);
+  const q = useInfiniteList(["ledger", customerId], (after) =>
+    ledgerRepo.listForCustomer(customerId, after));
 
   return (
-    <table className="w-full text-sm">
-      <tbody>
-        {rows.map((r, i) => (
-          <tr key={i} className="border-b">
-            <td className="py-1.5">{r.date.slice(0, 10)}</td>
-            <td>{r.label}</td>
-            <td className={`text-right ${r.amountCents < 0 ? "text-green-700" : ""}`}>
-              <MoneyText cents={r.amountCents} />
-            </td>
-          </tr>
-        ))}
-        {rows.length === 0 && <tr><td className="py-4 text-gray-500">No activity yet</td></tr>}
-      </tbody>
-    </table>
+    <div>
+      <table className="w-full text-sm">
+        <tbody>
+          {q.rows.map((r) => (
+            <tr key={r.id} className="border-b">
+              <td className="py-1.5">{r.date.slice(0, 10)}</td>
+              <td>{r.label}</td>
+              <td className={`text-right ${r.amountCents < 0 ? "text-green-700" : ""}`}>
+                <MoneyText cents={r.amountCents} />
+              </td>
+            </tr>
+          ))}
+          {q.rows.length === 0 && <tr><td className="py-4 text-gray-500">No activity yet</td></tr>}
+        </tbody>
+      </table>
+      {q.hasNextPage && (
+        <Button variant="ghost" size="sm" className="mt-2 w-full"
+          disabled={q.isFetchingNextPage} onClick={() => void q.fetchNextPage()}>
+          Load more
+        </Button>
+      )}
+    </div>
   );
 }
 ```
+
+(Update Task 13's Interfaces line accordingly: statement consumes `ledgerRepo.listForCustomer` — `salesRepo.listForCustomer`/`paymentsRepo.listForCustomer` are no longer needed and should not be built.)
 
 `src/features/customers/CustomerDetailDialog.tsx` (Tabs: Details | Statement):
 
@@ -3267,7 +3458,7 @@ export function CustomerDetailDialog({ open, onClose, customer }: {
 }
 ```
 
-`src/features/customers/customerColumns.tsx` + `CustomersPage.tsx` — same paginated pattern as products (Task 12): columns Name / Phone / Type / Due (`MoneyText`, red when > 0) / actions **View**, **Edit**, **Receive payment**; page uses `useInfiniteList(["customers"], (after) => customersRepo.listPage(after))` for browsing, `useQuery(["customers","search",term], () => customersRepo.searchByName(term, 25))` when the search box has text, `DataTable` with `onEndReached` for infinite scroll, and invalidates `["customers"]` after every dialog closes. Complete code follows the exact structure of `ProductsPage.tsx`/`productColumns.tsx` with those substitutions.
+`src/features/customers/customerColumns.tsx` + `CustomerFiltersBar.tsx` + `CustomersPage.tsx` — same paginated pattern as products (Task 12): columns Name / Phone / Type / Due (`MoneyText`, red when > 0) / actions **View**, **Edit**, **Receive payment**; `CustomerFiltersBar` copies `ProductFiltersBar` with a Type select (All / Retail / Wholesale → `filters.type`) and a "Has dues" toggle (shadcn `Switch` → `filters.duesOnly`); page uses `useInfiniteList(["customers", filters], (after) => customersRepo.listPage(filters, after))` for browsing, `useQuery(["customers","search",term], () => customersRepo.searchByName(term, 25))` when the search box has text, `DataTable` with `onEndReached` for infinite scroll, and invalidates `["customers"]` after every dialog closes. Complete code follows the exact structure of `ProductsPage.tsx`/`productColumns.tsx`/`ProductFiltersBar.tsx` with those substitutions.
 
 - [ ] **Step 2: Verify manually** — create wholesale customer; (after Task 16) credit sale raises dues; receive payment lowers dues; statement shows both.
 
@@ -3409,7 +3600,7 @@ export function PurchaseFormDialog({ open, onClose, onSaved }: {
 }
 ```
 
-`PurchasesPage.tsx` uses `useInfiniteList(["purchases"], (after) => purchasesRepo.listPage(after))` + `DataTable` (columns: date, supplier, line count, `MoneyText` total; `onEndReached` for the next page) plus the dialog; `onSaved` invalidates `["purchases"]` and `["products"]`.
+`PurchasesPage.tsx` uses `useInfiniteList(["purchases", filters], (after) => purchasesRepo.listPage(filters, after))` + `DataTable` (columns: date, supplier, line count, `MoneyText` total; `onEndReached` for the next page) plus the dialog; `onSaved` invalidates `["purchases"]` and `["products"]`. Add `PurchaseFilters { supplierId?: string; dateFrom?: string; dateTo?: string }` to `purchasesRepo.listPage` (same `where` pattern as `SaleFilters`) and a `PurchaseFiltersBar` (date `Input type="date"` pair + supplier `SearchCombobox`) following the Task 12 filter-bar exemplar. Suppliers page needs only its name search (already in the paginated pattern).
 
 - [ ] **Step 3: Verify manually** — product "Rice 5kg" stock 50 @ cost 900.00: record purchase 50 @ 1,000.00 → stock 100, cost becomes Rs 950.00 in products table.
 
@@ -4008,7 +4199,7 @@ git add src/features/pos; git commit -m "feat(pos): sale screen with scan, cart,
 ### Task 17: Invoices List + Detail
 
 **Files:**
-- Create in `src/features/invoices/`: `InvoicesPage.tsx` (replace placeholder), `InvoiceTable.tsx`, `InvoiceDetailDialog.tsx`
+- Create in `src/features/invoices/`: `InvoicesPage.tsx` (replace placeholder), `invoiceColumns.tsx`, `InvoiceFiltersBar.tsx`, `InvoiceDetailDialog.tsx`
 
 **Interfaces:**
 - Consumes: `salesRepo.listPage/get`, `useInfiniteList`, `DataTable`, `useAuth`, `MoneyText`; print buttons call `printA4Invoice(sale)` and `printReceipt(sale)` from Task 18/19 — until those exist, render the buttons disabled with title "coming in Task 18/19".
@@ -4016,7 +4207,7 @@ git add src/features/pos; git commit -m "feat(pos): sale screen with scan, cart,
 
 - [ ] **Step 1: Implement**
 
-`src/features/invoices/InvoiceTable.tsx` — columns: Invoice #, Date (`date.slice(0,10)`), Customer (`customerName ?? "Walk-in"`), Status (`Badge`: paid=default, partial=secondary, credit=destructive), Total (`MoneyText`), action **View**. Props: `{ rows: WithId<SaleDoc>[]; onView(r): void }`. Same table shape as `ProductTable`.
+`src/features/invoices/invoiceColumns.tsx` — `buildInvoiceColumns({ onView })` returning `ColumnDef<WithId<SaleDoc>, any>[]`: Invoice #, Date (`date.slice(0,10)`), Customer (`customerName ?? "Walk-in"`), Status (`Badge`: paid=default, partial=secondary, credit=destructive), Total (`MoneyText`), action **View**. Same column-def shape as `productColumns.tsx`.
 
 `src/features/invoices/InvoiceDetailDialog.tsx`:
 
@@ -4069,7 +4260,9 @@ export function InvoiceDetailDialog({ open, onClose, sale, onPrintA4, onPrintRec
 }
 ```
 
-`src/features/invoices/InvoicesPage.tsx`: `useInfiniteList(["sales"], (after) => salesRepo.listPage(after))` rendered with `DataTable` (`onEndReached` fetches the next page — invoices load incrementally, never all at once) plus a "Refresh" button that invalidates `["sales"]`; a filter input narrows the *loaded* rows client-side by `invoiceNo`/`customerName`; reads `useSearchParams()` — if `justSold` present, `salesRepo.get(id)` and open the dialog. Print handlers imported from `@/invoicing/printService` (Task 18/19); until then wire `onPrintA4={() => toast.info("PDF in Task 18")}`.
+`src/features/invoices/InvoiceFiltersBar.tsx` — follows the Task 12 filter-bar exemplar with: invoice-number search input (feeds `salesRepo.searchByInvoiceNo`, server-side prefix), Status select (All/Paid/Partial/Credit → `filters.status`), two date inputs (→ `filters.dateFrom`/`dateTo` as ISO day bounds), customer `SearchCombobox` (→ `filters.customerId`), and — admin only — a cashier select fed by `usersRepo.watchAll` (→ `filters.cashierUid`).
+
+`src/features/invoices/InvoicesPage.tsx`: `useInfiniteList(["sales", filters], (after) => salesRepo.listPage(filters, after))` rendered with `DataTable` (`onEndReached` fetches the next page — invoices load incrementally, never all at once); when the invoice-number search box has text, switch to `useQuery(["sales","search",term], () => salesRepo.searchByInvoiceNo(term))` exactly like the products page does for names; a "Refresh" button invalidates `["sales"]`; reads `useSearchParams()` — if `justSold` present, `salesRepo.get(id)` and open the dialog. Print handlers imported from `@/invoicing/printService` (Task 18/19); until then wire `onPrintA4={() => toast.info("PDF in Task 18")}`.
 
 - [ ] **Step 2: Verify manually** — after a POS sale, page opens with detail dialog showing correct totals.
 
@@ -4389,7 +4582,7 @@ git add -A; git commit -m "feat(invoicing): 80mm thermal receipt with electron/w
 - Test: `src/features/reports/reportMath.test.ts`
 
 **Interfaces:**
-- Consumes: `salesRepo.listRange`, `customersRepo.listWithDues`, `productsRepo.iterateAll`, stored sale fields.
+- Consumes: `summariesRepo.getRange` (day aggregates maintained by the DB — Task 7), `customersRepo.listWithDues`, `productsRepo.iterateAll`, `dateKey` from `@/domain/invoiceNumber`.
 - Add two repo methods first (paginated — reports never listen live):
 
 ```ts
@@ -4419,38 +4612,44 @@ async iterateAll(perPage = 100): Promise<WithId<ProductDoc>[]> {
   - `byCashier(sales: SaleDoc[]): { cashierUid: string; count: number; revenueCents: number }[]`
   - `stockValuation(products: ProductDoc[]): number` (Σ stockQty × costPriceCents, negatives clamp to 0)
 
-- [ ] **Step 1: TDD reportMath**
+- [ ] **Step 1: TDD reportMath** — reports consume the DB-maintained `summaries/{YYMMDD}` docs; the only "math" left is summing a handful of day docs (no sale scanning, no client-side aggregation of raw data).
 
 `src/features/reports/reportMath.test.ts`:
 
 ```ts
 import { describe, expect, it } from "vitest";
-import { byCashier, stockValuation, summarize, topProducts } from "./reportMath";
-import type { SaleDoc } from "@/data/schemas";
+import { mergeSummaries, stockValuation } from "./reportMath";
+import type { DailySummaryDoc } from "@/data/schemas";
 
-const sale = (over: Partial<SaleDoc>): SaleDoc => ({
-  invoiceNo: "X", type: "retail",
-  lines: [{ productId: "p1", name: "Rice", qty: 2, unitPriceCents: 1000, unitCostCents: 600, discount: null }],
-  subtotalCents: 2000, lineDiscountCents: 0, invoiceDiscountCents: 0, discountTotalCents: 0,
-  taxCents: 0, grandTotalCents: 2000, currency: "LKR", paidCents: 2000, balanceCents: 0,
-  paymentMethod: "cash", status: "paid", cashierUid: "u1", date: "2026-07-20T10:00:00.000Z",
+const day = (over: Partial<DailySummaryDoc>): DailySummaryDoc => ({
+  salesCount: 1, revenueCents: 2000, netCents: 2000, costCents: 1200,
+  profitCents: 800, discountCents: 0, taxCents: 0,
+  byCashier: { u1: { count: 1, revenueCents: 2000 } },
+  products: { p1: { name: "Rice", qty: 2, revenueCents: 2000 } },
   ...over,
 });
 
 describe("reportMath", () => {
-  it("summarize computes revenue and profit net of discounts, excluding tax", () => {
-    const s = summarize([sale({}), sale({ discountTotalCents: 500, grandTotalCents: 1500, paidCents: 1500 })]);
-    expect(s.count).toBe(2);
-    expect(s.revenueCents).toBe(3500);
-    expect(s.profitCents).toBe(2000 - 1200 + 1500 - 1200); // 1100
-    expect(s.discountCents).toBe(500);
+  it("merges day summaries into period totals", () => {
+    const m = mergeSummaries([day({}), day({ revenueCents: 1500, netCents: 1500, profitCents: 300, discountCents: 500 })]);
+    expect(m.salesCount).toBe(2);
+    expect(m.revenueCents).toBe(3500);
+    expect(m.profitCents).toBe(1100);
+    expect(m.discountCents).toBe(500);
   });
-  it("topProducts aggregates by product across sales", () => {
-    const t = topProducts([sale({}), sale({})]);
-    expect(t[0]).toEqual({ name: "Rice", qty: 4, revenueCents: 4000 });
+  it("merges per-product and per-cashier maps across days, sorted by revenue", () => {
+    const m = mergeSummaries([
+      day({}),
+      day({ products: { p1: { name: "Rice", qty: 1, revenueCents: 1000 },
+                        p2: { name: "Cola", qty: 5, revenueCents: 1250 } },
+            byCashier: { u2: { count: 1, revenueCents: 1500 } } }),
+    ]);
+    expect(m.topProducts[0]).toEqual({ productId: "p1", name: "Rice", qty: 3, revenueCents: 3000 });
+    expect(m.topProducts[1]).toEqual({ productId: "p2", name: "Cola", qty: 5, revenueCents: 1250 });
+    expect(m.byCashier).toHaveLength(2);
   });
-  it("byCashier groups", () => {
-    expect(byCashier([sale({}), sale({ cashierUid: "u2" })])).toHaveLength(2);
+  it("handles an empty range", () => {
+    expect(mergeSummaries([]).salesCount).toBe(0);
   });
   it("stockValuation clamps negative stock", () => {
     expect(stockValuation([
@@ -4466,40 +4665,52 @@ describe("reportMath", () => {
 `src/features/reports/reportMath.ts`:
 
 ```ts
-import type { ProductDoc, SaleDoc } from "@/data/schemas";
+import type { DailySummaryDoc, ProductDoc } from "@/data/schemas";
 
-export function summarize(sales: SaleDoc[]) {
-  let revenueCents = 0, profitCents = 0, discountCents = 0;
-  for (const s of sales) {
-    const cost = s.lines.reduce((a, l) => a + Math.round(l.qty * l.unitCostCents), 0);
-    const net = s.subtotalCents - s.discountTotalCents;
-    revenueCents += s.grandTotalCents;
-    profitCents += net - cost;
-    discountCents += s.discountTotalCents;
-  }
-  return { count: sales.length, revenueCents, profitCents, discountCents };
+export interface PeriodSummary {
+  salesCount: number;
+  revenueCents: number;
+  netCents: number;
+  costCents: number;
+  profitCents: number;
+  discountCents: number;
+  taxCents: number;
+  topProducts: { productId: string; name: string; qty: number; revenueCents: number }[];
+  byCashier: { cashierUid: string; count: number; revenueCents: number }[];
 }
 
-export function topProducts(sales: SaleDoc[], max = 10) {
-  const map = new Map<string, { name: string; qty: number; revenueCents: number }>();
-  for (const s of sales) for (const l of s.lines) {
-    const e = map.get(l.productId) ?? { name: l.name, qty: 0, revenueCents: 0 };
-    e.qty += l.qty;
-    e.revenueCents += Math.round(l.qty * l.unitPriceCents);
-    map.set(l.productId, e);
+export function mergeSummaries(days: DailySummaryDoc[], maxProducts = 10): PeriodSummary {
+  const out: PeriodSummary = {
+    salesCount: 0, revenueCents: 0, netCents: 0, costCents: 0,
+    profitCents: 0, discountCents: 0, taxCents: 0, topProducts: [], byCashier: [],
+  };
+  const products = new Map<string, { name: string; qty: number; revenueCents: number }>();
+  const cashiers = new Map<string, { count: number; revenueCents: number }>();
+  for (const d of days) {
+    out.salesCount += d.salesCount;
+    out.revenueCents += d.revenueCents;
+    out.netCents += d.netCents;
+    out.costCents += d.costCents;
+    out.profitCents += d.profitCents;
+    out.discountCents += d.discountCents;
+    out.taxCents += d.taxCents;
+    for (const [id, p] of Object.entries(d.products ?? {})) {
+      const e = products.get(id) ?? { name: p.name, qty: 0, revenueCents: 0 };
+      e.qty += p.qty; e.revenueCents += p.revenueCents;
+      products.set(id, e);
+    }
+    for (const [uid, c] of Object.entries(d.byCashier ?? {})) {
+      const e = cashiers.get(uid) ?? { count: 0, revenueCents: 0 };
+      e.count += c.count; e.revenueCents += c.revenueCents;
+      cashiers.set(uid, e);
+    }
   }
-  return [...map.values()].sort((a, b) => b.revenueCents - a.revenueCents).slice(0, max);
-}
-
-export function byCashier(sales: SaleDoc[]) {
-  const map = new Map<string, { cashierUid: string; count: number; revenueCents: number }>();
-  for (const s of sales) {
-    const e = map.get(s.cashierUid) ?? { cashierUid: s.cashierUid, count: 0, revenueCents: 0 };
-    e.count += 1;
-    e.revenueCents += s.grandTotalCents;
-    map.set(s.cashierUid, e);
-  }
-  return [...map.values()];
+  out.topProducts = [...products.entries()]
+    .map(([productId, p]) => ({ productId, ...p }))
+    .sort((a, b) => b.revenueCents - a.revenueCents)
+    .slice(0, maxProducts);
+  out.byCashier = [...cashiers.entries()].map(([cashierUid, c]) => ({ cashierUid, ...c }));
+  return out;
 }
 
 export function stockValuation(products: ProductDoc[]): number {
@@ -4509,7 +4720,7 @@ export function stockValuation(products: ProductDoc[]): number {
 
 Run: `npx vitest run src/features/reports` → PASS.
 
-- [ ] **Step 3: ReportsPage** — two date inputs (`<Input type="date">`, default: today), Load button → `useQuery(["reports", from, to], () => salesRepo.listRange(from + "T00:00:00.000Z", to + "T23:59:59.999Z"), { enabled: loadClicked })`; render `SummaryCards` (shadcn `Card` × 4: Sales count, Revenue, Profit, Discounts — `MoneyText`), `TopProductsTable`, cashier table, `DuesTable` (fed by `useQuery(["dues"], () => customersRepo.listWithDues())`), `StockValuationTable` (fed by `useQuery(["stock-valuation"], () => productsRepo.iterateAll())` — fetched only when its tab/section is expanded). Each is a props-only component in its own file.
+- [ ] **Step 3: ReportsPage** — two date inputs (`<Input type="date">`, default: today) converted to `YYMMDD` keys with the domain `dateKey()`; `useQuery(["reports", fromKey, toKey], () => summariesRepo.getRange(fromKey, toKey))` → `mergeSummaries(days)` — a 30-day report costs ≤ 30 small document reads, with zero client-side aggregation of raw sales; render `SummaryCards` (shadcn `Card` × 4: Sales count, Revenue, Profit, Discounts — `MoneyText`), `TopProductsTable` (from `merged.topProducts`), cashier table (from `merged.byCashier`, names resolved via `usersRepo.watchAll` — small collection), `DuesTable` (fed by `useQuery(["dues"], () => customersRepo.listWithDues())`), `StockValuationTable` (fed by `useQuery(["stock-valuation"], () => productsRepo.iterateAll())` — fetched only when its section is expanded). Each is a props-only component in its own file.
 
 - [ ] **Step 4: Manual verify** — make 2-3 sales incl. a discounted and a credit one; totals reconcile with the invoices list.
 
@@ -4531,7 +4742,7 @@ git add src/features/reports; git commit -m "feat(reports): period sales/profit,
 - Consumes: `salesRepo.listRange` (today), `productsRepo/customersRepo` watchers, `settingsRepo`, `usersRepo` (incl. `createWithAuth`), `summarize` from reports, shadcn `Tabs`/`Switch`.
 - Produces: `/` dashboard (today's sales, revenue, profit [admin], total dues, low-stock list); `/settings` with three tab components.
 
-- [ ] **Step 1: Dashboard** — `DashboardPage` uses three queries: `useQuery(["dashboard","sales"], () => salesRepo.listRange(todayStartIso, todayEndIso))`, `useQuery(["dues"], () => customersRepo.listWithDues())` (sum for the dues card), and `useQuery(["dashboard","lowstock"], () => productsRepo.listPage(undefined, 50).then(p => p.rows.filter(r => r.stockQty <= r.lowStockThreshold)))` for `LowStockList` — no live collection watchers. Renders `StatCard` (title, value) × 4 — profit card only when `isAdmin`. Cashiers can only read their own sales (rules), so `listRange` returns just theirs; label the card "My sales today" for cashiers, "Sales today" for admin.
+- [ ] **Step 1: Dashboard** — `DashboardPage` uses three queries, none of which scan collections: **admin** reads today's stats from ONE summary doc — `useQuery(["dashboard","today"], () => summariesRepo.getRange(todayKey, todayKey))` → `mergeSummaries` (sales count, revenue, profit cards); **cashier** (no summaries access — they contain profit) falls back to `useQuery(["dashboard","my-sales"], () => salesRepo.listRange(todayStartIso, todayEndIso))` which rules limit to their own sales, card labeled "My sales today"; dues card via `useQuery(["dues"], () => customersRepo.listWithDues())` (sum); `LowStockList` via `useQuery(["dashboard","lowstock"], () => productsRepo.listPage({ maxStock: 10 }, undefined, 20))` (server-side filter). Renders `StatCard` (title, value) × 4 — profit card only when `isAdmin`.
 
 - [ ] **Step 2: Settings tabs**
 
@@ -4977,6 +5188,7 @@ git add -A; git commit -m "docs: README with dev/test/deploy runbook"
 - Spec §2 stack → Tasks 1–2; §3 roles → Tasks 8–9; §4 data model → Tasks 6–7; §5 numbering → Tasks 5, 7; §6 screens → Tasks 10–17, 20–21; §7 invoicing/printing → Tasks 18–19, 22; §8 security → Task 8 (incl. the documented cashier-cost trade-off); §9 offline → Tasks 2, 7 (batch/increment patterns), 16 (queued-sale UX), 23 (offline e2e); §10 error handling → Tasks 10 (boundary/toasts), 7 (zod-before-write); §11 testing → Tasks 3–5, 8, 15–16, 18, 20 (unit/RTL/rules) and 23 (Playwright, incl. edge cases and offline journey); §12 structure → enforced per-task file paths; §13 delivery → Tasks 22, 24. §14 out-of-scope items have no tasks — correct.
 - Multi-currency readiness: `currency` field on money-bearing docs + `CurrencyInfo` in domain (Tasks 3, 6); no UI — matches spec.
 - Data-fetch architecture (user requirement + spec §2/§9): TanStack Query everywhere server data is read (Tasks 10–21), TanStack Table via shared `DataTable` (Task 11), cursor pagination + infinite scroll on products/customers/suppliers/purchases/invoices lists, searchable `SearchCombobox` pickers with debounced limited server-side search (POS customer, purchase product/supplier), barcode via single-doc `getBySku` — nothing loads a whole large collection (allowed watcher exceptions: settings, auth user doc, categories, users admin tab).
+- No-frontend-heavy-lifting (user requirement + spec §4b): write-time denormalization throughout; `summaries/{YYMMDD}` day aggregates incremented inside the sale batch (Task 7) feed reports/dashboard (Tasks 20–21) — a 30-day report is ≤30 doc reads and zero client aggregation of raw sales; `ledger` entries written with sales/payments make statements a single query (Task 13); all list filtering is server-side `where`-clause based via `listPage(filters, …)` with filter bars on every list screen: products (search/category/stock≤N), customers (search/type/dues), suppliers (search), invoices (invoiceNo search/status/dates/customer/cashier), purchases (dates/supplier) — Tasks 12–14, 17. Client computes only the in-flight cart (offline requirement; rules re-validate totals) and formatting.
 - Known intentional simplifications (documented, not placeholders): supplier ledger/PO flow excluded (spec §14); dashboard cashier scope limited by rules; e2e relies on seeded emulator state with order-independent assertions.
 
 

@@ -80,6 +80,15 @@ All documents carry `createdAt`, `updatedAt` (server timestamps) and soft-delete
   `amountCents`, `method`, `date`, `receivedBy`
 - **`stockMovements/{id}`** — audit trail: `productId`, `kind: "sale" | "purchase" | "adjustment"`,
   `qtyDelta` (±), `refId` (sale/purchase id), `note?`, `date`, `by`
+- **`summaries/{YYMMDD}`** — day-level aggregates maintained **by the database at write time**
+  (the sale batch increments them): `salesCount`, `revenueCents`, `netCents`, `costCents`,
+  `profitCents`, `discountCents`, `taxCents`, `byCashier: {uid: {count, revenueCents}}`,
+  `products: {productId: {name, qty, revenueCents}}`. Dashboard/reports read one small doc
+  per day — no scanning or client-side aggregation of sales.
+- **`ledger/{id}`** — customer account entries written alongside their source (sale batch /
+  payment batch): `customerId`, `kind: "sale" | "payment"`, `refId`, `label`, `amountCents`
+  (+charge/−payment), `date`. Customer statements are a single paginated query — no
+  client-side merging of sales and payments.
 - **`settings/business`** — name, logo (base64/small), address, phone, footer note
 - **`settings/invoicing`** — `template: "classic" | "modern"`, numbering prefix,
   `taxEnabled`, `taxRatePct`, `currency: "LKR"`, `currencies: {LKR: {symbol, decimals}}`
@@ -91,6 +100,24 @@ All documents carry `createdAt`, `updatedAt` (server timestamps) and soft-delete
   devices sell simultaneously; no transactions (transactions require connectivity).
 - A sale is committed as a single **batched write**: sale doc + N stock increments +
   N stockMovements + optional customer balance increment. Batches queue offline.
+
+## 4b. Computation Strategy — no heavy lifting in the frontend
+
+There is no app server on the Spark plan (Cloud Functions require Blaze), so the industrial
+pattern here is **the database does the work at write time**:
+
+- **Write-time denormalization:** every document is stored read-ready (sales carry customer
+  name, price/cost snapshots, and all computed totals). Screens never join, merge, or map
+  across collections at read time.
+- **DB-maintained aggregates:** sale batches increment `summaries/{YYMMDD}`; dashboards and
+  reports read one small doc per day instead of downloading sales and aggregating in JS.
+- **DB-maintained ledgers:** `ledger` entries are written with their source transaction;
+  statements are a single query.
+- **Server-side filtering/search:** all list filtering happens in Firestore queries
+  (`where` + `orderBy` + indexes), never by filtering big arrays in the client.
+- The only frontend computation is the **in-flight cart** (must work offline; Security
+  Rules re-validate its totals on write) and display formatting.
+- Future upgrade path: moving aggregation to Cloud Functions/BigQuery when off the free tier.
 
 ## 5. Invoice Numbering (offline-safe)
 
@@ -124,6 +151,20 @@ Format: `{prefix}-{YYMMDD}-{deviceCode}{seq}` → e.g. `INV-260720-A014`.
   aging, stock valuation (qty × cost), low stock. Computed client-side from ranged queries.
 - **Settings** (admin) — business profile + logo, tax toggle/rate, invoice template picker with
   preview, numbering prefix, user management (create user, set role, deactivate).
+
+### Search & filters (all list screens, all server-side)
+
+Every list screen has a search box and the filters relevant to it, executed as Firestore
+queries (with composite indexes), combined with cursor pagination:
+
+- **Products:** name search (prefix), category filter, "stock ≤ N" low-stock filter.
+- **Customers:** name search, type filter (retail/wholesale), "has dues" filter.
+- **Suppliers:** name search.
+- **Invoices:** invoice-number search (prefix), status filter (paid/partial/credit),
+  date range, customer filter (searchable picker); admin additionally filters by cashier.
+- **Purchases:** date range, supplier filter.
+- **Reports:** date range (always).
+- All entity pickers everywhere are searchable comboboxes (server-side prefix search).
 
 ## 7. Invoicing & Printing
 

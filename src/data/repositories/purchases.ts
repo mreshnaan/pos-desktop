@@ -6,6 +6,7 @@ import {
   type ProductDoc,
   type PurchaseDoc,
 } from "@/data/schemas";
+import type { QueryConstraint } from "firebase/firestore";
 import {
   collection,
   db,
@@ -16,6 +17,7 @@ import {
   parse,
   stamp,
   serverTimestamp,
+  where,
   type Cursor,
   type Page,
 } from "./helpers";
@@ -88,7 +90,22 @@ export const purchasesRepo = {
     await batch.commit();
     return pRef.id;
   },
-  listPage(after?: Cursor, pageSize = 25): Promise<Page<PurchaseDoc>> {
-    return fetchPage<PurchaseDoc>(col, [orderBy("date", "desc")], after, pageSize);
+  listPage(
+    filters: PurchaseFilters = {},
+    after?: Cursor,
+    pageSize = 25,
+  ): Promise<Page<PurchaseDoc>> {
+    const cs: QueryConstraint[] = [];
+    if (filters.supplierId) cs.push(where("supplierId", "==", filters.supplierId));
+    if (filters.dateFrom) cs.push(where("date", ">=", filters.dateFrom));
+    if (filters.dateTo) cs.push(where("date", "<=", filters.dateTo));
+    cs.push(orderBy("date", "desc"));
+    return fetchPage<PurchaseDoc>(col, cs, after, pageSize);
   },
 };
+
+export interface PurchaseFilters {
+  supplierId?: string;
+  dateFrom?: string; // ISO
+  dateTo?: string; // ISO
+}

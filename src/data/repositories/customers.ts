@@ -1,4 +1,4 @@
-import { getDocs, limit } from "firebase/firestore";
+import { getAggregateFromServer, getDocs, limit, sum } from "firebase/firestore";
 import { customerSchema, type CustomerDoc } from "@/data/schemas";
 import {
   collection,
@@ -53,6 +53,13 @@ export const customersRepo = {
       query(col, where("balanceCents", ">", 0), orderBy("balanceCents", "desc"), limit(max)),
     );
     return snapshotToRows<CustomerDoc>(snap);
+  },
+  /** Cheap single-aggregate-read total owed across every customer with a balance. */
+  async getTotalDues(): Promise<number> {
+    const snap = await getAggregateFromServer(query(col, where("balanceCents", ">", 0)), {
+      total: sum("balanceCents"),
+    });
+    return snap.data().total;
   },
   async save(id: string | null, data: CustomerDoc): Promise<string> {
     const clean = parse(customerSchema, { ...data, nameLower: data.name.toLowerCase() });

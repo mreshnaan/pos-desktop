@@ -1,0 +1,109 @@
+import { useEffect, useState } from "react";
+import { useForm, Controller } from "react-hook-form";
+import { zodResolver } from "@hookform/resolvers/zod";
+import { toast } from "sonner";
+import { settingsRepo } from "@/data/repositories/settings";
+import {
+  invoicingSettingsSchema,
+  DEFAULT_INVOICING,
+  type InvoicingSettings,
+} from "@/data/schemas";
+import { Button } from "@/components/ui/button";
+import { Input } from "@/components/ui/input";
+import { Label } from "@/components/ui/label";
+import { Switch } from "@/components/ui/switch";
+import {
+  Select,
+  SelectContent,
+  SelectItem,
+  SelectTrigger,
+  SelectValue,
+} from "@/components/ui/select";
+
+const TEMPLATE_DESCRIPTIONS: Record<InvoicingSettings["template"], string> = {
+  classic: "Simple, compact layout — best for narrow thermal receipt printers.",
+  modern: "Wider layout with a logo header — best for A4/letter printing.",
+};
+
+export function InvoicingTab() {
+  const [settings, setSettings] = useState<InvoicingSettings>(DEFAULT_INVOICING);
+  useEffect(() => settingsRepo.watchInvoicing(setSettings), []);
+
+  const form = useForm<InvoicingSettings>({
+    resolver: zodResolver(invoicingSettingsSchema),
+    values: settings,
+  });
+
+  const taxEnabled = form.watch("taxEnabled");
+  const template = form.watch("template");
+
+  async function onSubmit(data: InvoicingSettings) {
+    try {
+      await settingsRepo.saveInvoicing(data);
+      toast.success("Invoicing settings saved");
+    } catch {
+      toast.error("Failed to save invoicing settings");
+    }
+  }
+
+  return (
+    <form onSubmit={form.handleSubmit(onSubmit)} className="space-y-3">
+      <div>
+        <Label>Invoice template</Label>
+        <Controller
+          name="template"
+          control={form.control}
+          render={({ field }) => (
+            <Select value={field.value} onValueChange={field.onChange}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="classic">Classic</SelectItem>
+                <SelectItem value="modern">Modern</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+        />
+        <p className="mt-1 text-sm text-gray-500">{TEMPLATE_DESCRIPTIONS[template]}</p>
+      </div>
+      <div>
+        <Label htmlFor="invPrefix">Invoice number prefix</Label>
+        <Input id="invPrefix" {...form.register("prefix")} />
+        {form.formState.errors.prefix && (
+          <p className="text-sm text-red-600">{form.formState.errors.prefix.message}</p>
+        )}
+      </div>
+      <div className="flex items-center gap-2">
+        <Controller
+          name="taxEnabled"
+          control={form.control}
+          render={({ field }) => (
+            <Switch
+              id="invTaxEnabled"
+              checked={field.value}
+              onCheckedChange={field.onChange}
+            />
+          )}
+        />
+        <Label htmlFor="invTaxEnabled">Tax enabled</Label>
+      </div>
+      <div>
+        <Label htmlFor="invTaxRate">Tax rate (%)</Label>
+        <Input
+          id="invTaxRate"
+          type="number"
+          step="any"
+          disabled={!taxEnabled}
+          {...form.register("taxRatePct", { valueAsNumber: true })}
+        />
+        {form.formState.errors.taxRatePct && (
+          <p className="text-sm text-red-600">{form.formState.errors.taxRatePct.message}</p>
+        )}
+      </div>
+      <Button type="submit" disabled={form.formState.isSubmitting}>
+        Save
+      </Button>
+    </form>
+  );
+}

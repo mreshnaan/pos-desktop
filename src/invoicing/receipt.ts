@@ -21,7 +21,7 @@ export function receiptHtml(sale: SaleDoc, business: BusinessSettings): string {
   </style></head><body>
     <div class="c"><b>${esc(business.name)}</b><br>${esc(business.address ?? "")}<br>${esc(business.phone ?? "")}</div>
     <hr>
-    <div>${sale.invoiceNo}<br>${sale.date.slice(0, 19).replace("T", " ")}<br>${esc(sale.customerName ?? "Walk-in")}</div>
+    <div>${esc(sale.invoiceNo)}<br>${sale.date.slice(0, 19).replace("T", " ")}<br>${esc(sale.customerName ?? "Walk-in")}</div>
     <hr>
     <table>${rows}</table>
     <hr>

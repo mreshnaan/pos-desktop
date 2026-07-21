@@ -25,3 +25,12 @@ export async function selectKamalStores(page: Page) {
   await page.getByRole("combobox").first().click();
   await page.getByRole("option", { name: /Kamal Stores/ }).click();
 }
+
+/** Retail counterpart to selectKamalStores, backed by the "Walk-in Retail" customer seeded
+ * in scripts/seed.mjs. Use this for journeys that are meant to exercise retail pricing —
+ * selecting Kamal Stores (wholesale) would silently shift unit prices and every downstream
+ * total/discount/change figure. */
+export async function selectWalkInRetail(page: Page) {
+  await page.getByRole("combobox").first().click();
+  await page.getByRole("option", { name: /Walk-in Retail/ }).click();
+}

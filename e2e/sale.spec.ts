@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { CASHIER, login, scan, selectKamalStores } from "./helpers";
+import { CASHIER, login, scan, selectWalkInRetail } from "./helpers";
 
 test("full cash sale: scan, discount, change, invoice, stock drop", async ({ page }) => {
   await login(page, CASHIER.email, CASHIER.password);
@@ -7,22 +7,22 @@ test("full cash sale: scan, discount, change, invoice, stock drop", async ({ pag
   const stockBefore = await page.getByRole("row", { name: /Rice 5kg/ }).innerText();
 
   await page.goto("/pos");
-  // Every sale requires a customer (see helpers.ts); Kamal Stores is the only one seeded,
-  // so this cart runs at wholesale pricing (Rice 1,000.00, not the 1,100.00 retail price).
-  await selectKamalStores(page);
-  await scan(page, "1000001"); // Rice wholesale 1,000.00
+  // Every sale requires a customer (see helpers.ts); Walk-in Retail keeps this cart on
+  // retail pricing (Rice 1,100.00), matching the brief's original intent for this journey.
+  await selectWalkInRetail(page);
+  await scan(page, "1000001"); // Rice retail 1,100.00
   await scan(page, "1000001"); // qty 2
   const cartRow = page.getByRole("row", { name: /Rice 5kg/ });
-  // Scoped to the cart line's Total cell (5th <td>): "Rs 2,000.00" also appears in the
+  // Scoped to the cart line's Total cell (5th <td>): "Rs 2,200.00" also appears in the
   // TotalsPanel Subtotal row for a single-line cart, so an unscoped getByText would be
   // a strict-mode violation (matches both).
-  await expect(cartRow.locator("td").nth(4)).toHaveText("Rs 2,000.00");
+  await expect(cartRow.locator("td").nth(4)).toHaveText("Rs 2,200.00");
 
-  await page.getByLabel(/invoice discount/i).fill("10"); // -200 (10% of 2,000)
+  await page.getByLabel(/invoice discount/i).fill("10"); // -220 (10% of 2,200)
   await page.getByRole("button", { name: /^Pay/ }).click();
   await page.getByLabel(/amount tendered/i).fill("2000");
-  // Scoped to the dialog: the TotalsPanel's Discounts row also renders "Rs 200.00" behind it.
-  await expect(page.getByRole("dialog").getByText("Rs 200.00")).toBeVisible(); // change on 1,800
+  // Scoped to the dialog to avoid ambiguity with anything similar behind it.
+  await expect(page.getByRole("dialog").getByText("Rs 20.00")).toBeVisible(); // change on 1,980
   await page.getByRole("button", { name: /complete sale/i }).click();
   await expect(page.getByText(/invoice INV-/i)).toBeVisible();
 

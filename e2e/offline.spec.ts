@@ -1,5 +1,5 @@
 import { expect, test } from "@playwright/test";
-import { CASHIER, login, scan, selectKamalStores } from "./helpers";
+import { CASHIER, login, scan, selectWalkInRetail } from "./helpers";
 
 test("sale made offline syncs when back online, invoice number unchanged", async ({
   page,
@@ -9,7 +9,7 @@ test("sale made offline syncs when back online, invoice number unchanged", async
   await page.goto("/pos");
   // Select the customer while still online — every sale requires one (see helpers.ts), and
   // the combobox's search query shouldn't be made to depend on the offline toggle below.
-  await selectKamalStores(page);
+  await selectWalkInRetail(page);
   await scan(page, "1000002");
 
   await context.setOffline(true);

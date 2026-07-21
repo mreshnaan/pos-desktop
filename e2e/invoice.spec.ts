@@ -1,11 +1,11 @@
 import { expect, test } from "@playwright/test";
-import { ADMIN, login, scan, selectKamalStores } from "./helpers";
+import { ADMIN, login, scan, selectWalkInRetail } from "./helpers";
 
 test("invoice PDF downloads; template switch persists", async ({ page }) => {
   await login(page, ADMIN.email, ADMIN.password);
   await page.goto("/pos");
   // Every sale requires a customer (see helpers.ts).
-  await selectKamalStores(page);
+  await selectWalkInRetail(page);
   await scan(page, "1000001");
   await page.getByRole("button", { name: /^Pay/ }).click();
   await page.getByLabel(/amount tendered/i).fill("1100");

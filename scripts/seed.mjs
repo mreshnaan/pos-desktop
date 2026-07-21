@@ -76,6 +76,14 @@ await setDoc("customers/cust-kamal", {
   balanceCents: 0,
   active: true,
 });
+await setDoc("customers/cust-walkin", {
+  name: "Walk-in Retail",
+  nameLower: "walk-in retail",
+  phone: "0770000000",
+  type: "retail",
+  balanceCents: 0,
+  active: true,
+});
 await setDoc("settings/business", { name: "Nova Mart", address: "Colombo", phone: "011-1234567" });
 await setDoc("settings/invoicing", {
   template: "classic",

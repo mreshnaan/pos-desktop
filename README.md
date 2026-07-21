@@ -58,9 +58,10 @@ emulators.
 - `npm run e2e` — Playwright end-to-end suite. Requires the emulators + seeded data
   (`npm run dev:e2e` wires this up automatically for local runs).
 
-`test:rules`, `test:int`, `e2e`, and the packaging half of `electron:build` all depend on
-the Firebase Emulator Suite, which is Java-based — **a JRE must be installed and on PATH**
-for these to run. Without one they fail immediately trying to launch the emulator.
+`test:rules`, `test:int`, `e2e`, and `electron:dev` all depend on the Firebase Emulator
+Suite, which is Java-based — **a JRE must be installed and on PATH** for these to run.
+Without one they fail immediately trying to launch the emulator. `electron:build` does
+**not** need a JRE — it only packages the already-built `dist/` folder (see Desktop below).
 
 ## Desktop (Electron)
 

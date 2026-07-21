@@ -21,7 +21,8 @@
     "e2e": "playwright test",
     "e2e:ui": "playwright test --ui",
     "electron:dev": "concurrently -k \"npm:dev:emu\" \"wait-on http://localhost:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
-    "electron:build": "npm run build && electron-builder --win nsis"
+    "electron:build": "npm run build && electron-builder --win nsis",
+    "deploy": "npm run build && firebase deploy --only hosting,firestore"
   },
   "dependencies": {
     "@hookform/resolvers": "^5.4.0",

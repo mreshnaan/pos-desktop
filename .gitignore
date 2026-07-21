@@ -40,3 +40,7 @@ ui-debug.log
 # Playwright
 playwright-report/
 test-results/
+
+# Server secrets (server/.env.example is the tracked template; server/.env holds
+# real local secrets and must never be committed)
+server/.env

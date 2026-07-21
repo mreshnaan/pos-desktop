@@ -26,7 +26,7 @@
 ### Task 1: Server scaffold — Express, Drizzle, Docker Postgres, validated config
 
 **Files:**
-- Create: `server/package.json`, `server/tsconfig.json`, `server/drizzle.config.ts`
+- Create: `server/package.json`, `server/tsconfig.json`
 - Create: `server/src/config.ts`, `server/src/constants.ts`
 - Create: `server/src/app.ts`, `server/src/server.ts`
 - Create: `docker-compose.yml` (repo root)
@@ -108,6 +108,7 @@ Expected: FAIL — `config.ts` does not exist yet.
 
 ```ts
 export const DEFAULT_PORT = 4000;
+export const HEALTH_CHECK_PATH = "/health";
 export const SESSION_COOKIE_NAME = "novapos.sid";
 export const SESSION_MAX_AGE_MS = 1000 * 60 * 60 * 24 * 7; // 7 days
 export const DEFAULT_PAGE_SIZE = 25;
@@ -158,11 +159,12 @@ Expected: PASS (3 tests)
 
 ```ts
 import express, { type Express } from "express";
+import { HEALTH_CHECK_PATH } from "./constants";
 
 export function createApp(): Express {
   const app = express();
   app.use(express.json());
-  app.get("/health", (_req, res) => res.json({ ok: true }));
+  app.get(HEALTH_CHECK_PATH, (_req, res) => res.json({ ok: true }));
   return app;
 }
 ```

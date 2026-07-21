@@ -21,8 +21,11 @@ export function TotalsPanel({
         <MoneyText cents={totals.subtotalCents} />
       </Row>
       <div className="flex items-center justify-between">
-        <Label className="text-sm">Invoice discount %</Label>
+        <Label htmlFor="invoiceDiscount" className="text-sm">
+          Invoice discount %
+        </Label>
         <Input
+          id="invoiceDiscount"
           className="w-20"
           type="number"
           min="0"

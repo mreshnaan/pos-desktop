@@ -17,6 +17,9 @@
     "emulators": "firebase emulators:start --only auth,firestore",
     "dev:emu": "concurrently -k \"npm:emulators\" \"npm:dev\"",
     "seed": "node scripts/seed.mjs",
+    "dev:e2e": "concurrently -k \"firebase emulators:start --only auth,firestore\" \"wait-on tcp:8080 tcp:9099 && node scripts/seed.mjs && vite --port 5173\"",
+    "e2e": "playwright test",
+    "e2e:ui": "playwright test --ui",
     "electron:dev": "concurrently -k \"npm:dev:emu\" \"wait-on http://localhost:5173 && cross-env VITE_DEV_SERVER_URL=http://localhost:5173 electron .\"",
     "electron:build": "npm run build && electron-builder --win nsis"
   },
@@ -49,6 +52,7 @@
   },
   "devDependencies": {
     "@firebase/rules-unit-testing": "^5.0.1",
+    "@playwright/test": "^1.61.1",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
     "@testing-library/user-event": "^14.6.1",

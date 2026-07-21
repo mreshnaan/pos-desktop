@@ -3,6 +3,7 @@ import { useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { salesRepo, type SaleFilters } from "@/data/repositories/sales";
+import { useAuth } from "@/auth/AuthProvider";
 import { settingsRepo } from "@/data/repositories/settings";
 import {
   DEFAULT_BUSINESS,
@@ -23,6 +24,7 @@ import { InvoiceDetailDialog } from "./InvoiceDetailDialog";
 
 export default function InvoicesPage() {
   const qc = useQueryClient();
+  const { isAdmin, uid } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [filter, setFilter] = useState("");
   const search = useDebounced(filter.trim());
@@ -34,15 +36,22 @@ export default function InvoicesPage() {
   useEffect(() => settingsRepo.watchBusiness(setBusiness), []);
   useEffect(() => settingsRepo.watchInvoicing(setInvoicing), []);
 
+  // The `sales` read rule only allows a collection query when it's provably scoped to the
+  // caller's own docs (an equality filter on cashierUid == self) — it cannot allow an unscoped
+  // query for a non-admin, since Firestore has to validate the rule from the query shape alone,
+  // not per-document. So regardless of what the (admin-only-visible) Cashier filter dropdown
+  // produces, force cashierUid to the caller's own uid for non-admins.
+  const effectiveFilters: SaleFilters = isAdmin ? filters : { ...filters, cashierUid: uid! };
+
   // Paginated browse (infinite scroll) when not searching — filters run server-side,
   // and being part of the queryKey they reset pagination when changed:
-  const paged = useInfiniteList(["sales", filters], (after) =>
-    salesRepo.listPage(filters, after),
+  const paged = useInfiniteList(["sales", effectiveFilters], (after) =>
+    salesRepo.listPage(effectiveFilters, after),
   );
   // …server-side invoice-number prefix search when the box has text (debounced — never full loads)
   const searched = useQuery({
-    queryKey: ["sales", "search", search],
-    queryFn: () => salesRepo.searchByInvoiceNo(search),
+    queryKey: ["sales", "search", search, effectiveFilters.cashierUid],
+    queryFn: () => salesRepo.searchByInvoiceNo(search, 10, isAdmin ? undefined : uid!),
     enabled: search.length > 0,
   });
 

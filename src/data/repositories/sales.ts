@@ -204,9 +204,14 @@ export const salesRepo = {
     cs.push(orderBy("date", "desc"));
     return fetchPage<SaleDoc>(col, cs, after, pageSize);
   },
-  /** Invoice-number prefix search, e.g. "INV-2607" — server-side. */
-  searchByInvoiceNo(prefix: string, max = 10) {
-    return prefixSearch<SaleDoc>(col, "invoiceNo", prefix, max);
+  /** Invoice-number prefix search, e.g. "INV-2607" — server-side.
+   * `cashierUid` MUST be passed for non-admin callers: the `sales` read rule only allows a
+   * collection query when it carries a `cashierUid == self` equality filter (Firestore can't
+   * otherwise prove every possible match is readable), so an unscoped search from a cashier
+   * session gets rejected outright with permission-denied. */
+  searchByInvoiceNo(prefix: string, max = 10, cashierUid?: string) {
+    const extra = cashierUid ? [where("cashierUid", "==", cashierUid)] : [];
+    return prefixSearch<SaleDoc>(col, "invoiceNo", prefix, max, extra);
   },
   /**
    * Cheap single-aggregate-read count+revenue for one cashier's sales in a date range —

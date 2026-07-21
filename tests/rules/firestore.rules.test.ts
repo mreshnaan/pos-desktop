@@ -6,7 +6,7 @@ import {
   initializeTestEnvironment,
   type RulesTestEnvironment,
 } from "@firebase/rules-unit-testing";
-import { doc, getDoc, setDoc, updateDoc } from "firebase/firestore";
+import { collection, doc, getDoc, getDocs, query, setDoc, updateDoc, where } from "firebase/firestore";
 
 let env: RulesTestEnvironment;
 
@@ -105,6 +105,29 @@ describe("firestore rules", () => {
     await assertSucceeds(getDoc(doc(as("cash1"), "sales/mine")));
     await assertFails(getDoc(doc(as("cash1"), "sales/theirs")));
     await assertSucceeds(getDoc(doc(as("admin1"), "sales/theirs")));
+  });
+  // A COLLECTION QUERY (not a single-doc get) can only be allowed if the rule can be proven
+  // from the query's own constraints alone — Firestore never inspects matched documents at
+  // evaluation time. `resource.data.cashierUid == request.auth.uid` in the read rule means a
+  // cashier's query is only provably safe when it itself carries `where("cashierUid","==",self)`.
+  // This is what InvoicesPage.tsx's effectiveFilters / searchByInvoiceNo(cashierUid) now enforce.
+  it("cashier collection query on sales requires cashierUid==self filter; admin may query unscoped", async () => {
+    await env.withSecurityRulesDisabled(async (ctx) => {
+      await setDoc(doc(ctx.firestore(), "sales/mine"), { cashierUid: "cash1" });
+      await setDoc(doc(ctx.firestore(), "sales/theirs"), { cashierUid: "other" });
+    });
+    // Unscoped query — not provably safe for a non-admin — entire query rejected.
+    await assertFails(getDocs(collection(as("cash1"), "sales")));
+    // Scoped to self — provably safe.
+    await assertSucceeds(
+      getDocs(query(collection(as("cash1"), "sales"), where("cashierUid", "==", "cash1"))),
+    );
+    // Scoped to someone else — still rejected (equality filter present, but not self).
+    await assertFails(
+      getDocs(query(collection(as("cash1"), "sales"), where("cashierUid", "==", "other"))),
+    );
+    // Admin has no such restriction: unscoped collection query succeeds.
+    await assertSucceeds(getDocs(collection(as("admin1"), "sales")));
   });
   it("only admin manages users", async () => {
     await assertFails(

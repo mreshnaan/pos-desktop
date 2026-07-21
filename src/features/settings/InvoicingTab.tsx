@@ -38,8 +38,13 @@ export function InvoicingTab() {
   const template = form.watch("template");
 
   async function onSubmit(data: InvoicingSettings) {
+    // The tax rate input stays disabled-but-registered while tax is off, so its last-typed
+    // value would otherwise round-trip into the saved doc unchanged — normalize it here so
+    // a disabled tax rate never gets persisted as nonzero (consumers shouldn't have to also
+    // remember to gate on taxEnabled themselves).
+    const clean = data.taxEnabled ? data : { ...data, taxRatePct: 0 };
     try {
-      await settingsRepo.saveInvoicing(data);
+      await settingsRepo.saveInvoicing(clean);
       toast.success("Invoicing settings saved");
     } catch {
       toast.error("Failed to save invoicing settings");

@@ -1,4 +1,12 @@
-import { getDoc, getDocs, increment, writeBatch } from "firebase/firestore";
+import {
+  count,
+  getAggregateFromServer,
+  getDoc,
+  getDocs,
+  increment,
+  sum,
+  writeBatch,
+} from "firebase/firestore";
 import type { Cents, Discount } from "@/domain/money";
 import { computeTotals, paymentStatus, type SaleLine } from "@/domain/sale";
 import { dateKey, formatInvoiceNo, nextDeviceSeq } from "@/domain/invoiceNumber";
@@ -199,6 +207,27 @@ export const salesRepo = {
   /** Invoice-number prefix search, e.g. "INV-2607" — server-side. */
   searchByInvoiceNo(prefix: string, max = 10) {
     return prefixSearch<SaleDoc>(col, "invoiceNo", prefix, max);
+  },
+  /**
+   * Cheap single-aggregate-read count+revenue for one cashier's sales in a date range —
+   * same pattern as productsRepo.getTotalStockValue()/customersRepo.getTotalDues(), never a
+   * capped client-side page + reduce (which silently undercounts past the page size).
+   */
+  async getMySalesTotal(
+    cashierUid: string,
+    dateFrom: string,
+    dateTo: string,
+  ): Promise<{ count: number; revenueCents: number }> {
+    const snap = await getAggregateFromServer(
+      query(
+        col,
+        where("cashierUid", "==", cashierUid),
+        where("date", ">=", dateFrom),
+        where("date", "<=", dateTo),
+      ),
+      { count: count(), revenueCents: sum("grandTotalCents") },
+    );
+    return { count: snap.data().count, revenueCents: snap.data().revenueCents };
   },
   async get(id: string): Promise<WithId<SaleDoc> | null> {
     const d = await getDoc(doc(col, id));

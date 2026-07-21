@@ -57,7 +57,7 @@ export function PaymentDialog({
               </b>
             </p>
             <p className="text-xs text-gray-500">
-              Tip: tendering less than the total records a partial (credit) balance — requires a
+              Tip: tendering less than the total records a partial (credit) balance against the
               customer.
             </p>
           </div>

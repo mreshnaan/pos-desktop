@@ -52,6 +52,7 @@ service cloud.firestore {
     match /sales/{id} {
       allow create: if isActive()
         && request.resource.data.cashierUid == request.auth.uid
+        && request.resource.data.customerId is string
         && request.resource.data.grandTotalCents ==
              request.resource.data.subtotalCents
              - request.resource.data.discountTotalCents

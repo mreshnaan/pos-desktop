@@ -39,21 +39,17 @@ export default function DashboardPage() {
   // instead. This MUST stay scoped with cashierUid — an unscoped salesRepo.listRange() query has
   // no cashierUid filter, and Firestore rejects the whole query outright (not just the
   // unauthorized rows) for a cashier session under `allow read: if isAdmin() ||
-  // (isActive() && resource.data.cashierUid == request.auth.uid)`. listPage's cashierUid+date
-  // filters keep this both rule-safe and bounded (single page, no pagination UI needed for a
-  // same-day stat card).
+  // (isActive() && resource.data.cashierUid == request.auth.uid)`. getMySalesTotal's
+  // cashierUid+date filters keep this rule-safe, and it's a single DB-side aggregate read
+  // (COUNT + SUM) — unlike a capped page + client-side reduce, it never undercounts a cashier
+  // with more than one page of sales in a day.
   const mySalesQuery = useQuery({
     queryKey: ["dashboard", "my-sales", uid],
-    queryFn: () =>
-      salesRepo.listPage(
-        { cashierUid: uid!, dateFrom: todayStartIso, dateTo: todayEndIso },
-        undefined,
-        100,
-      ),
+    queryFn: () => salesRepo.getMySalesTotal(uid!, todayStartIso, todayEndIso),
     enabled: !loading && !isAdmin && !!uid,
   });
-  const mySales = mySalesQuery.data?.rows ?? [];
-  const mySalesRevenueCents = mySales.reduce((a, s) => a + s.grandTotalCents, 0);
+  const mySalesCount = mySalesQuery.data?.count ?? 0;
+  const mySalesRevenueCents = mySalesQuery.data?.revenueCents ?? 0;
 
   // Single DB-side aggregate read (SUM over balanceCents), same pattern as
   // productsRepo.getTotalStockValue() — no client-side summing over a bounded row list.
@@ -80,7 +76,7 @@ export default function DashboardPage() {
           </>
         ) : (
           <>
-            <StatCard title="My sales today" value={mySales.length} />
+            <StatCard title="My sales today" value={mySalesCount} />
             <StatCard title="My revenue today" value={<MoneyText cents={mySalesRevenueCents} />} />
           </>
         )}

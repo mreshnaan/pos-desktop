@@ -124,7 +124,7 @@ export default function PosPage() {
           onSelect={(c) => cart.setCustomer(c)}
           search={(prefix) => customersRepo.searchByName(prefix)}
           getLabel={(c) => `${c.name} (${c.type})`}
-          placeholder="Walk-in customer"
+          placeholder="Search customer…"
           allowClear
         />
         <TotalsPanel

@@ -75,6 +75,7 @@ describe("firestore rules", () => {
     const base = {
       invoiceNo: "INV-1",
       type: "retail",
+      customerId: "cust1",
       lines: [],
       subtotalCents: 1000,
       lineDiscountCents: 0,

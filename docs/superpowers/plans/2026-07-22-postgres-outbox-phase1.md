@@ -827,7 +827,7 @@ export function createAuthRouter(authService: AuthService, users: UsersRepositor
       return;
     }
     req.session.userId = user.id;
-    res.json({ user: { id: user.id, name: user.name, role: user.role, active: user.active } });
+    res.json({ user: { id: user.id, email: user.email, name: user.name, role: user.role, active: user.active } });
   });
 
   router.get("/me", async (req, res) => {
@@ -840,7 +840,7 @@ export function createAuthRouter(authService: AuthService, users: UsersRepositor
       res.status(401).json({ error: "Not authenticated" });
       return;
     }
-    res.json({ user: { id: user.id, name: user.name, role: user.role, active: user.active } });
+    res.json({ user: { id: user.id, email: user.email, name: user.name, role: user.role, active: user.active } });
   });
 
   router.post("/logout", (req, res) => {

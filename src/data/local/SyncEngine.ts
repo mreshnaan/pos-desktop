@@ -10,12 +10,15 @@ const ENTITY_ENDPOINTS: Record<string, string> = {
 export class SyncEngine {
   private timer: ReturnType<typeof setInterval> | null = null;
   private unsubscribeConnectivity: (() => void) | null = null;
+  private readonly queue: IOutboxQueue;
+  private readonly api: IApiClient;
+  private readonly connectivity: IConnectivityMonitor;
 
-  constructor(
-    private readonly queue: IOutboxQueue,
-    private readonly api: IApiClient,
-    private readonly connectivity: IConnectivityMonitor,
-  ) {}
+  constructor(queue: IOutboxQueue, api: IApiClient, connectivity: IConnectivityMonitor) {
+    this.queue = queue;
+    this.api = api;
+    this.connectivity = connectivity;
+  }
 
   start(): void {
     this.timer = setInterval(() => void this.drainOnce(), SYNC_POLL_INTERVAL_MS);

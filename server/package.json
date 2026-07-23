@@ -4,8 +4,9 @@
   "main": "index.js",
   "scripts": {
     "dev": "tsx watch src/server.ts",
-    "build": "tsc",
-    "test": "vitest run",
+    "typecheck": "tsc --noEmit",
+    "build": "npm run typecheck && esbuild src/server.ts --bundle --platform=node --format=cjs --outfile=dist/server.js --packages=external",
+    "test": "vitest run --no-file-parallelism",
     "test:watch": "vitest"
   },
   "keywords": [],
@@ -28,6 +29,7 @@
     "@types/node": "^26.1.1",
     "@types/supertest": "^7.2.1",
     "drizzle-kit": "^0.31.10",
+    "esbuild": "^0.28.1",
     "supertest": "^7.2.2",
     "tsx": "^4.23.1",
     "typescript": "^7.0.2",

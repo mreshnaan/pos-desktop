@@ -213,6 +213,11 @@ Add to `server/package.json` (`"scripts"`):
 }
 ```
 
+(Revised in Task 4: once a server file needs to import the shared repo-root
+`src/data/schemas.ts`, a plain `tsc` build emits a nested `dist/server/src/server.js`
+instead of the flat `dist/server.js` this plan's later steps assume — see Task 4's
+Step 7 for the fix, which splits type-checking from bundling.)
+
 - [ ] **Step 6: Docker Compose for local Postgres**
 
 `docker-compose.yml` (repo root):
@@ -1214,6 +1219,58 @@ Expected: PASS (3 tests)
 ```powershell
 git add server
 git commit -m "feat(server): categories API routes with auth/admin guards, service-layered"
+```
+
+- [ ] **Step 8: Fix the build — split type-checking from bundling**
+
+`CategoriesService.ts` imports the shared repo-root `src/data/schemas.ts`, which
+`server/tsconfig.json`'s `rootDir` must include for `tsc --noEmit` to type-check
+cleanly (it already does — `rootDir: ".."` was set in Task 1). But a plain `tsc`
+*emit* honors that same wide `rootDir` for its output layout too, producing
+`dist/server/src/server.js` instead of the flat `dist/server.js` the rest of this
+plan assumes (e.g. Task 9's `node dist/server.js`). Fix: keep `tsc --noEmit` for
+type-checking (needs the wide `rootDir`), and switch the actual build artifact to
+an esbuild bundle (doesn't care about `rootDir` — it just flattens whatever the
+entry point imports into one file, leaving `node_modules` external so real
+dependencies still resolve normally at runtime).
+
+```powershell
+cd server
+npm i -D esbuild
+cd ..
+```
+
+Update `server/package.json`'s `"scripts"`:
+
+```json
+{
+  "dev": "tsx watch src/server.ts",
+  "typecheck": "tsc --noEmit",
+  "build": "npm run typecheck && esbuild src/server.ts --bundle --platform=node --format=cjs --outfile=dist/server.js --packages=external",
+  "test": "vitest run --no-file-parallelism",
+  "test:watch": "vitest"
+}
+```
+
+(The `test` script also gained `--no-file-parallelism` here: `auth.routes.test.ts`
+and `categories.routes.test.ts` both truncate and write to the same live-DB
+`users` table in their `beforeEach`/tests, and running test files in separate
+parallel worker processes lets them race on that shared table — intermittent
+failures that disappear once file parallelism is off. This affects every future
+task that adds another route-test file hitting the same tables, so fixing it here
+rather than per-task.)
+
+Run: `cd server && rm -rf dist && npm run build && node dist/server.js`
+Expected: builds a single `dist/server.js` (no nested `dist/server/src/...`), and
+running it logs `NovaPOS API listening on :4000 (development)`; `curl
+http://localhost:4000/health` returns `{"ok":true}`.
+
+Run: `cd server && npm test` (with `docker compose up -d` and migrations applied)
+Expected: PASS, 21/21, reliably (not just on a lucky ordering).
+
+```powershell
+git add server/package.json server/package-lock.json
+git commit -m "fix(server): bundle the build with esbuild instead of tsc emit"
 ```
 
 ---

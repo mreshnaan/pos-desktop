@@ -19,6 +19,8 @@
 - **Money stays integer cents; the domain layer (`src/domain/*`) is reused completely unchanged** — no task in this plan touches it.
 - **TypeScript `strict: true`; every task ends with all tests green and a git commit.**
 - **Path alias `@/` → `src/`** (existing convention) applies to client code; the new `server/` directory gets its own `@server/` alias to its own `src/`, configured the same way.
+- **Client-side classes (anything under `src/`, compiled via `tsconfig.app.json`) must NOT use TypeScript constructor-parameter-property shorthand** (e.g. `constructor(private readonly x: Foo) {}`) — the repo's `tsconfig.app.json` has `erasableSyntaxOnly: true`, which rejects it (`TS1294`). Declare fields explicitly and assign them in the constructor body instead. This does not apply to `server/` code (`server/tsconfig.json` has no such restriction) — server classes may use the shorthand freely. (Discovered in Task 5, re-broke in Task 6 because verification used a bare `npx tsc --noEmit` instead of the project's real build command — see the next point.)
+- **The project's actual, authoritative type-check is `npx tsc -b --noEmit` (matching root `package.json`'s `"build": "tsc -b && vite build"`), not a bare `npx tsc --noEmit`.** The latter can silently miss errors in files pulled in only through TypeScript's project-references graph. Every client-side task's verification step and every reviewer's independent compile check should use `tsc -b`, not the bare form.
 - Branch: `experiment/postgres-outbox-sync` (off `dev`). Do not touch `dev` or `master`.
 
 ---
@@ -1512,10 +1514,13 @@ import type { ILocalStore } from "../ILocalStore";
 import type { NovaPosLocalDb } from "./db";
 
 export class DexieLocalStore<T> implements ILocalStore<T> {
-  constructor(
-    private readonly db: NovaPosLocalDb,
-    private readonly entity: string,
-  ) {}
+  private readonly db: NovaPosLocalDb;
+  private readonly entity: string;
+
+  constructor(db: NovaPosLocalDb, entity: string) {
+    this.db = db;
+    this.entity = entity;
+  }
 
   async get(id: string): Promise<T | null> {
     const row = await this.db.cache.get(id);
@@ -1544,7 +1549,11 @@ import type { IOutboxQueue, OutboxEntry } from "../IOutboxQueue";
 import type { NovaPosLocalDb } from "./db";
 
 export class DexieOutboxQueue implements IOutboxQueue {
-  constructor(private readonly db: NovaPosLocalDb) {}
+  private readonly db: NovaPosLocalDb;
+
+  constructor(db: NovaPosLocalDb) {
+    this.db = db;
+  }
 
   async enqueue(entry: Omit<OutboxEntry, "id" | "createdAt">): Promise<void> {
     await this.db.outbox.put({
@@ -1577,7 +1586,11 @@ Expected: PASS (7 tests)
 import type { HttpMethod, IApiClient } from "../IApiClient";
 
 export class HttpApiClient implements IApiClient {
-  constructor(private readonly baseUrl: string) {}
+  private readonly baseUrl: string;
+
+  constructor(baseUrl: string) {
+    this.baseUrl = baseUrl;
+  }
 
   async request<T>(method: HttpMethod, path: string, body?: unknown): Promise<T> {
     const res = await fetch(`${this.baseUrl}${path}`, {
@@ -1641,7 +1654,7 @@ git commit -m "feat(client): SOLID local-storage layer (ILocalStore/IOutboxQueue
 `src/data/local/SyncEngine.test.ts`:
 
 ```ts
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { SyncEngine } from "./SyncEngine";
 import type { IOutboxQueue, OutboxEntry } from "./IOutboxQueue";
 import type { IApiClient } from "./IApiClient";
@@ -1731,12 +1744,15 @@ const ENTITY_ENDPOINTS: Record<string, string> = {
 export class SyncEngine {
   private timer: ReturnType<typeof setInterval> | null = null;
   private unsubscribeConnectivity: (() => void) | null = null;
+  private readonly queue: IOutboxQueue;
+  private readonly api: IApiClient;
+  private readonly connectivity: IConnectivityMonitor;
 
-  constructor(
-    private readonly queue: IOutboxQueue,
-    private readonly api: IApiClient,
-    private readonly connectivity: IConnectivityMonitor,
-  ) {}
+  constructor(queue: IOutboxQueue, api: IApiClient, connectivity: IConnectivityMonitor) {
+    this.queue = queue;
+    this.api = api;
+    this.connectivity = connectivity;
+  }
 
   start(): void {
     this.timer = setInterval(() => void this.drainOnce(), SYNC_POLL_INTERVAL_MS);
@@ -1799,7 +1815,7 @@ git commit -m "feat(client): SyncEngine drains the outbox in order, stops on fir
 
 ```ts
 import "fake-indexeddb/auto";
-import { describe, expect, it, vi, beforeEach } from "vitest";
+import { describe, expect, it, vi } from "vitest";
 import { createCategoriesRepo } from "./categories";
 import type { ILocalStore } from "../local/ILocalStore";
 import type { IOutboxQueue } from "../local/IOutboxQueue";

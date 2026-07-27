@@ -1,5 +1,7 @@
 # NovaPOS Postgres Migration — Phase 1 (Foundation + Auth + Categories) Implementation Plan
 
+> **Superseded** by `docs/superpowers/plans/2026-07-27-novapos-tauri-desktop-phase1.md` after Task 9 — see `docs/superpowers/specs/2026-07-27-novapos-tauri-desktop-design.md` for why (Tauri+Rust+SQLite direct-to-Postgres, not Electron+Dexie+Express).
+
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
 **Goal:** Replace Firebase Auth + Firestore with self-hosted Postgres + Express + Drizzle, proving the entire new architecture (auth, SOLID-layered server, outbox-pattern offline sync) end-to-end on the simplest feature (Categories) before expanding to the remaining feature areas in later plans.

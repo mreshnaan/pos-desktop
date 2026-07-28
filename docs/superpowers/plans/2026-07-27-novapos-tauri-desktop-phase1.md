@@ -78,11 +78,11 @@ git commit -m "chore: remove Electron/Dexie/Express work, superseded by the Taur
 ### Task 2: Scaffold the Tauri app
 
 **Files:**
-- Create: `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `src-tauri/build.rs`, `src-tauri/src/main.rs`, `src-tauri/src/lib.rs`, `src-tauri/capabilities/default.json`, `src-tauri/icons/` (placeholder icon), `src/tauri.html`, `src/app-tauri/TauriApp.tsx`, `src/app-tauri/main.tsx`
-- Modify: `package.json` (add `@tauri-apps/cli`, `@tauri-apps/api`, and `tauri`/`desktop:dev`/`desktop:build` scripts)
+- Create: `src-tauri/Cargo.toml`, `src-tauri/tauri.conf.json`, `src-tauri/build.rs`, `src-tauri/src/main.rs`, `src-tauri/src/lib.rs`, `src-tauri/capabilities/default.json`, `src-tauri/icons/` (placeholder icon), `tauri.html` (repo root, sibling to `index.html` — **not** under `src/`; Vite only serves top-level HTML entry points from its root, so a copy under `src/` 404s), `src/app-tauri/TauriApp.tsx`, `src/app-tauri/main.tsx`
+- Modify: `package.json` (add `@tauri-apps/cli`, `@tauri-apps/api`, and `tauri`/`desktop:dev`/`desktop:build` scripts), `vite.config.ts` (add `appType: "mpa"` — Vite's default `"spa"` mode falls back to `index.html`, the old full app, for any unmatched HTML request, which silently serves the wrong page instead of `tauri.html`), `.gitignore` (add `target/`, `src-tauri/target/`, `**/src-tauri/gen/`, `src-tauri/.env` — without these, the first Rust build surfaces as 4000+ untracked build-artifact files)
 
 **Interfaces:**
-- Produces: `npm run desktop:dev` opens a real Tauri window loading `src/tauri.html`, currently showing a placeholder ("NovaPOS Desktop — Tauri scaffold OK").
+- Produces: `npm run desktop:dev` opens a real Tauri window loading `tauri.html`, currently showing a placeholder ("NovaPOS Desktop — Tauri scaffold OK").
 
 - [ ] **Step 1: Install the JS-side Tauri tooling**
 
@@ -218,7 +218,7 @@ If you have no source image handy, create one placeholder 1024x1024 PNG (a solid
 
 - [ ] **Step 3: Minimal proof-of-life frontend page**
 
-`src/tauri.html`:
+`tauri.html` (**repo root**, sibling to `index.html` — NOT `src/tauri.html`; Vite's dev server only serves top-level HTML files from its root as standalone documents):
 
 ```html
 <!doctype html>
@@ -256,6 +256,35 @@ createRoot(document.getElementById("root")!).render(
   </StrictMode>,
 );
 ```
+
+- [ ] **Step 3b: Fix Vite's dev-server fallback and gitignore Rust build output**
+
+Update `vite.config.ts` — add `appType: "mpa"` alongside the existing `plugins`/`resolve`/`base` options:
+
+```ts
+export default defineConfig({
+  plugins: [react()],
+  resolve: { alias: { "@": path.resolve(__dirname, "src") } },
+  base: "./",
+  // "mpa" so /tauri.html is served as its own document — Vite's default
+  // "spa" fallback would otherwise serve index.html (the old full app) for
+  // any unmatched HTML request.
+  appType: "mpa",
+  // ...existing test config unchanged
+});
+```
+
+Add to `.gitignore`:
+
+```
+# Rust / Tauri
+target/
+src-tauri/target/
+**/src-tauri/gen/
+src-tauri/.env
+```
+
+(Without this, the first `cargo build` — which happens automatically inside `npm run desktop:dev` — produces thousands of build-artifact files under `src-tauri/target/` that show up as untracked in any file explorer/IDE until ignored.)
 
 - [ ] **Step 4: Wire npm scripts**
 

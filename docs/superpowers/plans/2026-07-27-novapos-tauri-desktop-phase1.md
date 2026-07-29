@@ -605,10 +605,15 @@ async fn remote_pool_migrates_the_expected_tables() {
 }
 ```
 
-- [ ] **Step 4b: Run to verify failure (no Postgres running yet)**
+- [ ] **Step 4b: Run to verify failure (database not migrated yet)**
 
-Run: `docker compose ps`
-If nothing is listed, start it: `docker compose up -d` (repo root `docker-compose.yml`, unchanged from the superseded plan — still the local dev Postgres). If port 5432 is already occupied by a conflicting local Postgres install (a known quirk on this machine — check `Get-NetTCPConnection -LocalPort 5432` if you hit `password authentication failed`), temporarily remap the compose port and `DATABASE_URL`/`src-tauri/.env` for your own verification only, then revert both before committing.
+There is no Docker in this project. Postgres is this machine's own native install (check `Get-NetTCPConnection -LocalPort 5432`; on Windows this typically runs as a `postgresql-x64-*` service, already running). Create a dedicated database for this project if one doesn't already exist:
+
+```powershell
+psql -h localhost -p 5432 -U postgres -d postgres -c "CREATE DATABASE novapos;"
+```
+
+Set `src-tauri/.env`'s `DATABASE_URL` to point at that database with working credentials for this machine (see `src-tauri/.env.example` for the shape — the actual password is real, per-machine, and gitignored, so it isn't written into this plan document).
 
 - [ ] **Step 5: Run the test for real**
 

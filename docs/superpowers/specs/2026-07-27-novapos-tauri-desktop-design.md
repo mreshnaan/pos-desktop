@@ -153,11 +153,11 @@ Every write command wraps its local table write and its `outbox` insert in one `
 - `src/data/local/` (Dexie/outbox interfaces + implementations, Task 5)
 - `src/data/repositories-postgres/`, `src/auth-postgres/`, `src/app-postgres/`, `postgres.html` (Tasks 7-9)
 - Firebase remnants inherited from `dev`: `firebase/`, `firebase.json`, `.firebaserc`, `firestore.rules`, `firestore.indexes.json`, `src/data/firebase.ts`, and any Firestore-based repositories/auth under `src/data/repositories/` and `src/auth/` once the Tauri equivalents are proven — full removal of the Firestore path is a later-phase decision once more than Categories is proven, not part of this Phase 1 diff.
-- `docker-compose.yml` **stays** — a local Postgres container is still needed for development, independent of the "no API server" decision; production points at your own DB connection string instead.
+- `docker-compose.yml` — **removed** (revised from an earlier version of this spec). This machine already runs Postgres natively as a Windows service; a Docker container fighting over the same port added friction with no benefit. Dev/test now points `DATABASE_URL` straight at that native install (a dedicated `novapos` database, not shared with any other project); a real deployment still points at its own connection string exactly as before — this change only affects local dev convenience, not the architecture.
 
 ## 11. Testing strategy
 
-- **Rust:** `cargo test` unit tests per command module (rate/business logic where relevant, outbox-transaction correctness, last-write-wins merge logic) using `sqlx::SqlitePool::connect(":memory:")` for local-storage tests, and the `docker-compose.yml` Postgres instance for sync-correctness tests.
+- **Rust:** `cargo test` unit tests per command module (rate/business logic where relevant, outbox-transaction correctness, last-write-wins merge logic) using `sqlx::SqlitePool::connect(":memory:")` for local-storage tests, and a dedicated local Postgres database (native install, not Docker — see §10) for sync-correctness tests.
 - **TypeScript:** Vitest unit tests for the repository/auth/sync-orchestration modules, with Rust `invoke()` calls mocked at the boundary — same pattern already used successfully for the superseded design's client-side tests.
 - **Manual verification checklist** (run against the real built Tauri app, not just tests): login as a seeded admin; create a category online, confirm the row lands in real Postgres; go offline, create a category, confirm an `outbox` row exists locally; reconnect, confirm the outbox drains and the row appears in Postgres; confirm a second device/instance pulling from the same Postgres sees the first device's changes.
 

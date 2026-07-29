@@ -1937,18 +1937,19 @@ cargo run --bin seed
 
 - [ ] **Step 3: Real manual verification**
 
+There is no Docker in this project — Postgres is this machine's own native install, already running as a Windows service.
+
 ```powershell
-docker compose up -d
 npm run desktop:dev
 ```
 
 In the opened window: click "Sign in as seeded admin", confirm `CategoriesPage` renders. Create a category through the real UI. Confirm it appears in the list immediately, and confirm it actually landed in Postgres:
 
 ```powershell
-docker compose exec postgres psql -U novapos -d novapos -c "SELECT * FROM categories;"
+psql -h localhost -p 5432 -U postgres -d novapos -c "SELECT * FROM categories;"
 ```
 
-To prove the offline path: stop the Postgres container (`docker compose stop postgres`) while the app is still open, create another category — it should still appear immediately in the UI (local SQLite write succeeded even with Postgres down). Confirm an outbox row exists locally:
+To prove the offline path, you need to actually interrupt the already-running app's connection to Postgres — this app requires Postgres reachable at launch (see Task 4's Step 6 note), so simulating "offline" via a bad connection string only works once the app is already up and running with a good one. With an elevated PowerShell session, stop whichever native Postgres service is bound to port 5432 (check with `Get-Service postgresql-x64-*`, e.g. `Stop-Service postgresql-x64-17`) while the app is still open, then create another category — it should still appear immediately in the UI (local SQLite write succeeded even with Postgres down). Confirm an outbox row exists locally:
 
 ```powershell
 sqlite3 "$env:APPDATA\com.novapos.app\novapos.sqlite" "SELECT * FROM outbox;"
@@ -1956,7 +1957,7 @@ sqlite3 "$env:APPDATA\com.novapos.app\novapos.sqlite" "SELECT * FROM outbox;"
 
 (Adjust the path if your platform's app-data directory differs — Tauri's `app_data_dir()` resolves per-OS; on Windows this is typically under `%APPDATA%`.)
 
-Restart Postgres (`docker compose start postgres`) and wait up to `SYNC_POLL_INTERVAL_MS` (15s), or trigger it immediately via the `online` event if your test setup allows toggling network state. Confirm the outbox entry is gone and the category now exists in Postgres too.
+Restart the Postgres service (`Start-Service postgresql-x64-17`, matching whichever you stopped) and wait up to `SYNC_POLL_INTERVAL_MS` (15s), or trigger it immediately via the `online` event if your test setup allows toggling network state. Confirm the outbox entry is gone and the category now exists in Postgres too.
 
 - [ ] **Step 4: Final full verification sweep**
 

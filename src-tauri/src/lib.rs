@@ -1,6 +1,8 @@
 mod auth;
+mod commands;
 mod config;
 mod db;
+mod models;
 
 use tauri::Manager;
 
@@ -28,6 +30,10 @@ pub fn run() {
             auth::remember_user,
             auth::get_remembered_user,
             auth::forget_user,
+            commands::categories::list_categories,
+            commands::categories::create_category,
+            commands::categories::update_category,
+            commands::categories::deactivate_category,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

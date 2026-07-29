@@ -1,3 +1,4 @@
+mod auth;
 mod config;
 mod db;
 
@@ -22,7 +23,12 @@ pub fn run() {
             });
             Ok(())
         })
-        .invoke_handler(tauri::generate_handler![])
+        .invoke_handler(tauri::generate_handler![
+            auth::login,
+            auth::remember_user,
+            auth::get_remembered_user,
+            auth::forget_user,
+        ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");
 }

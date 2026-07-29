@@ -1,3 +1,4 @@
+mod config;
 mod db;
 
 use tauri::Manager;
@@ -8,10 +9,16 @@ pub fn run() {
         .setup(|app| {
             let handle = app.handle().clone();
             tauri::async_runtime::block_on(async move {
-                let pool = db::init_local_pool(&handle)
+                let local_pool = db::init_local_pool(&handle)
                     .await
                     .expect("failed to initialize local sqlite database");
-                handle.manage(pool);
+                handle.manage(local_pool);
+
+                let config = config::load_config();
+                let remote_pool = db::init_remote_pool(&config.database_url)
+                    .await
+                    .expect("failed to connect to remote postgres database");
+                handle.manage(remote_pool);
             });
             Ok(())
         })

@@ -1,5 +1,5 @@
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
-use sqlx::SqlitePool;
+use sqlx::{PgPool, SqlitePool};
 use std::str::FromStr;
 use tauri::{AppHandle, Manager};
 
@@ -20,6 +20,17 @@ pub async fn init_local_pool(app_handle: &AppHandle) -> Result<SqlitePool, sqlx:
     let pool = SqlitePoolOptions::new().max_connections(5).connect_with(options).await?;
 
     sqlx::migrate!("./migrations/sqlite").run(&pool).await?;
+
+    Ok(pool)
+}
+
+pub async fn init_remote_pool(database_url: &str) -> Result<PgPool, sqlx::Error> {
+    let pool = sqlx::postgres::PgPoolOptions::new()
+        .max_connections(5)
+        .connect(database_url)
+        .await?;
+
+    sqlx::migrate!("./migrations/postgres").run(&pool).await?;
 
     Ok(pool)
 }
@@ -70,5 +81,23 @@ mod tests {
 
         let names: Vec<String> = tables.into_iter().map(|(n,)| n).collect();
         assert_eq!(names, vec!["categories", "outbox", "sync_state"]);
+    }
+
+    #[tokio::test]
+    async fn remote_pool_migrates_the_expected_tables() {
+        let _ = dotenvy::dotenv();
+        let database_url = std::env::var("DATABASE_URL")
+            .unwrap_or_else(|_| "postgres://postgres:root@localhost:5432/novapos".to_string());
+        let pool = super::init_remote_pool(&database_url).await.expect("connect to dev postgres");
+
+        let tables: Vec<(String,)> = sqlx::query_as(
+            "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename != '_sqlx_migrations' ORDER BY tablename",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+        let names: Vec<String> = tables.into_iter().map(|(n,)| n).collect();
+        assert_eq!(names, vec!["categories", "users"]);
     }
 }

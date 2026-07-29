@@ -586,12 +586,15 @@ Add to `src-tauri/src/db.rs`'s `#[cfg(test)] mod tests` block:
 ```rust
 #[tokio::test]
 async fn remote_pool_migrates_the_expected_tables() {
+    let _ = dotenvy::dotenv();
     let database_url = std::env::var("DATABASE_URL")
-        .unwrap_or_else(|_| "postgres://novapos:novapos_dev_password@localhost:5432/novapos".to_string());
+        .unwrap_or_else(|_| "postgres://postgres:root@localhost:5432/novapos".to_string());
     let pool = super::init_remote_pool(&database_url).await.expect("connect to dev postgres");
 
+    // sqlx::migrate!() creates its own bookkeeping table alongside the real
+    // ones — exclude it or this assertion fails on every real run.
     let tables: Vec<(String,)> = sqlx::query_as(
-        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' ORDER BY tablename",
+        "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename != '_sqlx_migrations' ORDER BY tablename",
     )
     .fetch_all(&pool)
     .await

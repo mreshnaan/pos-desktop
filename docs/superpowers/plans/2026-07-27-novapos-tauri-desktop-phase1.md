@@ -659,7 +659,7 @@ pub fn run() {
 
 - [ ] **Step 7: Verify the app still launches**
 
-Run: `npm run desktop:dev` (with `docker compose up -d` running and migrated)
+Run: `npm run desktop:dev` (with the native Postgres running and the novapos database migrated)
 Expected: window opens; no startup panic.
 
 - [ ] **Step 8: Commit**
@@ -870,7 +870,7 @@ Add `mod auth;` to `src-tauri/src/lib.rs`'s module declarations (alongside `mod 
 
 - [ ] **Step 4: Run to verify pass**
 
-Run: `cd src-tauri && cargo test auth::tests` (requires `docker compose up -d` running and migrated)
+Run: `cd src-tauri && cargo test auth::tests` (requires the native Postgres running and the novapos database migrated)
 Expected: PASS (6 tests: 2 sync argon2 tests + 4 async `do_login`/keyring-adjacent tests — note the keyring commands themselves aren't unit-tested here since they touch the real OS credential store; they're covered by Task 10's manual verification instead, matching the reference project's own approach of not unit-testing `keyring`-backed commands directly).
 
 - [ ] **Step 5: Register the new commands**
@@ -1398,7 +1398,7 @@ Expected: initially FAIL to compile if `PgPool`/`Row` imports are missing anywhe
 
 - [ ] **Step 3: Run to verify pass**
 
-Run: `cd src-tauri && cargo test commands::sync` (requires `docker compose up -d` running and migrated)
+Run: `cd src-tauri && cargo test commands::sync` (requires the native Postgres running and the novapos database migrated)
 Expected: PASS (2 new tests, `sync_tests::*`).
 
 - [ ] **Step 4: Register the new commands**

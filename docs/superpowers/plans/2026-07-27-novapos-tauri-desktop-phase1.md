@@ -6,7 +6,7 @@
 
 **Architecture:** See `docs/superpowers/specs/2026-07-27-novapos-tauri-desktop-design.md` for full rationale — read it before starting any task. Summary: React frontend (existing `src/features/*`, unchanged) calls into Rust via `invoke()`; Rust owns two `sqlx` connection pools (local SQLite for offline cache + outbox, remote Postgres for the shared source of truth) and talks to both directly — no HTTP hop, no Express, no Drizzle.
 
-**Tech Stack:** Tauri 2, Rust (`sqlx` with `sqlite` + `postgres` features, `tokio`, `uuid`, `chrono`, `keyring`, `argon2`, `serde`/`serde_json`, `thiserror`, `dotenvy`), `@tauri-apps/api` (TS bindings), Vitest (existing project convention, `invoke()` mocked at the boundary), `cargo test` (Rust unit/integration tests, file-backed temp SQLite + the existing `docker-compose.yml` Postgres for integration tests).
+**Tech Stack:** Tauri 2, Rust (`sqlx` with `sqlite` + `postgres` features, `tokio`, `uuid`, `chrono`, `keyring`, `argon2`, `serde`/`serde_json`, `thiserror`, `dotenvy`), `@tauri-apps/api` (TS bindings), Vitest (existing project convention, `invoke()` mocked at the boundary), `cargo test` (Rust unit/integration tests, file-backed temp SQLite + a dedicated `novapos` database on this machine's native Postgres install for integration tests — no Docker anywhere in this project).
 
 ## Global Constraints
 

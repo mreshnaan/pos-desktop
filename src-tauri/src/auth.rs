@@ -1,5 +1,5 @@
 use argon2::password_hash::{rand_core::OsRng, SaltString};
-use argon2::{Argon2, PasswordHash, PasswordHasher, PasswordVerifier};
+use argon2::{Algorithm, Argon2, Params, PasswordHash, PasswordHasher, PasswordVerifier, Version};
 use keyring::Entry;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
@@ -7,6 +7,18 @@ use tauri::State;
 
 const KEYRING_SERVICE: &str = "novapos-desktop";
 const KEYRING_REMEMBERED_USER_KEY: &str = "remembered_user_id";
+const ARGON2_MEMORY_COST_KIB: u32 = 65536;
+const ARGON2_TIME_COST: u32 = 3;
+const ARGON2_PARALLELISM: u32 = 1;
+
+// Matches the cost parameters chosen for the superseded Express-based
+// design (server/src/constants.ts's ARGON2_*), not the argon2 crate's own
+// (weaker) RFC 9106 low-memory defaults.
+fn argon2_instance() -> Argon2<'static> {
+    let params = Params::new(ARGON2_MEMORY_COST_KIB, ARGON2_TIME_COST, ARGON2_PARALLELISM, None)
+        .expect("valid argon2 params");
+    Argon2::new(Algorithm::Argon2id, Version::V0x13, params)
+}
 
 #[derive(Debug, Serialize, Deserialize, Clone)]
 #[serde(rename_all = "camelCase")]
@@ -19,7 +31,7 @@ pub struct CurrentUser {
 
 pub fn hash_password(password: &str) -> Result<String, String> {
     let salt = SaltString::generate(&mut OsRng);
-    Argon2::default()
+    argon2_instance()
         .hash_password(password.as_bytes(), &salt)
         .map(|h| h.to_string())
         .map_err(|e| e.to_string())
@@ -27,7 +39,7 @@ pub fn hash_password(password: &str) -> Result<String, String> {
 
 fn verify_password(password: &str, hash: &str) -> Result<bool, String> {
     let parsed = PasswordHash::new(hash).map_err(|e| e.to_string())?;
-    Ok(Argon2::default().verify_password(password.as_bytes(), &parsed).is_ok())
+    Ok(argon2_instance().verify_password(password.as_bytes(), &parsed).is_ok())
 }
 
 pub(crate) async fn do_login(pool: &PgPool, email: &str, password: &str) -> Result<CurrentUser, String> {

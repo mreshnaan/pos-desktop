@@ -10,3 +10,21 @@ pub struct Category {
     pub active: bool,
     pub updated_at: String,
 }
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Product {
+    pub id: String,
+    pub name: String,
+    pub sku: String,
+    pub category_id: String,
+    pub unit: String,
+    pub cost_price_cents: i64,
+    pub retail_price_cents: i64,
+    pub wholesale_price_cents: i64,
+    pub stock_qty: i64,
+    pub low_stock_threshold: i64,
+    pub stock_value_cents: i64,
+    pub active: bool,
+    pub updated_at: String,
+}

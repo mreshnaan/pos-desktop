@@ -1,5 +1,7 @@
+use crate::commands::sync::enqueue_outbox_tx;
 use crate::models::Product;
 use serde::Deserialize;
+use serde_json::json;
 use sqlx::SqlitePool;
 use tauri::State;
 
@@ -190,6 +192,204 @@ pub async fn get_product(pool: State<'_, SqlitePool>, id: String) -> Result<Opti
     do_get_product(pool.inner(), id).await
 }
 
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn do_create_product(
+    pool: &SqlitePool,
+    name: String,
+    sku: String,
+    category_id: String,
+    unit: String,
+    cost_price_cents: i64,
+    retail_price_cents: i64,
+    wholesale_price_cents: i64,
+    low_stock_threshold: i64,
+) -> Result<Product, String> {
+    let id = uuid::Uuid::new_v4().to_string();
+    let updated_at = chrono::Utc::now().to_rfc3339();
+
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    sqlx::query(
+        "INSERT INTO products (id, name, sku, category_id, unit, cost_price_cents, retail_price_cents,
+                                wholesale_price_cents, stock_qty, low_stock_threshold, active, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 1, ?)",
+    )
+    .bind(&id)
+    .bind(&name)
+    .bind(&sku)
+    .bind(&category_id)
+    .bind(&unit)
+    .bind(cost_price_cents)
+    .bind(retail_price_cents)
+    .bind(wholesale_price_cents)
+    .bind(low_stock_threshold)
+    .bind(&updated_at)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    // stock_qty is deliberately absent -- a brand-new product always starts
+    // at 0 locally (bound as a literal above, not a parameter), and it never
+    // appears in the outbox payload either. See Task 4 brief / Phase 2a
+    // design spec: only adjust_stock's "stock_delta" op may ever change it.
+    let payload = json!({
+        "id": id, "name": name, "sku": sku, "categoryId": category_id, "unit": unit,
+        "costPriceCents": cost_price_cents, "retailPriceCents": retail_price_cents,
+        "wholesalePriceCents": wholesale_price_cents, "lowStockThreshold": low_stock_threshold,
+        "active": true, "updatedAt": updated_at,
+    });
+    enqueue_outbox_tx(&mut tx, "products", "upsert", &id, &payload).await.map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| e.to_string())?;
+
+    do_get_product(pool, id).await?.ok_or_else(|| "product vanished immediately after insert".to_string())
+}
+
+#[allow(clippy::too_many_arguments)]
+pub(crate) async fn do_update_product(
+    pool: &SqlitePool,
+    id: String,
+    name: String,
+    sku: String,
+    category_id: String,
+    unit: String,
+    cost_price_cents: i64,
+    retail_price_cents: i64,
+    wholesale_price_cents: i64,
+    low_stock_threshold: i64,
+    active: bool,
+) -> Result<Product, String> {
+    let updated_at = chrono::Utc::now().to_rfc3339();
+
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    sqlx::query(
+        "UPDATE products SET name = ?, sku = ?, category_id = ?, unit = ?, cost_price_cents = ?,
+           retail_price_cents = ?, wholesale_price_cents = ?, low_stock_threshold = ?, active = ?, updated_at = ?
+         WHERE id = ?",
+    )
+    .bind(&name)
+    .bind(&sku)
+    .bind(&category_id)
+    .bind(&unit)
+    .bind(cost_price_cents)
+    .bind(retail_price_cents)
+    .bind(wholesale_price_cents)
+    .bind(low_stock_threshold)
+    .bind(active)
+    .bind(&updated_at)
+    .bind(&id)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    // Never carries stock_qty -- an edit must not be able to clobber the
+    // authoritative running stock total. Only adjust_stock's "stock_delta"
+    // op is allowed to change it. See the Phase 2a design spec §4.
+    let payload = json!({
+        "id": id, "name": name, "sku": sku, "categoryId": category_id, "unit": unit,
+        "costPriceCents": cost_price_cents, "retailPriceCents": retail_price_cents,
+        "wholesalePriceCents": wholesale_price_cents, "lowStockThreshold": low_stock_threshold,
+        "active": active, "updatedAt": updated_at,
+    });
+    enqueue_outbox_tx(&mut tx, "products", "upsert", &id, &payload).await.map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| e.to_string())?;
+
+    do_get_product(pool, id).await?.ok_or_else(|| "product vanished immediately after update".to_string())
+}
+
+pub(crate) async fn do_deactivate_product(pool: &SqlitePool, id: String) -> Result<(), String> {
+    // Read the current row's full state so the outbox payload we enqueue is
+    // the FULL row, not a partial one -- do_drain_and_push (once it handles
+    // products) will treat every products payload as complete and upsert it
+    // as-is into the shared Postgres row, so a partial payload here would
+    // silently wipe those fields remotely. This mirrors the fix applied to
+    // do_deactivate_category in Phase 1's review (CRITICAL FIX 1) -- that bug
+    // must not be repeated here.
+    let existing = do_get_product(pool, id.clone())
+        .await?
+        .ok_or_else(|| format!("unknown product {id}"))?;
+    let updated_at = chrono::Utc::now().to_rfc3339();
+
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    sqlx::query("UPDATE products SET active = 0, updated_at = ? WHERE id = ?")
+        .bind(&updated_at)
+        .bind(&id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let payload = json!({
+        "id": id, "name": existing.name, "sku": existing.sku, "categoryId": existing.category_id,
+        "unit": existing.unit, "costPriceCents": existing.cost_price_cents,
+        "retailPriceCents": existing.retail_price_cents, "wholesalePriceCents": existing.wholesale_price_cents,
+        "lowStockThreshold": existing.low_stock_threshold, "active": false, "updatedAt": updated_at,
+    });
+    enqueue_outbox_tx(&mut tx, "products", "upsert", &id, &payload).await.map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn create_product(
+    pool: State<'_, SqlitePool>,
+    name: String,
+    sku: String,
+    category_id: String,
+    unit: String,
+    cost_price_cents: i64,
+    retail_price_cents: i64,
+    wholesale_price_cents: i64,
+    low_stock_threshold: i64,
+) -> Result<Product, String> {
+    do_create_product(
+        pool.inner(),
+        name,
+        sku,
+        category_id,
+        unit,
+        cost_price_cents,
+        retail_price_cents,
+        wholesale_price_cents,
+        low_stock_threshold,
+    )
+    .await
+}
+
+#[tauri::command]
+#[allow(clippy::too_many_arguments)]
+pub async fn update_product(
+    pool: State<'_, SqlitePool>,
+    id: String,
+    name: String,
+    sku: String,
+    category_id: String,
+    unit: String,
+    cost_price_cents: i64,
+    retail_price_cents: i64,
+    wholesale_price_cents: i64,
+    low_stock_threshold: i64,
+    active: bool,
+) -> Result<Product, String> {
+    do_update_product(
+        pool.inner(),
+        id,
+        name,
+        sku,
+        category_id,
+        unit,
+        cost_price_cents,
+        retail_price_cents,
+        wholesale_price_cents,
+        low_stock_threshold,
+        active,
+    )
+    .await
+}
+
+#[tauri::command]
+pub async fn deactivate_product(pool: State<'_, SqlitePool>, id: String) -> Result<(), String> {
+    do_deactivate_product(pool.inner(), id).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -326,5 +526,129 @@ mod tests {
         assert_eq!(page.len(), 1);
         assert_eq!(page[0].name, "Category A Item");
         assert!(cursor.is_none());
+    }
+
+    #[tokio::test]
+    async fn creates_a_product_with_zero_starting_stock() {
+        let pool = setup_test_db().await;
+        let product = do_create_product(
+            &pool,
+            "New Product".to_string(),
+            "SKU-NEW".to_string(),
+            "cat-1".to_string(),
+            "pcs".to_string(),
+            100,
+            200,
+            150,
+            5,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(product.stock_qty, 0);
+        assert_eq!(product.name, "New Product");
+    }
+
+    #[tokio::test]
+    async fn update_never_changes_stock_qty() {
+        let pool = setup_test_db().await;
+        let created = do_create_product(
+            &pool,
+            "Original".to_string(),
+            "SKU-U".to_string(),
+            "cat-1".to_string(),
+            "pcs".to_string(),
+            100,
+            200,
+            150,
+            5,
+        )
+        .await
+        .unwrap();
+        sqlx::query("UPDATE products SET stock_qty = 42 WHERE id = ?").bind(&created.id).execute(&pool).await.unwrap();
+
+        let updated = do_update_product(
+            &pool,
+            created.id.clone(),
+            "Renamed".to_string(),
+            "SKU-U".to_string(),
+            "cat-1".to_string(),
+            "pcs".to_string(),
+            100,
+            200,
+            150,
+            5,
+            true,
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(updated.name, "Renamed");
+        assert_eq!(updated.stock_qty, 42, "update_product's own UPDATE statement never touches stock_qty");
+    }
+
+    #[tokio::test]
+    async fn deactivate_preserves_all_other_fields() {
+        let pool = setup_test_db().await;
+        let created = do_create_product(
+            &pool,
+            "Keep My Fields".to_string(),
+            "SKU-D".to_string(),
+            "cat-1".to_string(),
+            "pcs".to_string(),
+            100,
+            200,
+            150,
+            5,
+        )
+        .await
+        .unwrap();
+
+        do_deactivate_product(&pool, created.id.clone()).await.unwrap();
+
+        let after = do_get_product(&pool, created.id).await.unwrap().unwrap();
+        assert_eq!(after.name, "Keep My Fields");
+        assert_eq!(after.sku, "SKU-D");
+        assert!(!after.active);
+    }
+
+    #[tokio::test]
+    async fn create_update_deactivate_each_enqueue_one_outbox_entry() {
+        let pool = setup_test_db().await;
+        let created = do_create_product(
+            &pool,
+            "Counted".to_string(),
+            "SKU-C".to_string(),
+            "cat-1".to_string(),
+            "pcs".to_string(),
+            100,
+            200,
+            150,
+            5,
+        )
+        .await
+        .unwrap();
+        do_update_product(
+            &pool,
+            created.id.clone(),
+            "Counted2".to_string(),
+            "SKU-C".to_string(),
+            "cat-1".to_string(),
+            "pcs".to_string(),
+            100,
+            200,
+            150,
+            5,
+            true,
+        )
+        .await
+        .unwrap();
+        do_deactivate_product(&pool, created.id).await.unwrap();
+
+        let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM outbox WHERE table_name = 'products'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 3);
     }
 }

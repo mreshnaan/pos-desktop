@@ -38,6 +38,9 @@ pub fn run() {
             commands::products::search_products_by_name,
             commands::products::get_product_by_sku,
             commands::products::get_product,
+            commands::products::create_product,
+            commands::products::update_product,
+            commands::products::deactivate_product,
             commands::sync::drain_and_push,
             commands::sync::pull_and_apply,
         ])

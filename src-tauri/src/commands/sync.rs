@@ -179,14 +179,33 @@ pub(crate) async fn do_pull_and_apply(local: &SqlitePool, remote: &PgPool) -> Re
             .await
             .map_err(|e| e.to_string())?;
 
+        // A local row whose stored updated_at fails to parse (e.g. one
+        // written by the pre-Critical-Fix-2 code, which round-tripped
+        // Postgres's own text format instead of RFC3339 on every fresh
+        // insert from a pull -- not just on the cursor, which was the first
+        // instance of this bug class found and fixed) must not hard-fail
+        // sync forever, the same way an unparseable cursor mustn't. Treat it
+        // as infinitely old so the remote row always wins and rewrites it in
+        // RFC3339, self-healing the poisoned row on the very next sync.
+        // A local row whose stored updated_at fails to parse (e.g. one
+        // written by the pre-Critical-Fix-2 code, which round-tripped
+        // Postgres's own text format instead of RFC3339 on every fresh
+        // insert from a pull -- not just on the cursor, which was the first
+        // instance of this bug class found and fixed) must not hard-fail
+        // sync forever, the same way an unparseable cursor mustn't. Treat it
+        // as infinitely old so the remote row always wins and rewrites it in
+        // RFC3339, self-healing the poisoned row on the very next sync.
         let is_newer = match existing {
             None => true,
-            Some((existing_str,)) => {
-                let existing_dt = DateTime::parse_from_rfc3339(&existing_str)
-                    .map_err(|e| e.to_string())?
-                    .with_timezone(&Utc);
-                *updated_at > existing_dt
-            }
+            Some((existing_str,)) => match DateTime::parse_from_rfc3339(&existing_str) {
+                Ok(dt) => *updated_at > dt.with_timezone(&Utc),
+                Err(e) => {
+                    eprintln!(
+                        "pull_and_apply: local row {id} has unparseable updated_at {existing_str:?} ({e}), letting the remote row win to self-heal"
+                    );
+                    true
+                }
+            },
         };
         if !is_newer {
             continue;
@@ -434,6 +453,59 @@ mod sync_tests {
             .await
             .unwrap();
         assert_eq!(name, "Recovered");
+
+        cleanup_categories(&remote).await;
+    }
+
+    // Regression test found by an independent re-review: the cursor fix
+    // above closed one instance of "unparseable stored timestamp hard-fails
+    // sync forever", but a LOCAL ROW's own `updated_at` (not just the
+    // cursor) can carry the same pre-Critical-Fix-2 legacy format -- every
+    // fresh local INSERT performed by the OLD do_pull_and_apply wrote
+    // whatever raw text it fetched from Postgres, not RFC3339. This asserts
+    // pulling a remote update for a row whose LOCAL copy has a malformed
+    // updated_at self-heals (the remote row wins and gets rewritten in
+    // RFC3339) instead of hard-failing.
+    #[tokio::test]
+    async fn pull_and_apply_recovers_from_a_malformed_local_row_timestamp_instead_of_failing_forever() {
+        let _guard = categories_test_lock().lock().await;
+        let local = setup_test_db().await;
+        let remote = test_remote_pool().await;
+        cleanup_categories(&remote).await;
+
+        let id = uuid::Uuid::new_v4().to_string();
+        sqlx::query("INSERT INTO categories (id, name, sort_order, active, updated_at) VALUES (?, ?, ?, ?, ?)")
+            .bind(&id)
+            .bind("Poisoned Local Row")
+            .bind(1)
+            .bind(true)
+            .bind("2026-07-30 12:26:31.828006+00") // Postgres's own text format, not RFC3339
+            .execute(&local)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO categories (id, name, sort_order, active) VALUES ($1::uuid, $2, $3, $4)")
+            .bind(&id)
+            .bind("Healed From Remote")
+            .bind(2)
+            .bind(true)
+            .execute(&remote)
+            .await
+            .unwrap();
+
+        let applied = do_pull_and_apply(&local, &remote).await.unwrap();
+
+        assert_eq!(applied, 1, "a malformed local row timestamp must let the remote row win, not error");
+        let (name, updated_at): (String, String) =
+            sqlx::query_as("SELECT name, updated_at FROM categories WHERE id = ?")
+                .bind(&id)
+                .fetch_one(&local)
+                .await
+                .unwrap();
+        assert_eq!(name, "Healed From Remote");
+        assert!(
+            chrono::DateTime::parse_from_rfc3339(&updated_at).is_ok(),
+            "the row's updated_at must be rewritten in valid RFC3339 after self-healing, got {updated_at:?}"
+        );
 
         cleanup_categories(&remote).await;
     }

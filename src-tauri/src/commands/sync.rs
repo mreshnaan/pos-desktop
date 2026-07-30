@@ -1,5 +1,6 @@
+use chrono::{DateTime, Utc};
 use serde_json::Value;
-use sqlx::{PgPool, Row, Sqlite, SqlitePool, Transaction};
+use sqlx::{PgPool, Sqlite, SqlitePool, Transaction};
 use tauri::State;
 
 const SYNC_CURSOR_KEY: &str = "categories_last_pulled_at";
@@ -52,7 +53,39 @@ pub(crate) async fn do_drain_and_push(local: &SqlitePool, remote: &PgPool) -> Re
         if entry.table_name != "categories" {
             continue;
         }
+
+        // Minor Fix 5: today every enqueued categories entry is an "upsert"
+        // (deactivate is a soft-delete that still upserts). Nothing here
+        // branches on `op`, so the first future caller that enqueues a real
+        // "delete" would have it silently upserted instead -- fail loudly
+        // instead, so that trap is impossible to miss when delete support
+        // is eventually added.
+        if entry.op != "upsert" {
+            return Err(format!(
+                "do_drain_and_push: unsupported outbox op '{}' for categories — only 'upsert' is implemented",
+                entry.op
+            ));
+        }
+
         let payload: serde_json::Value = serde_json::from_str(&entry.payload_json).map_err(|e| e.to_string())?;
+
+        // CRITICAL FIX 1 (defense in depth): a missing/malformed field must
+        // fail the push loudly -- leaving the entry in the outbox for retry
+        // (this function's existing behavior on any error) -- rather than
+        // silently defaulting to "" / 0 and overwriting the shared Postgres
+        // row with corrupted data.
+        let name = payload["name"]
+            .as_str()
+            .ok_or_else(|| "outbox payload missing name".to_string())?;
+        let sort_order = payload["sortOrder"]
+            .as_i64()
+            .ok_or_else(|| "outbox payload missing sortOrder".to_string())?;
+        let active = payload["active"]
+            .as_bool()
+            .ok_or_else(|| "outbox payload missing active".to_string())?;
+        let updated_at = payload["updatedAt"]
+            .as_str()
+            .ok_or_else(|| "outbox payload missing updatedAt".to_string())?;
 
         let result = sqlx::query(
             "INSERT INTO categories (id, name, sort_order, active, updated_at) VALUES ($1::uuid, $2, $3, $4, $5::timestamptz)
@@ -60,10 +93,10 @@ pub(crate) async fn do_drain_and_push(local: &SqlitePool, remote: &PgPool) -> Re
                active = excluded.active, updated_at = excluded.updated_at",
         )
         .bind(&entry.entity_id)
-        .bind(payload["name"].as_str().unwrap_or_default())
-        .bind(payload["sortOrder"].as_i64().unwrap_or(0) as i32)
-        .bind(payload["active"].as_bool().unwrap_or(true))
-        .bind(payload["updatedAt"].as_str().unwrap_or_default())
+        .bind(name)
+        .bind(sort_order as i32)
+        .bind(active)
+        .bind(updated_at)
         .execute(remote)
         .await;
 
@@ -85,53 +118,88 @@ pub(crate) async fn do_drain_and_push(local: &SqlitePool, remote: &PgPool) -> Re
 
 // Pulls categories changed since the local cursor and upserts them locally
 // (last-write-wins by updated_at), then advances the cursor.
+//
+// CRITICAL FIX 2: last-write-wins used to compare `updated_at::text` (Postgres's
+// own text rendering, e.g. "2026-07-30 12:53:59.229378+00") against the
+// locally-stored RFC3339 string (e.g. "2026-07-30T12:53:58.207273500+00:00")
+// as plain STRINGS in the SQLite upsert's WHERE guard. Because these are two
+// different lexical formats (space vs 'T', no colon in the offset), that
+// comparison was not equivalent to a real timestamp comparison -- a remote
+// update on the same calendar date could never win, and since `applied` was
+// incremented and the cursor advanced regardless, a dropped update was lost
+// permanently, not retried. This version parses both sides into real
+// `chrono::DateTime<Utc>` values and compares those in Rust instead.
 pub(crate) async fn do_pull_and_apply(local: &SqlitePool, remote: &PgPool) -> Result<usize, String> {
     let cursor: Option<(String,)> = sqlx::query_as("SELECT value FROM sync_state WHERE key = ?")
         .bind(SYNC_CURSOR_KEY)
         .fetch_optional(local)
         .await
         .map_err(|e| e.to_string())?;
-    let since = cursor.map(|(v,)| v).unwrap_or_else(|| "1970-01-01T00:00:00Z".to_string());
+    let since: DateTime<Utc> = match cursor {
+        Some((v,)) => DateTime::parse_from_rfc3339(&v).map_err(|e| e.to_string())?.with_timezone(&Utc),
+        None => DateTime::parse_from_rfc3339("1970-01-01T00:00:00+00:00").unwrap().with_timezone(&Utc),
+    };
 
-    let rows = sqlx::query(
-        "SELECT id::text, name, sort_order, active, updated_at::text FROM categories WHERE updated_at > $1::timestamptz ORDER BY updated_at",
+    let rows: Vec<(String, String, i32, bool, DateTime<Utc>)> = sqlx::query_as(
+        "SELECT id::text, name, sort_order, active, updated_at FROM categories WHERE updated_at > $1 ORDER BY updated_at",
     )
-    .bind(&since)
+    .bind(since)
     .fetch_all(remote)
     .await
     .map_err(|e| e.to_string())?;
 
     let mut applied = 0usize;
-    let mut latest = since.clone();
-    for row in &rows {
-        let id: String = row.try_get("id").map_err(|e| e.to_string())?;
-        let name: String = row.try_get("name").map_err(|e| e.to_string())?;
-        let sort_order: i32 = row.try_get("sort_order").map_err(|e| e.to_string())?;
-        let active: bool = row.try_get("active").map_err(|e| e.to_string())?;
-        let updated_at: String = row.try_get("updated_at").map_err(|e| e.to_string())?;
+    // Tracks "how far into Postgres's history have we looked" -- advances for
+    // every row considered, independent of whether it actually won locally,
+    // so a locally-superseding remote row is still marked as seen and isn't
+    // re-pulled forever.
+    let mut latest = since;
+    for (id, name, sort_order, active, updated_at) in &rows {
+        if *updated_at > latest {
+            latest = *updated_at;
+        }
+
+        let existing: Option<(String,)> = sqlx::query_as("SELECT updated_at FROM categories WHERE id = ?")
+            .bind(id)
+            .fetch_optional(local)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let is_newer = match existing {
+            None => true,
+            Some((existing_str,)) => {
+                let existing_dt = DateTime::parse_from_rfc3339(&existing_str)
+                    .map_err(|e| e.to_string())?
+                    .with_timezone(&Utc);
+                *updated_at > existing_dt
+            }
+        };
+        if !is_newer {
+            continue;
+        }
 
         sqlx::query(
             "INSERT INTO categories (id, name, sort_order, active, updated_at) VALUES (?, ?, ?, ?, ?)
              ON CONFLICT(id) DO UPDATE SET name = excluded.name, sort_order = excluded.sort_order,
-               active = excluded.active, updated_at = excluded.updated_at
-             WHERE excluded.updated_at > categories.updated_at",
+               active = excluded.active, updated_at = excluded.updated_at",
         )
-        .bind(&id)
-        .bind(&name)
-        .bind(sort_order as i64)
-        .bind(active)
-        .bind(&updated_at)
+        .bind(id)
+        .bind(name)
+        .bind(*sort_order as i64)
+        .bind(*active)
+        .bind(updated_at.to_rfc3339())
         .execute(local)
         .await
         .map_err(|e| e.to_string())?;
 
+        // Only rows that were ACTUALLY written locally (i.e. were newer)
+        // count as applied -- not every row considered.
         applied += 1;
-        latest = updated_at;
     }
 
     sqlx::query("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
         .bind(SYNC_CURSOR_KEY)
-        .bind(&latest)
+        .bind(latest.to_rfc3339())
         .execute(local)
         .await
         .map_err(|e| e.to_string())?;
@@ -172,8 +240,9 @@ mod sync_tests {
 
     async fn test_remote_pool() -> PgPool {
         let _ = dotenvy::dotenv();
-        let database_url = std::env::var("DATABASE_URL")
-            .unwrap_or_else(|_| "postgres://postgres:root@localhost:5432/novapos".to_string());
+        let database_url = std::env::var("DATABASE_URL").expect(
+            "DATABASE_URL must be set for Postgres-touching tests — copy src-tauri/.env.example to src-tauri/.env and fill in your local credentials",
+        );
         PgPoolOptions::new().max_connections(2).connect(&database_url).await.expect("connect to dev postgres")
     }
 
@@ -224,6 +293,90 @@ mod sync_tests {
             .await
             .unwrap();
         assert_eq!(name, "Snacks");
+        cleanup_categories(&remote).await;
+    }
+
+    // Regression test for CRITICAL FIX 1: do_deactivate_category used to enqueue
+    // a partial payload ({id, active, updatedAt} -- no name/sortOrder), and
+    // do_drain_and_push used to silently default missing fields to "" / 0 via
+    // .unwrap_or_default(), so deactivating a category would wipe its name and
+    // sort_order in the shared Postgres row. This asserts a create-then-deactivate
+    // round trip preserves name/sort_order in Postgres and only flips `active`.
+    #[tokio::test]
+    async fn deactivate_then_drain_preserves_name_and_sort_order_in_postgres() {
+        let _guard = categories_test_lock().lock().await;
+        let local = setup_test_db().await;
+        let remote = test_remote_pool().await;
+        cleanup_categories(&remote).await;
+
+        let created = do_create_category(&local, "Frozen Foods".to_string(), 7).await.unwrap();
+        do_drain_and_push(&local, &remote).await.unwrap();
+
+        crate::commands::categories::do_deactivate_category(&local, created.id.clone()).await.unwrap();
+        do_drain_and_push(&local, &remote).await.unwrap();
+
+        let (name, sort_order, active): (String, i32, bool) = sqlx::query_as(
+            "SELECT name, sort_order, active FROM categories WHERE id = $1::uuid",
+        )
+        .bind(&created.id)
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+
+        assert_eq!(name, "Frozen Foods", "name must survive a deactivate, not get wiped to empty string");
+        assert_eq!(sort_order, 7, "sort_order must survive a deactivate, not get wiped to zero");
+        assert!(!active, "active must be flipped to false by the deactivate");
+
+        cleanup_categories(&remote).await;
+    }
+
+    // Regression test for CRITICAL FIX 2: do_pull_and_apply used to compare
+    // Postgres's `updated_at::text` (Postgres's own text rendering, e.g.
+    // "2026-07-30 12:53:59.229378+00") against locally-stored RFC3339 text
+    // (e.g. "2026-07-30T12:53:58.207273500+00:00") as plain STRINGS in the
+    // SQLite upsert's WHERE guard. Because ' ' (0x20) sorts before 'T' (0x54),
+    // a remote row on the same calendar date always lost that string
+    // comparison regardless of which was chronologically newer -- so a
+    // genuinely newer remote update was silently dropped and the row's local
+    // copy never got updated (with no error and no retry, since the cursor
+    // still advanced). This test makes a remote update strictly newer (by a
+    // full second, via a raw SQL bump) than the local copy and asserts it
+    // wins.
+    #[tokio::test]
+    async fn pull_and_apply_lets_a_genuinely_newer_remote_update_win() {
+        let _guard = categories_test_lock().lock().await;
+        let local = setup_test_db().await;
+        let remote = test_remote_pool().await;
+        cleanup_categories(&remote).await;
+
+        let created = do_create_category(&local, "Original Name".to_string(), 1).await.unwrap();
+        do_drain_and_push(&local, &remote).await.unwrap();
+
+        // Bump the remote row's updated_at strictly into the future (a full
+        // second ahead) and change its name, so this is unambiguously the
+        // "genuinely newer" remote update the last-write-wins logic must
+        // accept.
+        sqlx::query("UPDATE categories SET name = $1, updated_at = updated_at + interval '1 second' WHERE id = $2::uuid")
+            .bind("Updated From Postgres")
+            .bind(&created.id)
+            .execute(&remote)
+            .await
+            .unwrap();
+
+        let applied = do_pull_and_apply(&local, &remote).await.unwrap();
+
+        assert_eq!(applied, 1, "the genuinely newer remote row must be counted as applied");
+        let (name,): (String,) = sqlx::query_as("SELECT name FROM categories WHERE id = ?")
+            .bind(&created.id)
+            .fetch_one(&local)
+            .await
+            .unwrap();
+        assert_eq!(
+            name, "Updated From Postgres",
+            "a remote update that is genuinely newer (by real timestamp comparison) must win locally, \
+             even when its Postgres-formatted timestamp text would lexically compare as NOT newer"
+        );
+
         cleanup_categories(&remote).await;
     }
 }

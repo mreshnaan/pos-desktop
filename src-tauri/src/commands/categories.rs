@@ -83,6 +83,18 @@ pub(crate) async fn do_deactivate_category(pool: &SqlitePool, id: String) -> Res
     let updated_at = chrono::Utc::now().to_rfc3339();
 
     let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+
+    // Read the current row's name/sort_order so the outbox payload we enqueue
+    // is the FULL row, not a partial one -- do_drain_and_push treats every
+    // categories payload as complete and upserts it as-is into the shared
+    // Postgres row, so a partial payload here would silently wipe those
+    // fields remotely (see final-review CRITICAL FIX 1).
+    let (name, sort_order): (String, i64) = sqlx::query_as("SELECT name, sort_order FROM categories WHERE id = ?")
+        .bind(&id)
+        .fetch_one(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
     sqlx::query("UPDATE categories SET active = 0, updated_at = ? WHERE id = ?")
         .bind(&updated_at)
         .bind(&id)
@@ -90,7 +102,10 @@ pub(crate) async fn do_deactivate_category(pool: &SqlitePool, id: String) -> Res
         .await
         .map_err(|e| e.to_string())?;
 
-    let payload = json!({ "id": id, "active": false, "updatedAt": updated_at });
+    let payload = json!({
+        "id": id, "name": name, "sortOrder": sort_order,
+        "active": false, "updatedAt": updated_at,
+    });
     enqueue_outbox_tx(&mut tx, "categories", "upsert", &id, &payload)
         .await
         .map_err(|e| e.to_string())?;

@@ -105,8 +105,9 @@ mod tests {
 
     async fn test_pool() -> PgPool {
         let _ = dotenvy::dotenv();
-        let database_url = std::env::var("DATABASE_URL")
-            .unwrap_or_else(|_| "postgres://postgres:root@localhost:5432/novapos".to_string());
+        let database_url = std::env::var("DATABASE_URL").expect(
+            "DATABASE_URL must be set for Postgres-touching tests — copy src-tauri/.env.example to src-tauri/.env and fill in your local credentials",
+        );
         PgPoolOptions::new().max_connections(2).connect(&database_url).await.expect("connect to dev postgres")
     }
 

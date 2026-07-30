@@ -37,12 +37,16 @@ export default defineConfig({
   // default 5173 (and 5174) ports; without a fixed, distinct port + strictPort
   // here, `tauri dev`'s hardcoded devUrl (tauri.conf.json) could silently end
   // up pointed at one of those other servers instead of this one.
-  ...(isTauriTarget ? { server: { port: 5199, strictPort: true } } : {}),
-  base: "./", // relative paths so the same build works in Tauri
   // "mpa" so /tauri.html is served as its own document — Vite's default
   // "spa" fallback would otherwise serve index.html (the old full app) for
   // any unmatched HTML request, which is what happened on the first attempt.
-  appType: "mpa",
+  // This must stay gated the same as `server` above: it only applies to the
+  // Tauri target. Applied ungated, it breaks the plain web app's dev server/
+  // `vite preview`, since "mpa" mode has no SPA fallback for client-side
+  // routes like `/categories` or `/login` — those 404 instead of resolving
+  // through index.html.
+  ...(isTauriTarget ? { server: { port: 5199, strictPort: true }, appType: "mpa" as const } : {}),
+  base: "./", // relative paths so the same build works in Tauri
   test: {
     environment: "jsdom",
     setupFiles: ["./vitest.setup.ts"],

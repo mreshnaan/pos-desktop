@@ -14,15 +14,22 @@ function LoginGate() {
 
   if (loading) return <div>Loading...</div>;
   if (!user) {
-    return (
-      <button
-        onClick={() => {
-          void signIn("admin@novapos.test", "admin123");
-        }}
-      >
-        Sign in as seeded admin (dev proof only)
-      </button>
-    );
+    // Dev-only convenience: nothing must ship a hardcoded credential into a
+    // `desktop:build` release. `import.meta.env.DEV` is Vite's own build-mode
+    // flag, false in a production build, so this button doesn't even render
+    // there (a real login form is planned for a later phase).
+    if (import.meta.env.DEV) {
+      return (
+        <button
+          onClick={() => {
+            void signIn("admin@novapos.test", "admin123");
+          }}
+        >
+          Sign in as seeded admin (dev proof only)
+        </button>
+      );
+    }
+    return <div>Sign-in required. (A real login form is planned for a later phase.)</div>;
   }
   return <CategoriesPage />;
 }

@@ -86,8 +86,9 @@ mod tests {
     #[tokio::test]
     async fn remote_pool_migrates_the_expected_tables() {
         let _ = dotenvy::dotenv();
-        let database_url = std::env::var("DATABASE_URL")
-            .unwrap_or_else(|_| "postgres://postgres:root@localhost:5432/novapos".to_string());
+        let database_url = std::env::var("DATABASE_URL").expect(
+            "DATABASE_URL must be set for Postgres-touching tests — copy src-tauri/.env.example to src-tauri/.env and fill in your local credentials",
+        );
         let pool = super::init_remote_pool(&database_url).await.expect("connect to dev postgres");
 
         let tables: Vec<(String,)> = sqlx::query_as(

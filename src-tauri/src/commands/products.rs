@@ -193,6 +193,12 @@ pub async fn get_product(pool: State<'_, SqlitePool>, id: String) -> Result<Opti
     do_get_product(pool.inner(), id).await
 }
 
+// Opening stock (final-review Fix 4)'s audit note. A named constant rather
+// than an inline literal since it is asserted against directly in tests and
+// duplicated between the local stock_movements row and its outbox payload
+// below -- a single source of truth avoids the two ever drifting apart.
+const OPENING_STOCK_NOTE: &str = "Opening stock";
+
 #[allow(clippy::too_many_arguments)]
 pub(crate) async fn do_create_product(
     pool: &SqlitePool,
@@ -204,6 +210,8 @@ pub(crate) async fn do_create_product(
     retail_price_cents: i64,
     wholesale_price_cents: i64,
     low_stock_threshold: i64,
+    initial_stock_qty: i64,
+    created_by: String,
 ) -> Result<Product, String> {
     // Fail immediately, locally, with a clear message instead of letting a
     // colliding SKU succeed locally and then wedge the whole outbox forever
@@ -217,10 +225,17 @@ pub(crate) async fn do_create_product(
     let updated_at = chrono::Utc::now().to_rfc3339();
 
     let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+    // stock_qty IS bound directly here to initial_stock_qty (the form's
+    // "Opening stock" input, see ProductFormDialog.tsx) -- a brand-new
+    // product's own row has no other device racing it, so a local device may
+    // write its own starting value directly. This is NOT the same thing as a
+    // later edit ever touching stock_qty (do_update_product's UPDATE still
+    // never does), and the value never appears in this row's own "upsert"
+    // outbox payload below -- see the comment on that payload.
     sqlx::query(
         "INSERT INTO products (id, name, sku, category_id, unit, cost_price_cents, retail_price_cents,
                                 wholesale_price_cents, stock_qty, low_stock_threshold, active, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, 0, ?, 1, ?)",
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, 1, ?)",
     )
     .bind(&id)
     .bind(&name)
@@ -230,16 +245,19 @@ pub(crate) async fn do_create_product(
     .bind(cost_price_cents)
     .bind(retail_price_cents)
     .bind(wholesale_price_cents)
+    .bind(initial_stock_qty)
     .bind(low_stock_threshold)
     .bind(&updated_at)
     .execute(&mut *tx)
     .await
     .map_err(|e| e.to_string())?;
 
-    // stock_qty is deliberately absent -- a brand-new product always starts
-    // at 0 locally (bound as a literal above, not a parameter), and it never
-    // appears in the outbox payload either. See Task 4 brief / Phase 2a
-    // design spec: only adjust_stock's "stock_delta" op may ever change it.
+    // stock_qty is deliberately absent from this payload -- push_product_upsert's
+    // INSERT column list and ON CONFLICT clause on the remote side deliberately
+    // exclude stock_qty entirely, so the remote row must only ever learn about
+    // a nonzero opening stock via the SAME stock_delta mechanism as any other
+    // stock change (below), never via this full-row upsert. See the Phase 2a
+    // design spec.
     let payload = json!({
         "id": id, "name": name, "sku": sku, "categoryId": category_id, "unit": unit,
         "costPriceCents": cost_price_cents, "retailPriceCents": retail_price_cents,
@@ -247,6 +265,44 @@ pub(crate) async fn do_create_product(
         "active": true, "updatedAt": updated_at,
     });
     enqueue_outbox_tx(&mut tx, "products", "upsert", &id, &payload).await.map_err(|e| e.to_string())?;
+
+    // Opening stock (final-review Fix 4): "create with 0, then immediately
+    // adjust by +N" implemented as create-with-N-locally plus the exact same
+    // two-outbox-entry mechanism do_adjust_stock already uses below (a
+    // stock_movements upsert, then a products stock_delta carrying the new
+    // movement's id for push_stock_delta's idempotency check). A zero opening
+    // stock -- the common/default case, and what every pre-Fix-4 test
+    // exercises -- enqueues neither, exactly matching today's behavior.
+    if initial_stock_qty != 0 {
+        let movement_id = uuid::Uuid::new_v4().to_string();
+        let date = chrono::Utc::now().to_rfc3339();
+        sqlx::query(
+            "INSERT INTO stock_movements (id, product_id, kind, qty_delta, note, date, by) VALUES (?, ?, 'adjustment', ?, ?, ?, ?)",
+        )
+        .bind(&movement_id)
+        .bind(&id)
+        .bind(initial_stock_qty)
+        .bind(OPENING_STOCK_NOTE)
+        .bind(&date)
+        .bind(&created_by)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        let movement_payload = json!({
+            "id": movement_id, "productId": id, "kind": "adjustment",
+            "qtyDelta": initial_stock_qty, "note": OPENING_STOCK_NOTE, "date": date, "by": created_by,
+        });
+        enqueue_outbox_tx(&mut tx, "stock_movements", "upsert", &movement_id, &movement_payload)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let delta_payload = json!({ "productId": id, "delta": initial_stock_qty, "movementId": movement_id });
+        enqueue_outbox_tx(&mut tx, "products", "stock_delta", &id, &delta_payload)
+            .await
+            .map_err(|e| e.to_string())?;
+    }
+
     tx.commit().await.map_err(|e| e.to_string())?;
 
     do_get_product(pool, id).await?.ok_or_else(|| "product vanished immediately after insert".to_string())
@@ -419,6 +475,8 @@ pub async fn create_product(
     retail_price_cents: i64,
     wholesale_price_cents: i64,
     low_stock_threshold: i64,
+    initial_stock_qty: i64,
+    created_by: String,
 ) -> Result<Product, String> {
     do_create_product(
         pool.inner(),
@@ -430,6 +488,8 @@ pub async fn create_product(
         retail_price_cents,
         wholesale_price_cents,
         low_stock_threshold,
+        initial_stock_qty,
+        created_by,
     )
     .await
 }
@@ -501,6 +561,11 @@ mod tests {
     use uuid::Uuid;
 
     const DEFAULT_TEST_CATEGORY_ID: &str = "cat-1";
+    // No local FK enforces this (see the Fix 4 test below's comment on
+    // stock_movements.by's local schema), but do_adjust_stock's own tests
+    // already use a plain "user-1" placeholder for the same `by` column, so
+    // this matches existing convention rather than inventing a new one.
+    const TEST_CREATED_BY: &str = "user-1";
 
     async fn insert_test_product(pool: &SqlitePool, name: &str, sku: &str, stock_qty: i64) -> String {
         insert_test_product_with_category(pool, name, sku, stock_qty, DEFAULT_TEST_CATEGORY_ID).await
@@ -645,12 +710,86 @@ mod tests {
             200,
             150,
             5,
+            0,
+            TEST_CREATED_BY.to_string(),
         )
         .await
         .unwrap();
 
         assert_eq!(product.stock_qty, 0);
         assert_eq!(product.name, "New Product");
+
+        let (total_outbox,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM outbox").fetch_one(&pool).await.unwrap();
+        assert_eq!(total_outbox, 1, "zero opening stock must not enqueue a stock_movements/stock_delta pair");
+    }
+
+    // Regression test for final-review IMPORTANT FIX 4: the "Opening stock"
+    // input on ProductFormDialog.tsx's create form used to be silently
+    // discarded -- do_create_product hardcoded stock_qty to 0 in its INSERT
+    // and productsRepo.save() never even sent it to create_product. This
+    // asserts a nonzero initial_stock_qty (a) lands directly in the returned
+    // Product's stock_qty, (b) is recorded as a real "Opening stock"
+    // stock_movements row attributed to created_by, and (c) enqueues all
+    // THREE outbox entries do_adjust_stock's own two-entry mechanism plus the
+    // product's own upsert would produce for an equivalent
+    // create-then-adjust_stock sequence -- not just the one entry a zero
+    // opening stock produces (see the test above).
+    //
+    // created_by is not FK-checked locally: unlike Postgres's real
+    // stock_movements.by REFERENCES users(id), the local SQLite schema
+    // (migrations/sqlite/0002_products.sql) declares `by text NOT NULL` with
+    // no REFERENCES clause at all -- there isn't even a local `users` table
+    // -- even though init_local_pool/setup_test_db both turn on
+    // `PRAGMA foreign_keys` (see db.rs), so any non-null string satisfies the
+    // local write. TEST_CREATED_BY is used anyway, matching do_adjust_stock's
+    // own tests, since it must still be a real Postgres user id in production
+    // for push_stock_movement_upsert not to fail remotely later.
+    #[tokio::test]
+    async fn create_with_opening_stock_writes_it_locally_and_enqueues_three_outbox_entries() {
+        let pool = setup_test_db().await;
+
+        let product = do_create_product(
+            &pool,
+            "Opening Stock Product".to_string(),
+            "SKU-OPEN".to_string(),
+            "cat-1".to_string(),
+            "pcs".to_string(),
+            100,
+            200,
+            150,
+            5,
+            20,
+            TEST_CREATED_BY.to_string(),
+        )
+        .await
+        .unwrap();
+
+        assert_eq!(product.stock_qty, 20, "opening stock must land directly in the local INSERT");
+
+        let (movement_kind, movement_delta, movement_note, movement_by): (String, i64, String, String) =
+            sqlx::query_as("SELECT kind, qty_delta, note, by FROM stock_movements WHERE product_id = ?")
+                .bind(&product.id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(movement_kind, "adjustment");
+        assert_eq!(movement_delta, 20);
+        assert_eq!(movement_note, "Opening stock");
+        assert_eq!(movement_by, TEST_CREATED_BY);
+
+        let ops: Vec<(String, String)> = sqlx::query_as("SELECT table_name, op FROM outbox ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        assert_eq!(
+            ops,
+            vec![
+                ("products".to_string(), "upsert".to_string()),
+                ("stock_movements".to_string(), "upsert".to_string()),
+                ("products".to_string(), "stock_delta".to_string()),
+            ],
+            "create with nonzero opening stock must enqueue exactly these three entries, in this order"
+        );
     }
 
     // Regression test for final-review IMPORTANT FIX 6: a second local create
@@ -665,14 +804,14 @@ mod tests {
         let pool = setup_test_db().await;
         do_create_product(
             &pool, "First".to_string(), "DUP".to_string(), "cat-1".to_string(), "pcs".to_string(),
-            100, 200, 150, 5,
+            100, 200, 150, 5, 0, TEST_CREATED_BY.to_string(),
         )
         .await
         .unwrap();
 
         let second = do_create_product(
             &pool, "Second".to_string(), "DUP".to_string(), "cat-1".to_string(), "pcs".to_string(),
-            100, 200, 150, 5,
+            100, 200, 150, 5, 0, TEST_CREATED_BY.to_string(),
         )
         .await;
 
@@ -699,6 +838,8 @@ mod tests {
             200,
             150,
             5,
+            0,
+            TEST_CREATED_BY.to_string(),
         )
         .await
         .unwrap();
@@ -737,6 +878,8 @@ mod tests {
             200,
             150,
             5,
+            0,
+            TEST_CREATED_BY.to_string(),
         )
         .await
         .unwrap();
@@ -762,6 +905,8 @@ mod tests {
             200,
             150,
             5,
+            0,
+            TEST_CREATED_BY.to_string(),
         )
         .await
         .unwrap();
@@ -794,7 +939,7 @@ mod tests {
         let pool = setup_test_db().await;
         let created = do_create_product(
             &pool, "Adjustable".to_string(), "SKU-ADJ".to_string(), "cat-1".to_string(), "pcs".to_string(),
-            100, 200, 150, 5,
+            100, 200, 150, 5, 0, TEST_CREATED_BY.to_string(),
         ).await.unwrap();
 
         do_adjust_stock(&pool, created.id.clone(), -3, "Damaged".to_string(), "user-1".to_string()).await.unwrap();
@@ -808,7 +953,7 @@ mod tests {
         let pool = setup_test_db().await;
         let created = do_create_product(
             &pool, "Tracked".to_string(), "SKU-TRK".to_string(), "cat-1".to_string(), "pcs".to_string(),
-            100, 200, 150, 5,
+            100, 200, 150, 5, 0, TEST_CREATED_BY.to_string(),
         ).await.unwrap();
 
         do_adjust_stock(&pool, created.id.clone(), 10, "Restock".to_string(), "user-1".to_string()).await.unwrap();
@@ -858,6 +1003,7 @@ mod tests {
         let pool = setup_test_db().await;
         let p1 = do_create_product(
             &pool, "A".to_string(), "SKU-A".to_string(), "cat-1".to_string(), "pcs".to_string(), 100, 200, 150, 1,
+            0, TEST_CREATED_BY.to_string(),
         )
         .await
         .unwrap();

@@ -100,19 +100,65 @@ describe("productsRepo (Tauri-backed)", () => {
     await expect(productsRepo.save(null, formData as never)).resolves.toBe("p1");
   });
 
-  it("save() with id=null calls create_product and never sends stock fields", async () => {
-    invokeMock.mockResolvedValue(rustRow());
+  it("save() with id=null calls create_product with initialStockQty/createdBy, but never stockValueCents", async () => {
+    // Regression test for final-review IMPORTANT FIX 4: the "Opening stock"
+    // input on ProductFormDialog.tsx's create form used to be silently
+    // discarded -- create_product's stock_qty was hardcoded to 0 server-side
+    // and this call never even sent stockQty. This asserts a nonzero
+    // stockQty is now forwarded as initialStockQty, alongside createdBy
+    // resolved from the OS-keyring-backed get_remembered_user command (see
+    // resolveCreatedByForOpeningStock in products.ts).
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "get_remembered_user") return Promise.resolve("user-42");
+      return Promise.resolve(rustRow());
+    });
 
     await productsRepo.save(null, {
       name: "Widget", sku: "SKU-1", categoryId: "c1", unit: "pcs",
       costPriceCents: 100, retailPriceCents: 200, wholesalePriceCents: 150,
-      stockQty: 999, lowStockThreshold: 2, stockValueCents: 999999, active: true,
+      stockQty: 20, lowStockThreshold: 2, stockValueCents: 999999, active: true,
     } as never);
 
     expect(invokeMock).toHaveBeenCalledWith("create_product", {
       name: "Widget", sku: "SKU-1", categoryId: "c1", unit: "pcs",
       costPriceCents: 100, retailPriceCents: 200, wholesalePriceCents: 150, lowStockThreshold: 2,
+      initialStockQty: 20, createdBy: "user-42",
     });
+  });
+
+  it("save() with id=null and no remembered user still creates a zero-opening-stock product (placeholder createdBy never matters)", async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "get_remembered_user") return Promise.resolve(null);
+      return Promise.resolve(rustRow());
+    });
+
+    await productsRepo.save(null, {
+      name: "Widget", sku: "SKU-1", categoryId: "c1", unit: "pcs",
+      costPriceCents: 100, retailPriceCents: 200, wholesalePriceCents: 150,
+      stockQty: 0, lowStockThreshold: 2, stockValueCents: 0, active: true,
+    } as never);
+
+    expect(invokeMock).toHaveBeenCalledWith("create_product", {
+      name: "Widget", sku: "SKU-1", categoryId: "c1", unit: "pcs",
+      costPriceCents: 100, retailPriceCents: 200, wholesalePriceCents: 150, lowStockThreshold: 2,
+      initialStockQty: 0, createdBy: "",
+    });
+  });
+
+  it("save() with id=null and no remembered user throws instead of fabricating an audit id when opening stock is nonzero", async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "get_remembered_user") return Promise.resolve(null);
+      return Promise.resolve(rustRow());
+    });
+
+    await expect(
+      productsRepo.save(null, {
+        name: "Widget", sku: "SKU-1", categoryId: "c1", unit: "pcs",
+        costPriceCents: 100, retailPriceCents: 200, wholesalePriceCents: 150,
+        stockQty: 20, lowStockThreshold: 2, stockValueCents: 2000, active: true,
+      } as never),
+    ).rejects.toThrow(/signed-in user/);
+    expect(invokeMock).not.toHaveBeenCalledWith("create_product", expect.anything());
   });
 
   it("save() with an id calls update_product, never sending stock fields", async () => {

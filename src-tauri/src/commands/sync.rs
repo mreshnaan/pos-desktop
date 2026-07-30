@@ -316,14 +316,6 @@ async fn pull_categories(local: &SqlitePool, remote: &PgPool) -> Result<usize, S
         // sync forever, the same way an unparseable cursor mustn't. Treat it
         // as infinitely old so the remote row always wins and rewrites it in
         // RFC3339, self-healing the poisoned row on the very next sync.
-        // A local row whose stored updated_at fails to parse (e.g. one
-        // written by the pre-Critical-Fix-2 code, which round-tripped
-        // Postgres's own text format instead of RFC3339 on every fresh
-        // insert from a pull -- not just on the cursor, which was the first
-        // instance of this bug class found and fixed) must not hard-fail
-        // sync forever, the same way an unparseable cursor mustn't. Treat it
-        // as infinitely old so the remote row always wins and rewrites it in
-        // RFC3339, self-healing the poisoned row on the very next sync.
         let is_newer = match existing {
             None => true,
             Some((existing_str,)) => match DateTime::parse_from_rfc3339(&existing_str) {

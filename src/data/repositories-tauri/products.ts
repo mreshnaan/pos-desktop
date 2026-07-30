@@ -8,6 +8,13 @@ import type { Cursor, Page, WithId } from "@/data/repositories/helpers";
 // this single literal rather than trusting anything off the wire.
 const CURRENCY_LKR = "LKR" as const;
 
+// create_product's `created_by` param is only ever actually used by Rust when
+// initialStockQty is nonzero (do_create_product skips the opening-stock
+// stock_movements/outbox entries entirely for a zero delta, see final-review
+// Fix 4) — so this placeholder only ever reaches Rust in that dead case,
+// never as a real (FK-checked-on-push) audit value.
+const UNATTRIBUTED_CREATE_PLACEHOLDER = "";
+
 export interface ProductFilters {
   categoryId?: string;
   maxStock?: number; // "stock ≤ N" low-stock filter
@@ -51,6 +58,29 @@ function toDoc(row: ProductRustRow): WithId<ProductDoc> {
     stockValueCents: row.stockValueCents,
     active: row.active,
   };
+}
+
+// Resolves the acting user id for a create's opening-stock stock_movements
+// row. There is no module-level "current user" export this repo file can
+// import: AuthProvider.tsx's `user` (and its `uid`) lives only in React
+// component state, and save()'s public signature -- `save(id, data)`, called
+// exactly that way by the real, unmodified ProductFormDialog.tsx -- cannot
+// grow a third parameter to carry it explicitly (that signature is this
+// phase's core "zero changes to feature code" promise).
+//
+// Instead this reads the SAME source AuthProvider itself resolves "who was
+// last signed in" from: the OS-keyring-backed get_remembered_user command
+// (src-tauri/src/auth.rs). signIn() calls `remember_user(loggedIn.id)` --
+// awaited, with a real Postgres users.id -- before the app can navigate
+// anywhere a product create is reachable from, so in every real flow this
+// resolves to a genuine, FK-valid user id, not a guess.
+async function resolveCreatedByForOpeningStock(initialStockQty: number): Promise<string> {
+  const rememberedUserId = await invoke<string | null>("get_remembered_user");
+  if (rememberedUserId) return rememberedUserId;
+  if (initialStockQty === 0) return UNATTRIBUTED_CREATE_PLACEHOLDER;
+  throw new Error(
+    "productsRepo.save: cannot record opening stock without a signed-in user (no remembered user id available)",
+  );
 }
 
 export const productsRepo = {
@@ -131,6 +161,14 @@ export const productsRepo = {
       });
       return row.id;
     }
+    // Opening stock (ProductFormDialog.tsx's "Opening stock" input) used to be
+    // silently discarded here -- create_product hardcoded stock_qty to 0 and
+    // this call never even sent it. Fixed by forwarding it as
+    // initialStockQty; do_create_product writes it directly into the local
+    // INSERT and, if nonzero, records it as a real "Opening stock"
+    // stock_movements row attributed to createdBy (final-review Fix 4).
+    const initialStockQty = clean.stockQty ?? 0;
+    const createdBy = await resolveCreatedByForOpeningStock(initialStockQty);
     const row = await invoke<ProductRustRow>("create_product", {
       name: clean.name,
       sku: clean.sku,
@@ -140,6 +178,8 @@ export const productsRepo = {
       retailPriceCents: clean.retailPriceCents,
       wholesalePriceCents: clean.wholesalePriceCents,
       lowStockThreshold: clean.lowStockThreshold,
+      initialStockQty,
+      createdBy,
     });
     return row.id;
   },

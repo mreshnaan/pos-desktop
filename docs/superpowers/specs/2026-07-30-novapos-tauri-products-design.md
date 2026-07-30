@@ -63,15 +63,47 @@ CREATE TABLE products (
 
 No local `created_at` (SQLite mirrors what Categories already established — only `updated_at` matters for sync).
 
+**Correction found while checking the real feature code before writing the implementation plan:** the existing `productsRepo.adjustStock(id, qtyDelta, note, by)` also writes a `stockMovements` audit-trail record on every call (`src/data/repositories/products.ts`) — the `note`/`by` parameters exist *only* because of that audit trail, so omitting it would mean either silently dropping data the original design considered worth keeping, or breaking the "zero feature-code changes" promise by changing `adjustStock`'s signature. This plan therefore also includes a minimal `stock_movements` table, matching the existing `stockMovementSchema` (`src/data/schemas.ts`):
+
+**Postgres:**
+```sql
+CREATE TABLE stock_movements (
+  id uuid PRIMARY KEY DEFAULT gen_random_uuid(),
+  product_id uuid NOT NULL REFERENCES products(id),
+  kind text NOT NULL CHECK (kind IN ('sale', 'purchase', 'adjustment')),
+  qty_delta integer NOT NULL,
+  ref_id uuid,
+  note text,
+  date timestamptz NOT NULL,
+  by uuid NOT NULL REFERENCES users(id)
+);
+```
+
+**SQLite:**
+```sql
+CREATE TABLE stock_movements (
+  id text PRIMARY KEY,
+  product_id text NOT NULL,
+  kind text NOT NULL CHECK (kind IN ('sale', 'purchase', 'adjustment')),
+  qty_delta integer NOT NULL,
+  ref_id text,
+  note text,
+  date text NOT NULL,
+  by text NOT NULL
+);
+```
+
+This phase only ever writes `kind = 'adjustment'` rows (via `adjust_stock`) — `'sale'`/`'purchase'` kinds are written by later phases (Sales/POS, Purchases) once those exist, and the enum already accommodates them so this table's shape doesn't need to change again. Movements sync as simple `"upsert"` outbox entries (append-only in practice — nothing ever updates an existing movement row) using the same mechanism as everything else; nothing in the current feature UI reads them back yet (confirmed by grep — no `stockMovements` references anywhere under `src/features/`), so this phase does not need a `list_stock_movements` command, only the write path `adjust_stock` already needs.
+
 ## 4. Sync model — two kinds of writes, not one
 
 This is the one genuinely new piece of architecture this plan introduces, beyond repeating Categories' pattern.
 
 **Regular field edits** (name, sku, category, unit, prices, threshold, active) work exactly like Categories: a `do_update_product` command reads/writes the local row inside one transaction, enqueues a full-row `"upsert"` outbox entry, and `do_drain_and_push`/`do_pull_and_apply` treat it identically to a categories upsert (last-write-wins by `updated_at`, same self-healing malformed-timestamp handling Phase 1 already proved). **This payload never includes `stock_qty`** — regular edits must not be able to clobber the stock total.
 
-**Stock quantity changes** get a separate op. `do_adjust_stock(pool, product_id, delta, reason)`:
-- Writes `UPDATE products SET stock_qty = stock_qty + ? WHERE id = ?` locally, in the same transaction as an outbox insert carrying `{"op": "stock_delta", "productId": ..., "delta": N}` — a small payload, not a full row.
-- `do_drain_and_push` gains a branch: for a `"stock_delta"` entry, it executes `UPDATE products SET stock_qty = stock_qty + $delta WHERE id = $1` directly against Postgres — a real atomic increment, not an upsert. This is commutative and order-independent: two devices each decrementing stock for their own concurrent sales both land correctly regardless of which push reaches Postgres first, with no lost updates.
+**Stock quantity changes** get a separate op. `do_adjust_stock(pool, product_id, qty_delta, note, by)`:
+- In one local transaction: `UPDATE products SET stock_qty = stock_qty + ? WHERE id = ?`, inserts a `stock_movements` row (`kind = 'adjustment'`), and enqueues an outbox entry carrying `{"op": "stock_delta", "productId": ..., "delta": N}` — a small payload, not a full row.
+- `do_drain_and_push` gains a branch: for a `"stock_delta"` entry, it executes `UPDATE products SET stock_qty = stock_qty + $delta WHERE id = $1` directly against Postgres — a real atomic increment, not an upsert. This is commutative and order-independent: two devices each decrementing stock for their own concurrent sales both land correctly regardless of which push reaches Postgres first, with no lost updates. The corresponding `stock_movements` row pushes separately as an ordinary `"upsert"` entry (its own table, own id — no interaction with the delta logic).
 
 **Why pull doesn't need special-casing for stock_qty:** `do_pull_and_apply` applies ordinary last-write-wins to the *entire* row, including `stock_qty`, exactly like Categories. This is safe — not despite the delta-based push model, but *because* of it: since every push is a relative delta (never an absolute snapshot), a device's local `stock_qty` column can be momentarily stale between syncs (not yet reflecting another device's very latest sale), but this never causes a lost update — the device's own next stock adjustment still computes as "current local value + delta" and pushes that delta, and Postgres's running total (the sum of every delta ever pushed, from any device) is always correct regardless of when any individual device happened to last pull. The only visible effect of staleness is a momentarily out-of-date on-screen stock count, which resolves on the next successful pull — an accepted, ordinary characteristic of eventual consistency, not a correctness bug.
 
@@ -94,7 +126,20 @@ Every function follows the same `do_xxx`/`#[tauri::command]` thin-wrapper split 
 
 ## 6. TypeScript layer
 
-`src/data/repositories-tauri/products.ts`, matching the existing Firestore-based `src/data/repositories/products.ts`'s public shape exactly (read that file at plan-writing time to confirm the precise method signatures — likely `watchAll`/`save`/`deactivate`/`adjustStock` or similar, mirroring the `categoriesRepo` pattern already proven, plus the one new stock-adjustment method). `src/features/products/*.tsx` (the existing, already-built feature UI) requires zero changes — the same proof CategoriesPage already established.
+`src/data/repositories-tauri/products.ts` must match the existing Firestore-based `src/data/repositories/products.ts`'s real public shape exactly — checked directly against that file (not assumed) before writing this spec. This is a meaningfully richer interface than Categories' simple `watchAll`/`save`/`deactivate`, since `ProductsPage.tsx`/`ProductFormDialog.tsx`/`StockAdjustDialog.tsx` all call it:
+
+- `listPage(filters: ProductFilters, after?: Cursor, pageSize = 25): Promise<Page<ProductDoc>>` — paginated, not a live-watch subscription. `ProductFilters` is `{ categoryId?: string; maxStock?: number }`. This is the first place this architecture needs real pagination — the Postgres/SQLite equivalent is keyset pagination (`WHERE (name, id) > (last_name, last_id) ORDER BY name, id LIMIT n`, matching `Cursor`'s existing shape in `src/data/repositories/helpers.ts`) rather than Firestore's own cursor mechanism, but the exported `Cursor`/`Page<T>` types must stay whatever this repo already exports so `ProductsPage.tsx` needs zero changes.
+- `searchByName(prefix: string, max = 10): Promise<WithId<ProductDoc>[]>` — SQL `LIKE 'prefix%'` (case-insensitive) replaces Firestore's `nameLower` prefix-search convenience; no `nameLower` column needed in the new schema.
+- `getBySku(sku: string): Promise<WithId<ProductDoc> | null>`
+- `get(id: string): Promise<WithId<ProductDoc> | null>`
+- `save(id: string | null, data: ProductDoc): Promise<string>` — must still exclude `stock_qty`/`stock_value_cents` from what it writes on an edit, exactly like the Firestore version's explicit comment says, though this is now enforced more strongly: `stock_value_cents` is a generated column (the database itself rejects a direct write), and `stock_qty` simply isn't a column this method's `UPDATE`/`INSERT` statement ever touches.
+- `deactivate(id: string): Promise<void>`
+- `adjustStock(id: string, qtyDelta: number, note: string, by: string): Promise<void>` — see §4.
+- `getTotalStockValue(): Promise<number>` — `SELECT SUM(stock_value_cents) FROM products WHERE active`, a single aggregate query against the LOCAL SQLite database (this repo has no reason to query Postgres directly for a read — the local copy is kept current by the same sync loop that keeps everything else current).
+
+`src/features/products/*.tsx` (the existing, already-built feature UI) requires zero changes — the same proof `CategoriesPage.tsx` already established.
+
+**One more real wrinkle, found by checking `src/data/useInfiniteList.ts` before writing the plan:** `ProductsPage.tsx` calls `productsRepo.listPage` through the shared `useInfiniteList<T>(key, fetcher)` hook, whose `fetcher` parameter is typed exactly `(after?: Cursor) => Promise<Page<T>>` — and `Cursor`/`Page<T>` (`src/data/repositories/helpers.ts`) are currently defined in terms of Firestore's own `QueryDocumentSnapshot`. Since `useInfiniteList.ts` is shared, non-feature infrastructure (not something the "zero changes to feature code" promise is about — that promise concerns `ProductsPage.tsx`/`ProductFormDialog.tsx`/`StockAdjustDialog.tsx` themselves, none of which import `Cursor`/`Page` by name), this plan widens `Cursor`'s definition in `helpers.ts` from `QueryDocumentSnapshot | null | undefined` to a Firestore-agnostic `unknown | null | undefined` (or a similarly permissive type) so a SQL-based keyset-pagination cursor (e.g., an opaque encoded string) satisfies the same contract without needing a fake Firestore object. This is a small, backward-compatible widening — the Firestore-based repos keep working unchanged (a `QueryDocumentSnapshot` is still assignable to `unknown`), and `useInfiniteList.ts` itself needs no logic changes, only its type import to loosen.
 
 ## 7. Testing strategy
 

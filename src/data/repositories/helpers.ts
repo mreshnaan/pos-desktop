@@ -64,11 +64,11 @@ import {
   type CollectionReference,
 } from "firebase/firestore";
 
-export type Cursor = QueryDocumentSnapshot | null | undefined;
+export type Cursor = unknown;
 export type { QueryConstraint };
 export interface Page<T> {
   rows: WithId<T>[];
-  cursor: QueryDocumentSnapshot | null;
+  cursor: unknown;
 }
 
 export async function fetchPage<T>(
@@ -77,7 +77,13 @@ export async function fetchPage<T>(
   after: Cursor,
   pageSize = 25,
 ): Promise<Page<T>> {
-  const q = query(col, ...constraints, ...(after ? [startAfter(after)] : []), limit(pageSize));
+  const firestoreCursor = after as QueryDocumentSnapshot | null | undefined;
+  const q = query(
+    col,
+    ...constraints,
+    ...(firestoreCursor ? [startAfter(firestoreCursor)] : []),
+    limit(pageSize),
+  );
   const snap = await getDocs(q);
   return {
     rows: snapshotToRows<T>(snap),

@@ -28,6 +28,29 @@ export default defineConfig({
               find: "@/data/repositories/categories",
               replacement: path.resolve(__dirname, "src/data/repositories-tauri/categories.ts"),
             },
+            {
+              find: "@/data/repositories/products",
+              replacement: path.resolve(__dirname, "src/data/repositories-tauri/products.ts"),
+            },
+            // src/features/products/{ProductsPage,StockAdjustDialog}.tsx (real,
+            // unmodified feature code) import `useAuth` from "@/auth/AuthProvider"
+            // — the Firebase-backed module — for the `isAdmin`/`uid` fields.
+            // TauriApp.tsx only wraps the tree in auth-tauri/AuthProvider's
+            // <AuthProvider>, whose <Ctx.Provider> is a *different* React Context
+            // object than the one `createContext` makes in src/auth/AuthProvider.tsx.
+            // Without redirecting this import too, `useAuth()` would throw
+            // "useAuth outside AuthProvider" the instant ProductsPage renders,
+            // and separately src/auth/AuthProvider.tsx pulls in src/data/firebase.ts
+            // (initializeApp/getAuth), which the Tauri build has no business
+            // loading at all. auth-tauri/AuthProvider.tsx's `useAuth()` return
+            // shape ({ user, uid, loading, isAdmin, signIn, signOutUser }) is a
+            // strict match for every field these two feature files read, so this
+            // is the same "zero changes to feature code" swap as the two
+            // repository aliases above.
+            {
+              find: "@/auth/AuthProvider",
+              replacement: path.resolve(__dirname, "src/auth-tauri/AuthProvider.tsx"),
+            },
           ]
         : []),
       { find: "@", replacement: path.resolve(__dirname, "src") },

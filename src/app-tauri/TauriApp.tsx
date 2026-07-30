@@ -1,10 +1,41 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { AuthProvider, useAuth } from "@/auth-tauri/AuthProvider";
 import { createSyncOrchestrator } from "@/data/repositories-tauri/syncOrchestrator";
 import CategoriesPage from "@/features/categories/CategoriesPage";
+import ProductsPage from "@/features/products/ProductsPage";
+
+// Same defaults as the real Firebase web app's QueryClient (src/app/router.tsx)
+// — ProductsPage.tsx is unmodified feature code and its useQuery/useInfiniteQuery
+// calls (via useInfiniteList) throw "No QueryClient set" without a
+// QueryClientProvider somewhere above them in the tree; CategoriesPage never
+// hit this because it doesn't use react-query at all.
+const queryClient = new QueryClient({
+  defaultOptions: { queries: { staleTime: 60_000, retry: 1 } },
+});
+
+// This build has no router yet (see task-8-brief.md — adding one is out of
+// scope for "wire in Products for verification"). A tab toggle is the
+// smallest thing that lets a human manually verify both Categories and
+// Products against the real, unmodified feature pages.
+type Tab = "categories" | "products";
+
+function Nav({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) => void }) {
+  return (
+    <nav style={{ display: "flex", gap: "0.5rem", padding: "0.5rem 0" }}>
+      <button disabled={tab === "categories"} onClick={() => onChange("categories")}>
+        Categories
+      </button>
+      <button disabled={tab === "products"} onClick={() => onChange("products")}>
+        Products
+      </button>
+    </nav>
+  );
+}
 
 function LoginGate() {
   const { user, loading, signIn } = useAuth();
+  const [tab, setTab] = useState<Tab>("categories");
 
   useEffect(() => {
     const orchestrator = createSyncOrchestrator();
@@ -31,13 +62,20 @@ function LoginGate() {
     }
     return <div>Sign-in required. (A real login form is planned for a later phase.)</div>;
   }
-  return <CategoriesPage />;
+  return (
+    <>
+      <Nav tab={tab} onChange={setTab} />
+      {tab === "categories" ? <CategoriesPage /> : <ProductsPage />}
+    </>
+  );
 }
 
 export function TauriApp() {
   return (
-    <AuthProvider>
-      <LoginGate />
-    </AuthProvider>
+    <QueryClientProvider client={queryClient}>
+      <AuthProvider>
+        <LoginGate />
+      </AuthProvider>
+    </QueryClientProvider>
   );
 }

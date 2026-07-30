@@ -327,6 +327,58 @@ pub(crate) async fn do_deactivate_product(pool: &SqlitePool, id: String) -> Resu
     Ok(())
 }
 
+pub(crate) async fn do_adjust_stock(
+    pool: &SqlitePool,
+    product_id: String,
+    qty_delta: i64,
+    note: String,
+    by: String,
+) -> Result<(), String> {
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+
+    sqlx::query("UPDATE products SET stock_qty = stock_qty + ? WHERE id = ?")
+        .bind(qty_delta)
+        .bind(&product_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let movement_id = uuid::Uuid::new_v4().to_string();
+    let date = chrono::Utc::now().to_rfc3339();
+    sqlx::query(
+        "INSERT INTO stock_movements (id, product_id, kind, qty_delta, note, date, by) VALUES (?, ?, 'adjustment', ?, ?, ?, ?)",
+    )
+    .bind(&movement_id)
+    .bind(&product_id)
+    .bind(qty_delta)
+    .bind(&note)
+    .bind(&date)
+    .bind(&by)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let movement_payload = json!({
+        "id": movement_id, "productId": product_id, "kind": "adjustment",
+        "qtyDelta": qty_delta, "note": note, "date": date, "by": by,
+    });
+    enqueue_outbox_tx(&mut tx, "stock_movements", "upsert", &movement_id, &movement_payload)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    // The stock change itself is a SEPARATE, small "stock_delta" payload --
+    // never a full-row upsert -- so pushing it is a commutative Postgres
+    // increment, safe under concurrent devices. See the Phase 2a design
+    // spec §4.
+    let delta_payload = json!({ "productId": product_id, "delta": qty_delta });
+    enqueue_outbox_tx(&mut tx, "products", "stock_delta", &product_id, &delta_payload)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 #[tauri::command]
 #[allow(clippy::too_many_arguments)]
 pub async fn create_product(
@@ -388,6 +440,17 @@ pub async fn update_product(
 #[tauri::command]
 pub async fn deactivate_product(pool: State<'_, SqlitePool>, id: String) -> Result<(), String> {
     do_deactivate_product(pool.inner(), id).await
+}
+
+#[tauri::command]
+pub async fn adjust_stock(
+    pool: State<'_, SqlitePool>,
+    product_id: String,
+    qty_delta: i64,
+    note: String,
+    by: String,
+) -> Result<(), String> {
+    do_adjust_stock(pool.inner(), product_id, qty_delta, note, by).await
 }
 
 #[cfg(test)]
@@ -650,5 +713,52 @@ mod tests {
             .await
             .unwrap();
         assert_eq!(count, 3);
+    }
+
+    #[tokio::test]
+    async fn adjust_stock_changes_the_local_quantity() {
+        let pool = setup_test_db().await;
+        let created = do_create_product(
+            &pool, "Adjustable".to_string(), "SKU-ADJ".to_string(), "cat-1".to_string(), "pcs".to_string(),
+            100, 200, 150, 5,
+        ).await.unwrap();
+
+        do_adjust_stock(&pool, created.id.clone(), -3, "Damaged".to_string(), "user-1".to_string()).await.unwrap();
+
+        let after = do_get_product(&pool, created.id).await.unwrap().unwrap();
+        assert_eq!(after.stock_qty, -3);
+    }
+
+    #[tokio::test]
+    async fn adjust_stock_records_a_movement_and_enqueues_two_outbox_entries() {
+        let pool = setup_test_db().await;
+        let created = do_create_product(
+            &pool, "Tracked".to_string(), "SKU-TRK".to_string(), "cat-1".to_string(), "pcs".to_string(),
+            100, 200, 150, 5,
+        ).await.unwrap();
+
+        do_adjust_stock(&pool, created.id.clone(), 10, "Restock".to_string(), "user-1".to_string()).await.unwrap();
+
+        let (movement_kind, movement_delta, movement_note): (String, i64, String) = sqlx::query_as(
+            "SELECT kind, qty_delta, note FROM stock_movements WHERE product_id = ?",
+        )
+        .bind(&created.id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(movement_kind, "adjustment");
+        assert_eq!(movement_delta, 10);
+        assert_eq!(movement_note, "Restock");
+
+        // create_product's own "upsert" entry, plus this adjust_stock's two
+        // entries (the stock_movements upsert and the products stock_delta).
+        let (total_outbox,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM outbox").fetch_one(&pool).await.unwrap();
+        assert_eq!(total_outbox, 3);
+        let (stock_delta_count,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM outbox WHERE table_name = 'products' AND op = 'stock_delta'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(stock_delta_count, 1);
     }
 }

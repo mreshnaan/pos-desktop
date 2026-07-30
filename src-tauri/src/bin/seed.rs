@@ -21,5 +21,5 @@ async fn main() {
     .await
     .expect("insert seed admin user");
 
-    println!("Seeded admin@novapos.test / admin123");
+    println!("Seeded admin@novapos.test (see docs/plan for the dev password)");
 }

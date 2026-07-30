@@ -54,7 +54,7 @@ No Express, no Drizzle, no HTTP hop for sync. Rust is the only thing that ever t
 There is no API left to issue or validate a session/JWT against, so "login" is not a network authentication event — it's a **local identity check**, answering "which staff member is sitting at this terminal right now," for role-gating the UI (admin vs. cashier). Concretely:
 
 - A Rust `login(email, password)` command queries the `users` table directly over the Postgres connection pool, and verifies the password with the `argon2` crate (`argon2id`, same cost parameters already chosen in the superseded design: time cost 3, memory cost 65536 KiB) — porting the algorithm, not the transport.
-- On success, the user's id/name/role is cached locally (SQLite, mirroring the `users` row) so the app can still show "who's logged in" and gate the UI even if Postgres is briefly unreachable right after login.
+- On success, the user's id/name/role lives only in React state (`AuthProvider`) for the current app run — it is not cached in SQLite. Only a bare "remembered user id" persists across restarts, via the OS keychain (see below); resolving that id back into full user details on the next launch would need a lookup command that doesn't exist yet, so a restart is currently treated as signed-out until `signIn` runs again — re-fetching full user details after a restart is explicitly out of Phase 1 scope.
 - The OS keychain (`keyring` crate — Credential Manager on Windows) stores only a "remembered user id" for convenience across app restarts — not a bearer token, since there's no API endpoint left that a bearer token would be presented to. Logging out clears it.
 - Role-gating (admin-only screens/actions) is enforced in the React layer the same way it always was (`RequireRole`-equivalent) — but as §2 states, this is a UI convenience now, not a security boundary, since the same Postgres credential is available to the whole app regardless of which "user" is locally remembered.
 
@@ -127,16 +127,16 @@ src-tauri/
     auth.rs                # login/logout Tauri commands, keyring read/write
     commands/
       categories.rs         # list/create/update/deactivate — local write + outbox insert, one sqlx transaction
-      sync.rs               # drain_outbox(), apply_pulled_rows() — both direct-to-Postgres
+      sync.rs               # drain_and_push(), pull_and_apply() — both direct-to-Postgres
 ```
 
 Every write command wraps its local table write and its `outbox` insert in one `sqlx::Transaction` against the local SQLite pool — this is the concrete correctness improvement over the superseded Dexie design (a crash between the two is now impossible; it rolls back both or neither).
 
 ## 8. Sync mechanism
 
-1. TypeScript calls `invoke("drain_outbox")` on a timer (`setInterval`, matching the cadence already chosen in the superseded design) and on the `window.online` event.
-2. Rust's `drain_outbox` reads pending `outbox` rows (oldest first) and, for each, executes the equivalent SQL directly against the Postgres pool — `INSERT`/`UPDATE` on `categories` — instead of an HTTP POST to an API that no longer exists. On success it deletes the local outbox row; on the first failure it stops draining, preserving ordering (same stop-on-first-failure discipline as the superseded design's `SyncEngine`).
-3. TypeScript also calls `invoke("apply_pulled_rows")` periodically: Rust queries Postgres for rows with `updated_at` newer than the local `sync_state` cursor, upserts them into local SQLite (last-write-wins), and advances the cursor.
+1. TypeScript calls `invoke("drain_and_push")` on a timer (`setInterval`, matching the cadence already chosen in the superseded design) and on the `window.online` event.
+2. Rust's `drain_and_push` reads pending `outbox` rows (oldest first) and, for each, executes the equivalent SQL directly against the Postgres pool — `INSERT`/`UPDATE` on `categories` — instead of an HTTP POST to an API that no longer exists. On success it deletes the local outbox row; on the first failure it stops draining, preserving ordering (same stop-on-first-failure discipline as the superseded design's `SyncEngine`).
+3. TypeScript also calls `invoke("pull_and_apply")` periodically: Rust queries Postgres for rows with `updated_at` newer than the local `sync_state` cursor, upserts them into local SQLite (last-write-wins), and advances the cursor.
 4. TypeScript owns *when* to trigger both of these (timer + online-detection) — reimplementing that in native Rust would add real complexity (a background thread, polling network state) for no behavioral gain, matching the reasoning in the reference project.
 
 ## 9. TypeScript layer
@@ -144,7 +144,7 @@ Every write command wraps its local table write and its `outbox` insert in one `
 - `src/features/categories/CategoriesPage.tsx` — **unchanged**. This is the load-bearing proof that swapping the entire backend/transport requires zero feature-code changes.
 - `src/data/repositories-tauri/categories.ts` (new) — same public shape as every prior version (`watchAll(cb): Unsubscribe`, `save(id, data): Promise<string>`, `deactivate(id): Promise<void>`), internally calling `invoke("list_categories")` / `invoke("create_category", ...)` / etc. via `@tauri-apps/api`.
 - `src/auth-tauri/AuthProvider.tsx` (new) — same `AuthCtx` shape (`user`, `uid`, `loading`, `isAdmin`, `signIn`, `signOutUser`) as every prior version. `signIn` calls `invoke("login", { email, password })`; initial load calls `invoke("get_remembered_user")`.
-- A small sync-orchestration module (TS) — timer + `window.online` listener calling `invoke("drain_outbox")` / `invoke("apply_pulled_rows")`.
+- A small sync-orchestration module (TS) — timer + `window.online` listener calling `invoke("drain_and_push")` / `invoke("pull_and_apply")`.
 
 ## 10. Cleanup — removed entirely, not adapted
 

@@ -75,6 +75,31 @@ describe("productsRepo (Tauri-backed)", () => {
     expect(result).toBeNull();
   });
 
+  it("save() accepts a real RHF-resolver-shaped payload (no nameLower, no stockValueCents) without throwing", async () => {
+    // Mirrors exactly what ProductFormDialog.tsx's form actually produces:
+    // its resolver is `productSchema.omit({ nameLower: true, stockValueCents:
+    // true })`, so neither field is ever present in a real caller's `data`.
+    // Regression test for final-review CRITICAL FIX 1: productSchema.parse()
+    // requires a non-optional `stockValueCents`, and save() never supplied
+    // it, so this call used to throw a ZodError unconditionally.
+    invokeMock.mockResolvedValue(rustRow());
+    const formData = {
+      name: "Widget",
+      sku: "SKU-1",
+      categoryId: "c1",
+      unit: "pcs",
+      costPriceCents: 100,
+      retailPriceCents: 200,
+      wholesalePriceCents: 150,
+      currency: "LKR" as const,
+      stockQty: 10,
+      lowStockThreshold: 2,
+      active: true,
+    };
+
+    await expect(productsRepo.save(null, formData as never)).resolves.toBe("p1");
+  });
+
   it("save() with id=null calls create_product and never sends stock fields", async () => {
     invokeMock.mockResolvedValue(rustRow());
 

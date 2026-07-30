@@ -107,6 +107,14 @@ export const productsRepo = {
       ...data,
       currency: data.currency ?? CURRENCY_LKR,
       nameLower: data.name.toLowerCase(),
+      // Math.round: stockQty may be fractional for weight-based units ("kg");
+      // cents must stay int. Mirrors the Firestore-based repo's save() exactly
+      // (src/data/repositories/products.ts) -- this value is never sent to
+      // create_product/update_product's invoke() payloads below, it exists
+      // purely to satisfy this Zod gate the same way the real form's resolver
+      // output does (ProductFormDialog.tsx's resolver omits both nameLower
+      // and stockValueCents, so a real caller never supplies either).
+      stockValueCents: Math.round((data.stockQty ?? 0) * data.costPriceCents),
     });
     if (id) {
       const row = await invoke<ProductRustRow>("update_product", {

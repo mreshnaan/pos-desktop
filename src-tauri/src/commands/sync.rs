@@ -163,16 +163,41 @@ async fn push_product_upsert(remote: &PgPool, entity_id: &str, payload: &serde_j
 // full-row upsert, which would require one device's write to clobber the
 // other's. See the Phase 2a design spec §4/§7 and the
 // two_devices_pushing_stock_deltas_for_the_same_product_both_land test below.
+//
+// Also folds in final-review IMPORTANT FIX 3 (bump `updated_at` so
+// `pull_products`'s cursor-driven pull actually picks up the change on other
+// devices -- previously nothing bumped it here, so a device that didn't
+// originate the adjustment never re-pulled the row) and IMPORTANT FIX 7
+// (idempotency): the movement row (always pushed first within the SAME
+// do_adjust_stock transaction, as a separate outbox entry with a
+// lower/earlier outbox id) is used as a one-shot ledger. The `marked` CTE
+// flips `applied_to_stock` from false to true and returns a row ONLY the
+// first time it runs for a given movement id; on any re-delivery (e.g. a
+// crash after this commits but before the local outbox row is deleted), the
+// movement is already `applied_to_stock = true`, `marked` returns zero rows,
+// the outer UPDATE's `WHERE ... EXISTS` is false, zero rows are affected, and
+// `.execute()` still returns `Ok` (zero rows affected is not an error) -- so
+// the retry is a correct, safe no-op instead of a silent double-application.
 async fn push_stock_delta(remote: &PgPool, payload: &serde_json::Value) -> Result<(), String> {
     let product_id = payload["productId"].as_str().ok_or_else(|| "stock_delta payload missing productId".to_string())?;
     let delta = payload["delta"].as_i64().ok_or_else(|| "stock_delta payload missing delta".to_string())?;
+    let movement_id = payload["movementId"].as_str().ok_or_else(|| "stock_delta payload missing movementId".to_string())?;
 
-    sqlx::query("UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2::uuid")
-        .bind(delta as i32)
-        .bind(product_id)
-        .execute(remote)
-        .await
-        .map_err(|e| e.to_string())?;
+    sqlx::query(
+        "WITH marked AS (
+           UPDATE stock_movements SET applied_to_stock = true
+           WHERE id = $1::uuid AND applied_to_stock = false
+           RETURNING 1
+         )
+         UPDATE products SET stock_qty = stock_qty + $2, updated_at = now()
+         WHERE id = $3::uuid AND EXISTS (SELECT 1 FROM marked)",
+    )
+    .bind(movement_id)
+    .bind(delta as i32)
+    .bind(product_id)
+    .execute(remote)
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -610,6 +635,26 @@ mod sync_tests {
         sqlx::query("DELETE FROM products").execute(pool).await.unwrap();
     }
 
+    // stock_movements.by REFERENCES users(id), so any test that inserts a
+    // real remote stock_movements row (needed now that push_stock_delta
+    // requires a matching movement row to mark as applied) needs a real user
+    // row to satisfy that FK.
+    async fn insert_test_user(pool: &PgPool, email: &str) -> String {
+        let (id,): (String,) = sqlx::query_as(
+            "INSERT INTO users (email, password_hash, name, role, active) VALUES ($1, 'x', 'Test User', 'admin', true)
+             RETURNING id::text",
+        )
+        .bind(email)
+        .fetch_one(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    async fn cleanup_user(pool: &PgPool, id: &str) {
+        sqlx::query("DELETE FROM users WHERE id = $1::uuid").bind(id).execute(pool).await.unwrap();
+    }
+
     #[tokio::test]
     async fn drain_and_push_sends_a_pending_category_to_postgres_and_clears_the_outbox() {
         let _guard = categories_test_lock().lock().await;
@@ -867,14 +912,46 @@ mod sync_tests {
         .unwrap();
         let product_id = product_id.0;
 
+        // push_stock_delta now requires a real, matching stock_movements row
+        // (movementId) to mark as applied -- see final-review IMPORTANT FIX
+        // 7 -- so each device needs its OWN movement row inserted remotely
+        // first, matching what do_adjust_stock would really produce.
+        let user_id = insert_test_user(&remote, "stock-sync-test-a@example.com").await;
+
+        let movement_a: (String,) = sqlx::query_as(
+            "INSERT INTO stock_movements (product_id, kind, qty_delta, note, date, by)
+             VALUES ($1::uuid, 'adjustment', -3, 'Device A', now(), $2::uuid) RETURNING id::text",
+        )
+        .bind(&product_id)
+        .bind(&user_id)
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+
+        let movement_b: (String,) = sqlx::query_as(
+            "INSERT INTO stock_movements (product_id, kind, qty_delta, note, date, by)
+             VALUES ($1::uuid, 'adjustment', -5, 'Device B', now(), $2::uuid) RETURNING id::text",
+        )
+        .bind(&product_id)
+        .bind(&user_id)
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+
         let device_a = crate::db::test_helpers::setup_test_db().await;
         let mut tx_a = device_a.begin().await.unwrap();
-        enqueue_outbox_tx(&mut tx_a, "products", "stock_delta", &product_id, &serde_json::json!({ "productId": product_id, "delta": -3 })).await.unwrap();
+        enqueue_outbox_tx(
+            &mut tx_a, "products", "stock_delta", &product_id,
+            &serde_json::json!({ "productId": product_id, "delta": -3, "movementId": movement_a.0 }),
+        ).await.unwrap();
         tx_a.commit().await.unwrap();
 
         let device_b = crate::db::test_helpers::setup_test_db().await;
         let mut tx_b = device_b.begin().await.unwrap();
-        enqueue_outbox_tx(&mut tx_b, "products", "stock_delta", &product_id, &serde_json::json!({ "productId": product_id, "delta": -5 })).await.unwrap();
+        enqueue_outbox_tx(
+            &mut tx_b, "products", "stock_delta", &product_id,
+            &serde_json::json!({ "productId": product_id, "delta": -5, "movementId": movement_b.0 }),
+        ).await.unwrap();
         tx_b.commit().await.unwrap();
 
         // Push B first, then A -- order must not matter.
@@ -894,6 +971,78 @@ mod sync_tests {
         // first would violate that FK while the product still exists.
         cleanup_products(&remote).await;
         sqlx::query("DELETE FROM categories WHERE id = $1::uuid").bind(&category_id.0).execute(&remote).await.unwrap();
+        cleanup_user(&remote, &user_id).await;
+    }
+
+    // Regression test for final-review IMPORTANT FIX 7: if the app crashes
+    // (or the local `DELETE FROM outbox` fails) after a stock_delta's remote
+    // increment has already committed but before the local outbox row is
+    // deleted, the next sync retry used to re-apply the SAME delta again,
+    // silently corrupting the stock total. This simulates exactly that
+    // scenario -- "the local outbox entry was never deleted" -- by invoking
+    // push_stock_delta directly twice with the same payload, and asserts the
+    // delta is reflected exactly once.
+    #[tokio::test]
+    async fn push_stock_delta_is_idempotent_under_outbox_redelivery() {
+        let _guard = categories_test_lock().lock().await;
+        let remote = test_remote_pool().await;
+        cleanup_products(&remote).await;
+
+        let category_id: (String,) = sqlx::query_as(
+            "INSERT INTO categories (name, sort_order, active) VALUES ('Idempotency Test Category', 1, true) RETURNING id::text",
+        )
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+
+        let product_id: (String,) = sqlx::query_as(
+            "INSERT INTO products (name, sku, category_id, unit, cost_price_cents, retail_price_cents,
+                                    wholesale_price_cents, stock_qty, low_stock_threshold, active)
+             VALUES ('Idempotency Product', 'SKU-IDEMPOTENT', $1::uuid, 'pcs', 100, 200, 150, 10, 5, true)
+             RETURNING id::text",
+        )
+        .bind(&category_id.0)
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+        let product_id = product_id.0;
+
+        let user_id = insert_test_user(&remote, "stock-sync-idempotency-test@example.com").await;
+
+        let movement_id: (String,) = sqlx::query_as(
+            "INSERT INTO stock_movements (product_id, kind, qty_delta, note, date, by)
+             VALUES ($1::uuid, 'adjustment', 5, 'Idempotency test', now(), $2::uuid) RETURNING id::text",
+        )
+        .bind(&product_id)
+        .bind(&user_id)
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+
+        let payload = serde_json::json!({ "productId": product_id, "delta": 5, "movementId": movement_id.0 });
+
+        // Re-deliver the SAME payload twice, exactly as a crash-then-retry
+        // would, without deleting anything in between.
+        push_stock_delta(&remote, &payload).await.unwrap();
+        push_stock_delta(&remote, &payload).await.unwrap();
+
+        let (final_stock,): (i32,) = sqlx::query_as("SELECT stock_qty FROM products WHERE id = $1::uuid")
+            .bind(&product_id)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(final_stock, 15, "10 + 5 applied exactly ONCE despite the delta being pushed twice");
+
+        let (applied,): (bool,) = sqlx::query_as("SELECT applied_to_stock FROM stock_movements WHERE id = $1::uuid")
+            .bind(&movement_id.0)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert!(applied, "the movement must be marked applied_to_stock after its first successful push");
+
+        cleanup_products(&remote).await;
+        sqlx::query("DELETE FROM categories WHERE id = $1::uuid").bind(&category_id.0).execute(&remote).await.unwrap();
+        cleanup_user(&remote, &user_id).await;
     }
 
     #[tokio::test]

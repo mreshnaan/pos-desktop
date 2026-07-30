@@ -1,0 +1,15 @@
+-- Server-side idempotency marker for the stock_delta push path (final-review
+-- IMPORTANT FIX 7). If the app crashes (or the local `DELETE FROM outbox`
+-- fails) after a stock_delta's remote increment has already committed but
+-- before the local outbox row is deleted, the next sync retry would
+-- otherwise re-apply the SAME delta again, silently corrupting the stock
+-- total. This column turns the movement row itself into a one-shot ledger:
+-- push_stock_delta flips it from false to true exactly once, and any
+-- re-delivery becomes a safe no-op.
+--
+-- SQLite does NOT get this column -- it's a purely server-side push-path
+-- concern; local writes happen exactly once per adjust_stock call with no
+-- retry concern, and pull_stock_movements's SELECT already lists explicit
+-- columns rather than `SELECT *`, so this extra Postgres-only column doesn't
+-- need to (and must not) appear there.
+ALTER TABLE stock_movements ADD COLUMN applied_to_stock boolean NOT NULL DEFAULT false;

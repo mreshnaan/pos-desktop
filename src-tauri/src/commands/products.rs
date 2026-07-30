@@ -6,6 +6,7 @@ use sqlx::SqlitePool;
 use tauri::State;
 
 #[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
 pub struct ProductFilters {
     pub category_id: Option<String>,
     pub max_stock: Option<i64>,
@@ -204,6 +205,14 @@ pub(crate) async fn do_create_product(
     wholesale_price_cents: i64,
     low_stock_threshold: i64,
 ) -> Result<Product, String> {
+    // Fail immediately, locally, with a clear message instead of letting a
+    // colliding SKU succeed locally and then wedge the whole outbox forever
+    // on Postgres's real UNIQUE constraint (do_drain_and_push stops at the
+    // first failure by design). See final-review IMPORTANT FIX 6.
+    if do_get_by_sku(pool, sku.clone()).await?.is_some() {
+        return Err(format!("a product with SKU {sku:?} already exists"));
+    }
+
     let id = uuid::Uuid::new_v4().to_string();
     let updated_at = chrono::Utc::now().to_rfc3339();
 
@@ -257,6 +266,13 @@ pub(crate) async fn do_update_product(
     low_stock_threshold: i64,
     active: bool,
 ) -> Result<Product, String> {
+    // Mirrors do_deactivate_product's existing pattern: without this, an
+    // update whose id doesn't exist locally still committed an outbox upsert
+    // (the local UPDATE matched zero rows but nothing checked that), which
+    // could resurrect a row remotely for an id that was never truly created
+    // locally.
+    do_get_product(pool, id.clone()).await?.ok_or_else(|| format!("unknown product {id}"))?;
+
     let updated_at = chrono::Utc::now().to_rfc3339();
 
     let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
@@ -334,6 +350,15 @@ pub(crate) async fn do_adjust_stock(
     note: String,
     by: String,
 ) -> Result<(), String> {
+    // Mirrors do_deactivate_product's existing pattern: fail loudly instead
+    // of writing a dangling stock_movements row for a product that doesn't
+    // exist locally. That row would fail to push later on Postgres's FK
+    // (product_id REFERENCES products(id)), wedging sync the same way a
+    // duplicate SKU does (final-review IMPORTANT FIX 6's failure class).
+    do_get_product(pool, product_id.clone())
+        .await?
+        .ok_or_else(|| format!("unknown product {product_id}"))?;
+
     let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
 
     sqlx::query("UPDATE products SET stock_qty = stock_qty + ? WHERE id = ?")
@@ -369,8 +394,11 @@ pub(crate) async fn do_adjust_stock(
     // The stock change itself is a SEPARATE, small "stock_delta" payload --
     // never a full-row upsert -- so pushing it is a commutative Postgres
     // increment, safe under concurrent devices. See the Phase 2a design
-    // spec §4.
-    let delta_payload = json!({ "productId": product_id, "delta": qty_delta });
+    // spec §4. `movementId` (final-review IMPORTANT FIX 7) lets
+    // push_stock_delta use the movement row itself as an idempotency ledger,
+    // so a crash-retry re-delivery of this same outbox entry can't
+    // double-apply the delta remotely.
+    let delta_payload = json!({ "productId": product_id, "delta": qty_delta, "movementId": movement_id });
     enqueue_outbox_tx(&mut tx, "products", "stock_delta", &product_id, &delta_payload)
         .await
         .map_err(|e| e.to_string())?;
@@ -625,6 +653,39 @@ mod tests {
         assert_eq!(product.name, "New Product");
     }
 
+    // Regression test for final-review IMPORTANT FIX 6: a second local create
+    // with a colliding SKU used to succeed locally (SQLite had no UNIQUE
+    // constraint on sku), then fail permanently on push against Postgres's
+    // real UNIQUE constraint, wedging the whole outbox forever since
+    // do_drain_and_push stops at the first failure. This asserts the SECOND
+    // create is rejected immediately, locally, with a clear error -- and that
+    // only one row ever lands in the local products table.
+    #[tokio::test]
+    async fn create_rejects_a_duplicate_sku_instead_of_wedging_sync_later() {
+        let pool = setup_test_db().await;
+        do_create_product(
+            &pool, "First".to_string(), "DUP".to_string(), "cat-1".to_string(), "pcs".to_string(),
+            100, 200, 150, 5,
+        )
+        .await
+        .unwrap();
+
+        let second = do_create_product(
+            &pool, "Second".to_string(), "DUP".to_string(), "cat-1".to_string(), "pcs".to_string(),
+            100, 200, 150, 5,
+        )
+        .await;
+
+        let err = second.expect_err("a duplicate SKU must be rejected, not silently created");
+        assert!(err.contains("already exists"), "error message should say 'already exists', got: {err}");
+
+        let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM products WHERE sku = 'DUP'")
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+        assert_eq!(count, 1, "only the first create should have landed");
+    }
+
     #[tokio::test]
     async fn update_never_changes_stock_qty() {
         let pool = setup_test_db().await;
@@ -773,6 +834,23 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(stock_delta_count, 1);
+    }
+
+    // Regression test for final-review CRITICAL FIX 2: ProductFilters lacked
+    // #[serde(rename_all = "camelCase")], so a filters object built with the
+    // real wire-format keys the TS side actually sends ("categoryId",
+    // "maxStock") silently deserialized to `None`/`None` instead of erroring
+    // -- both fields are `Option<T>`, so a missing field is not a
+    // deserialization error, just silent data loss.
+    #[test]
+    fn product_filters_deserializes_camel_case_json_from_the_ts_wire_format() {
+        let filters: ProductFilters = serde_json::from_value(serde_json::json!({
+            "categoryId": "cat-a",
+            "maxStock": 5
+        }))
+        .unwrap();
+        assert_eq!(filters.category_id, Some("cat-a".to_string()));
+        assert_eq!(filters.max_stock, Some(5));
     }
 
     #[tokio::test]

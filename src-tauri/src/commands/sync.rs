@@ -4,6 +4,8 @@ use sqlx::{PgPool, Sqlite, SqlitePool, Transaction};
 use tauri::State;
 
 const SYNC_CURSOR_KEY: &str = "categories_last_pulled_at";
+const PRODUCTS_CURSOR_KEY: &str = "products_last_pulled_at";
+const STOCK_MOVEMENTS_CURSOR_KEY: &str = "stock_movements_last_pulled_at";
 
 // Inserts the outbox row in the SAME transaction as the caller's table
 // write, so a crash rolls back both or neither -- the concrete correctness
@@ -40,6 +42,14 @@ struct OutboxEntryRow {
 // Pushes each pending outbox entry straight to Postgres (no HTTP -- there is
 // no API server in this architecture). Stops at the first failure so
 // ordering is never violated, matching the superseded design's SyncEngine.
+//
+// Dispatches on (table_name, op) so each combination gets its own handler --
+// a regular full-row "upsert" (categories, products), the commutative
+// "stock_delta" increment (products only, see push_stock_delta), and the
+// append-only "upsert" for stock_movements. Any other combination is a
+// genuinely unsupported case and must fail loudly rather than being silently
+// skipped (Minor Fix 5's "fail loudly on an unrecognized op" philosophy,
+// extended to the table dimension too now that there is more than one table).
 pub(crate) async fn do_drain_and_push(local: &SqlitePool, remote: &PgPool) -> Result<usize, String> {
     let entries: Vec<OutboxEntryRow> = sqlx::query_as(
         "SELECT id, table_name, op, entity_id, payload_json FROM outbox ORDER BY id",
@@ -50,58 +60,20 @@ pub(crate) async fn do_drain_and_push(local: &SqlitePool, remote: &PgPool) -> Re
 
     let mut pushed = 0usize;
     for entry in entries {
-        if entry.table_name != "categories" {
-            continue;
-        }
-
-        // Minor Fix 5: today every enqueued categories entry is an "upsert"
-        // (deactivate is a soft-delete that still upserts). Nothing here
-        // branches on `op`, so the first future caller that enqueues a real
-        // "delete" would have it silently upserted instead -- fail loudly
-        // instead, so that trap is impossible to miss when delete support
-        // is eventually added.
-        if entry.op != "upsert" {
-            return Err(format!(
-                "do_drain_and_push: unsupported outbox op '{}' for categories — only 'upsert' is implemented",
-                entry.op
-            ));
-        }
-
         let payload: serde_json::Value = serde_json::from_str(&entry.payload_json).map_err(|e| e.to_string())?;
 
-        // CRITICAL FIX 1 (defense in depth): a missing/malformed field must
-        // fail the push loudly -- leaving the entry in the outbox for retry
-        // (this function's existing behavior on any error) -- rather than
-        // silently defaulting to "" / 0 and overwriting the shared Postgres
-        // row with corrupted data.
-        let name = payload["name"]
-            .as_str()
-            .ok_or_else(|| "outbox payload missing name".to_string())?;
-        let sort_order = payload["sortOrder"]
-            .as_i64()
-            .ok_or_else(|| "outbox payload missing sortOrder".to_string())?;
-        let active = payload["active"]
-            .as_bool()
-            .ok_or_else(|| "outbox payload missing active".to_string())?;
-        let updated_at = payload["updatedAt"]
-            .as_str()
-            .ok_or_else(|| "outbox payload missing updatedAt".to_string())?;
-
-        let result = sqlx::query(
-            "INSERT INTO categories (id, name, sort_order, active, updated_at) VALUES ($1::uuid, $2, $3, $4, $5::timestamptz)
-             ON CONFLICT (id) DO UPDATE SET name = excluded.name, sort_order = excluded.sort_order,
-               active = excluded.active, updated_at = excluded.updated_at",
-        )
-        .bind(&entry.entity_id)
-        .bind(name)
-        .bind(sort_order as i32)
-        .bind(active)
-        .bind(updated_at)
-        .execute(remote)
-        .await;
+        let result = match (entry.table_name.as_str(), entry.op.as_str()) {
+            ("categories", "upsert") => push_category_upsert(remote, &entry.entity_id, &payload).await,
+            ("products", "upsert") => push_product_upsert(remote, &entry.entity_id, &payload).await,
+            ("products", "stock_delta") => push_stock_delta(remote, &payload).await,
+            ("stock_movements", "upsert") => push_stock_movement_upsert(remote, &payload).await,
+            (table, op) => Err(format!(
+                "do_drain_and_push: unsupported table_name/op combination '{table}'/'{op}'"
+            )),
+        };
 
         match result {
-            Ok(_) => {
+            Ok(()) => {
                 sqlx::query("DELETE FROM outbox WHERE id = ?")
                     .bind(entry.id)
                     .execute(local)
@@ -109,11 +81,130 @@ pub(crate) async fn do_drain_and_push(local: &SqlitePool, remote: &PgPool) -> Re
                     .map_err(|e| e.to_string())?;
                 pushed += 1;
             }
-            Err(e) => return Err(e.to_string()),
+            Err(e) => return Err(e),
         }
     }
 
     Ok(pushed)
+}
+
+// CRITICAL FIX 1 (defense in depth): a missing/malformed field must fail the
+// push loudly -- leaving the entry in the outbox for retry (do_drain_and_push's
+// existing behavior on any error) -- rather than silently defaulting to "" / 0
+// and overwriting the shared Postgres row with corrupted data.
+async fn push_category_upsert(remote: &PgPool, entity_id: &str, payload: &serde_json::Value) -> Result<(), String> {
+    let name = payload["name"].as_str().ok_or_else(|| "outbox payload missing name".to_string())?;
+    let sort_order = payload["sortOrder"].as_i64().ok_or_else(|| "outbox payload missing sortOrder".to_string())?;
+    let active = payload["active"].as_bool().ok_or_else(|| "outbox payload missing active".to_string())?;
+    let updated_at = payload["updatedAt"].as_str().ok_or_else(|| "outbox payload missing updatedAt".to_string())?;
+
+    sqlx::query(
+        "INSERT INTO categories (id, name, sort_order, active, updated_at) VALUES ($1::uuid, $2, $3, $4, $5::timestamptz)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, sort_order = excluded.sort_order,
+           active = excluded.active, updated_at = excluded.updated_at",
+    )
+    .bind(entity_id)
+    .bind(name)
+    .bind(sort_order as i32)
+    .bind(active)
+    .bind(updated_at)
+    .execute(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// A regular field edit's outbox payload NEVER carries stock_qty (see
+// do_create_product/do_update_product/do_deactivate_product) -- this INSERT's
+// column list and ON CONFLICT clause deliberately exclude stock_qty entirely
+// so a regular edit can never clobber the authoritative running stock total.
+// Only push_stock_delta may ever change stock_qty in Postgres.
+async fn push_product_upsert(remote: &PgPool, entity_id: &str, payload: &serde_json::Value) -> Result<(), String> {
+    let name = payload["name"].as_str().ok_or_else(|| "outbox payload missing name".to_string())?;
+    let sku = payload["sku"].as_str().ok_or_else(|| "outbox payload missing sku".to_string())?;
+    let category_id = payload["categoryId"].as_str().ok_or_else(|| "outbox payload missing categoryId".to_string())?;
+    let unit = payload["unit"].as_str().ok_or_else(|| "outbox payload missing unit".to_string())?;
+    let cost_price_cents = payload["costPriceCents"].as_i64().ok_or_else(|| "outbox payload missing costPriceCents".to_string())?;
+    let retail_price_cents = payload["retailPriceCents"].as_i64().ok_or_else(|| "outbox payload missing retailPriceCents".to_string())?;
+    let wholesale_price_cents = payload["wholesalePriceCents"].as_i64().ok_or_else(|| "outbox payload missing wholesalePriceCents".to_string())?;
+    let low_stock_threshold = payload["lowStockThreshold"].as_i64().ok_or_else(|| "outbox payload missing lowStockThreshold".to_string())?;
+    let active = payload["active"].as_bool().ok_or_else(|| "outbox payload missing active".to_string())?;
+    let updated_at = payload["updatedAt"].as_str().ok_or_else(|| "outbox payload missing updatedAt".to_string())?;
+
+    sqlx::query(
+        "INSERT INTO products (id, name, sku, category_id, unit, cost_price_cents, retail_price_cents,
+                                wholesale_price_cents, low_stock_threshold, active, updated_at)
+         VALUES ($1::uuid, $2, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11::timestamptz)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, sku = excluded.sku,
+           category_id = excluded.category_id, unit = excluded.unit, cost_price_cents = excluded.cost_price_cents,
+           retail_price_cents = excluded.retail_price_cents, wholesale_price_cents = excluded.wholesale_price_cents,
+           low_stock_threshold = excluded.low_stock_threshold, active = excluded.active, updated_at = excluded.updated_at",
+    )
+    .bind(entity_id)
+    .bind(name)
+    .bind(sku)
+    .bind(category_id)
+    .bind(unit)
+    .bind(cost_price_cents as i32)
+    .bind(retail_price_cents as i32)
+    .bind(wholesale_price_cents as i32)
+    .bind(low_stock_threshold as i32)
+    .bind(active)
+    .bind(updated_at)
+    .execute(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// The commutative half of the delta design: a plain `stock_qty = stock_qty +
+// delta` increment in Postgres. Since addition commutes, it is safe for two
+// devices' deltas for the SAME product to land in either order -- unlike a
+// full-row upsert, which would require one device's write to clobber the
+// other's. See the Phase 2a design spec §4/§7 and the
+// two_devices_pushing_stock_deltas_for_the_same_product_both_land test below.
+async fn push_stock_delta(remote: &PgPool, payload: &serde_json::Value) -> Result<(), String> {
+    let product_id = payload["productId"].as_str().ok_or_else(|| "stock_delta payload missing productId".to_string())?;
+    let delta = payload["delta"].as_i64().ok_or_else(|| "stock_delta payload missing delta".to_string())?;
+
+    sqlx::query("UPDATE products SET stock_qty = stock_qty + $1 WHERE id = $2::uuid")
+        .bind(delta as i32)
+        .bind(product_id)
+        .execute(remote)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// stock_movements rows are append-only in practice -- nothing ever updates an
+// existing movement -- hence ON CONFLICT (id) DO NOTHING rather than a full DO
+// UPDATE, appropriate for an audit trail that should never be silently
+// overwritten.
+async fn push_stock_movement_upsert(remote: &PgPool, payload: &serde_json::Value) -> Result<(), String> {
+    let id = payload["id"].as_str().ok_or_else(|| "stock_movements payload missing id".to_string())?;
+    let product_id = payload["productId"].as_str().ok_or_else(|| "stock_movements payload missing productId".to_string())?;
+    let kind = payload["kind"].as_str().ok_or_else(|| "stock_movements payload missing kind".to_string())?;
+    let qty_delta = payload["qtyDelta"].as_i64().ok_or_else(|| "stock_movements payload missing qtyDelta".to_string())?;
+    let note = payload["note"].as_str();
+    let date = payload["date"].as_str().ok_or_else(|| "stock_movements payload missing date".to_string())?;
+    let by = payload["by"].as_str().ok_or_else(|| "stock_movements payload missing by".to_string())?;
+
+    sqlx::query(
+        "INSERT INTO stock_movements (id, product_id, kind, qty_delta, note, date, by)
+         VALUES ($1::uuid, $2::uuid, $3, $4, $5, $6::timestamptz, $7::uuid)
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(id)
+    .bind(product_id)
+    .bind(kind)
+    .bind(qty_delta as i32)
+    .bind(note)
+    .bind(date)
+    .bind(by)
+    .execute(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 // Pulls categories changed since the local cursor and upserts them locally
@@ -133,7 +224,20 @@ fn epoch_utc() -> DateTime<Utc> {
     DateTime::parse_from_rfc3339("1970-01-01T00:00:00+00:00").unwrap().with_timezone(&Utc)
 }
 
+// Dispatches to a per-table pull, reusing the exact same last-write-wins +
+// self-healing-malformed-timestamp logic Phase 1 already proved for
+// categories (see CRITICAL FIX 2 and its follow-up local-row-timestamp fix,
+// both quoted in pull_categories below). Each table keeps its own cursor key
+// in `sync_state` so the three pulls advance independently.
 pub(crate) async fn do_pull_and_apply(local: &SqlitePool, remote: &PgPool) -> Result<usize, String> {
+    let mut total_applied = 0usize;
+    total_applied += pull_categories(local, remote).await?;
+    total_applied += pull_products(local, remote).await?;
+    total_applied += pull_stock_movements(local, remote).await?;
+    Ok(total_applied)
+}
+
+async fn pull_categories(local: &SqlitePool, remote: &PgPool) -> Result<usize, String> {
     let cursor: Option<(String,)> = sqlx::query_as("SELECT value FROM sync_state WHERE key = ?")
         .bind(SYNC_CURSOR_KEY)
         .fetch_optional(local)
@@ -240,6 +344,224 @@ pub(crate) async fn do_pull_and_apply(local: &SqlitePool, remote: &PgPool) -> Re
     Ok(applied)
 }
 
+// A row shape wide enough that a positional tuple would be unwieldy -- a
+// named struct makes the field <-> column mapping unambiguous and keeps the
+// SELECT/bind lists below easy to eyeball against each other.
+#[derive(Debug, sqlx::FromRow)]
+struct ProductPullRow {
+    id: String,
+    name: String,
+    sku: String,
+    category_id: String,
+    unit: String,
+    cost_price_cents: i32,
+    retail_price_cents: i32,
+    wholesale_price_cents: i32,
+    stock_qty: i32,
+    low_stock_threshold: i32,
+    active: bool,
+    updated_at: DateTime<Utc>,
+}
+
+// Mirrors pull_categories's exact structure (cursor read with self-healing on
+// a malformed stored value, last-write-wins per row with self-healing on a
+// malformed LOCAL row's updated_at, cursor advanced to the max updated_at
+// seen regardless of per-row outcome). The one deliberate difference:
+// stock_qty IS included in this SELECT/upsert, because a pulled product row
+// is allowed to bring the authoritative running stock total to a device that
+// was offline -- unlike a regular edit's outbox payload (push_product_upsert
+// above), which never carries stock_qty at all.
+//
+// stock_value_cents is NOT part of the local INSERT/UPDATE column list: it is
+// `GENERATED ALWAYS AS (stock_qty * cost_price_cents) STORED` in both the
+// Postgres and SQLite schemas (see migrations/*/0002_products.sql), so SQLite
+// recomputes it locally from the stock_qty/cost_price_cents written here --
+// explicitly assigning to a generated column is a SQLite error, not merely
+// redundant.
+async fn pull_products(local: &SqlitePool, remote: &PgPool) -> Result<usize, String> {
+    let cursor: Option<(String,)> = sqlx::query_as("SELECT value FROM sync_state WHERE key = ?")
+        .bind(PRODUCTS_CURSOR_KEY)
+        .fetch_optional(local)
+        .await
+        .map_err(|e| e.to_string())?;
+    // Same self-healing as pull_categories's cursor handling: a malformed
+    // stored cursor must trigger a full resync from the epoch, not a hard
+    // failure that would break sync forever.
+    let since: DateTime<Utc> = match cursor {
+        Some((v,)) => DateTime::parse_from_rfc3339(&v).map(|dt| dt.with_timezone(&Utc)).unwrap_or_else(|e| {
+            eprintln!("pull_products: stored sync cursor {v:?} failed to parse ({e}), falling back to a full resync");
+            epoch_utc()
+        }),
+        None => epoch_utc(),
+    };
+
+    let rows: Vec<ProductPullRow> = sqlx::query_as(
+        "SELECT id::text, name, sku, category_id::text, unit, cost_price_cents, retail_price_cents,
+                wholesale_price_cents, stock_qty, low_stock_threshold, active, updated_at
+         FROM products WHERE updated_at > $1 ORDER BY updated_at",
+    )
+    .bind(since)
+    .fetch_all(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let mut applied = 0usize;
+    let mut latest = since;
+    for row in &rows {
+        if row.updated_at > latest {
+            latest = row.updated_at;
+        }
+
+        let existing: Option<(String,)> = sqlx::query_as("SELECT updated_at FROM products WHERE id = ?")
+            .bind(&row.id)
+            .fetch_optional(local)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        // Same self-healing as pull_categories's local-row handling: a local
+        // row whose stored updated_at fails to parse must not hard-fail sync
+        // forever -- treat it as infinitely old so the remote row always wins
+        // and rewrites it in RFC3339, self-healing on the very next sync.
+        let is_newer = match existing {
+            None => true,
+            Some((existing_str,)) => match DateTime::parse_from_rfc3339(&existing_str) {
+                Ok(dt) => row.updated_at > dt.with_timezone(&Utc),
+                Err(e) => {
+                    eprintln!(
+                        "pull_products: local row {} has unparseable updated_at {existing_str:?} ({e}), letting the remote row win to self-heal",
+                        row.id
+                    );
+                    true
+                }
+            },
+        };
+        if !is_newer {
+            continue;
+        }
+
+        sqlx::query(
+            "INSERT INTO products (id, name, sku, category_id, unit, cost_price_cents, retail_price_cents,
+                                    wholesale_price_cents, stock_qty, low_stock_threshold, active, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET name = excluded.name, sku = excluded.sku,
+               category_id = excluded.category_id, unit = excluded.unit, cost_price_cents = excluded.cost_price_cents,
+               retail_price_cents = excluded.retail_price_cents, wholesale_price_cents = excluded.wholesale_price_cents,
+               stock_qty = excluded.stock_qty, low_stock_threshold = excluded.low_stock_threshold,
+               active = excluded.active, updated_at = excluded.updated_at",
+        )
+        .bind(&row.id)
+        .bind(&row.name)
+        .bind(&row.sku)
+        .bind(&row.category_id)
+        .bind(&row.unit)
+        .bind(row.cost_price_cents as i64)
+        .bind(row.retail_price_cents as i64)
+        .bind(row.wholesale_price_cents as i64)
+        .bind(row.stock_qty as i64)
+        .bind(row.low_stock_threshold as i64)
+        .bind(row.active)
+        .bind(row.updated_at.to_rfc3339())
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        applied += 1;
+    }
+
+    sqlx::query("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .bind(PRODUCTS_CURSOR_KEY)
+        .bind(latest.to_rfc3339())
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(applied)
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct StockMovementPullRow {
+    id: String,
+    product_id: String,
+    kind: String,
+    qty_delta: i32,
+    note: Option<String>,
+    date: DateTime<Utc>,
+    by: String,
+}
+
+// stock_movements has no updated_at column -- it is append-only and
+// immutable once written (nothing in this codebase ever updates an existing
+// movement, see push_stock_movement_upsert's ON CONFLICT DO NOTHING), so
+// there is no per-row last-write-wins to do here and therefore no local-row
+// malformed-timestamp case to self-heal either: a movement is either already
+// present locally (by id) or it isn't, full stop. `date` stands in for
+// `updated_at` purely as the pull-cursor field (self-healing on a malformed
+// STORED CURSOR still applies, exactly like pull_categories/pull_products,
+// since the cursor itself is still parsed the same way).
+async fn pull_stock_movements(local: &SqlitePool, remote: &PgPool) -> Result<usize, String> {
+    let cursor: Option<(String,)> = sqlx::query_as("SELECT value FROM sync_state WHERE key = ?")
+        .bind(STOCK_MOVEMENTS_CURSOR_KEY)
+        .fetch_optional(local)
+        .await
+        .map_err(|e| e.to_string())?;
+    let since: DateTime<Utc> = match cursor {
+        Some((v,)) => DateTime::parse_from_rfc3339(&v).map(|dt| dt.with_timezone(&Utc)).unwrap_or_else(|e| {
+            eprintln!("pull_stock_movements: stored sync cursor {v:?} failed to parse ({e}), falling back to a full resync");
+            epoch_utc()
+        }),
+        None => epoch_utc(),
+    };
+
+    let rows: Vec<StockMovementPullRow> = sqlx::query_as(
+        "SELECT id::text, product_id::text, kind, qty_delta, note, date, by::text
+         FROM stock_movements WHERE date > $1 ORDER BY date",
+    )
+    .bind(since)
+    .fetch_all(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let mut applied = 0usize;
+    let mut latest = since;
+    for row in &rows {
+        if row.date > latest {
+            latest = row.date;
+        }
+
+        // Insert-if-absent, never an update -- an audit trail row is never
+        // edited after creation, so there is nothing to reconcile beyond
+        // "do we already have this id locally".
+        let result = sqlx::query(
+            "INSERT INTO stock_movements (id, product_id, kind, qty_delta, note, date, by)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO NOTHING",
+        )
+        .bind(&row.id)
+        .bind(&row.product_id)
+        .bind(&row.kind)
+        .bind(row.qty_delta as i64)
+        .bind(&row.note)
+        .bind(row.date.to_rfc3339())
+        .bind(&row.by)
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        if result.rows_affected() > 0 {
+            applied += 1;
+        }
+    }
+
+    sqlx::query("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .bind(STOCK_MOVEMENTS_CURSOR_KEY)
+        .bind(latest.to_rfc3339())
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(applied)
+}
+
 #[tauri::command]
 pub async fn drain_and_push(local: State<'_, SqlitePool>, remote: State<'_, PgPool>) -> Result<usize, String> {
     do_drain_and_push(local.inner(), remote.inner()).await
@@ -281,6 +603,11 @@ mod sync_tests {
 
     async fn cleanup_categories(pool: &PgPool) {
         sqlx::query("DELETE FROM categories").execute(pool).await.unwrap();
+    }
+
+    async fn cleanup_products(pool: &PgPool) {
+        sqlx::query("DELETE FROM stock_movements").execute(pool).await.unwrap();
+        sqlx::query("DELETE FROM products").execute(pool).await.unwrap();
     }
 
     #[tokio::test]
@@ -508,5 +835,102 @@ mod sync_tests {
         );
 
         cleanup_categories(&remote).await;
+    }
+
+    // The direct proof that delta-based stock sync is actually safe under
+    // concurrency, not just an assertion that the code compiles -- two
+    // independent local outboxes (simulating two devices) each push their own
+    // stock delta for the SAME remote product, and both must land, regardless
+    // of push order. See the Phase 2a design spec §4/§7.
+    #[tokio::test]
+    async fn two_devices_pushing_stock_deltas_for_the_same_product_both_land() {
+        let _guard = categories_test_lock().lock().await;
+        let remote = test_remote_pool().await;
+        cleanup_products(&remote).await;
+
+        let category_id: (String,) = sqlx::query_as(
+            "INSERT INTO categories (name, sort_order, active) VALUES ('Test Category For Stock Sync', 1, true) RETURNING id::text",
+        )
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+
+        let product_id: (String,) = sqlx::query_as(
+            "INSERT INTO products (name, sku, category_id, unit, cost_price_cents, retail_price_cents,
+                                    wholesale_price_cents, stock_qty, low_stock_threshold, active)
+             VALUES ('Shared Product', 'SKU-SHARED', $1::uuid, 'pcs', 100, 200, 150, 10, 5, true)
+             RETURNING id::text",
+        )
+        .bind(&category_id.0)
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+        let product_id = product_id.0;
+
+        let device_a = crate::db::test_helpers::setup_test_db().await;
+        let mut tx_a = device_a.begin().await.unwrap();
+        enqueue_outbox_tx(&mut tx_a, "products", "stock_delta", &product_id, &serde_json::json!({ "productId": product_id, "delta": -3 })).await.unwrap();
+        tx_a.commit().await.unwrap();
+
+        let device_b = crate::db::test_helpers::setup_test_db().await;
+        let mut tx_b = device_b.begin().await.unwrap();
+        enqueue_outbox_tx(&mut tx_b, "products", "stock_delta", &product_id, &serde_json::json!({ "productId": product_id, "delta": -5 })).await.unwrap();
+        tx_b.commit().await.unwrap();
+
+        // Push B first, then A -- order must not matter.
+        do_drain_and_push(&device_b, &remote).await.unwrap();
+        do_drain_and_push(&device_a, &remote).await.unwrap();
+
+        let (final_stock,): (i32,) = sqlx::query_as("SELECT stock_qty FROM products WHERE id = $1::uuid")
+            .bind(&product_id)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(final_stock, 2, "10 - 3 - 5 = 2, regardless of which device's push landed first");
+
+        // cleanup_products (deletes stock_movements then products) MUST run
+        // before deleting the category: products.category_id REFERENCES
+        // categories(id) with no ON DELETE CASCADE, so deleting the category
+        // first would violate that FK while the product still exists.
+        cleanup_products(&remote).await;
+        sqlx::query("DELETE FROM categories WHERE id = $1::uuid").bind(&category_id.0).execute(&remote).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn pull_and_apply_brings_a_remote_only_product_into_local_sqlite() {
+        let _guard = categories_test_lock().lock().await;
+        let local = crate::db::test_helpers::setup_test_db().await;
+        let remote = test_remote_pool().await;
+        cleanup_products(&remote).await;
+
+        let category_id: (String,) = sqlx::query_as(
+            "INSERT INTO categories (name, sort_order, active) VALUES ('Pull Test Category', 1, true) RETURNING id::text",
+        )
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+        sqlx::query(
+            "INSERT INTO products (name, sku, category_id, unit, cost_price_cents, retail_price_cents,
+                                    wholesale_price_cents, stock_qty, low_stock_threshold, active)
+             VALUES ('Remote Only Product', 'SKU-REMOTE', $1::uuid, 'pcs', 100, 200, 150, 5, 1, true)",
+        )
+        .bind(&category_id.0)
+        .execute(&remote)
+        .await
+        .unwrap();
+
+        let applied = do_pull_and_apply(&local, &remote).await.unwrap();
+
+        assert!(applied >= 1);
+        let (name,): (String,) = sqlx::query_as("SELECT name FROM products WHERE name = 'Remote Only Product'")
+            .fetch_one(&local)
+            .await
+            .unwrap();
+        assert_eq!(name, "Remote Only Product");
+
+        // Same ordering fix as the stock-delta test above: delete the
+        // referencing product before the category it points at.
+        cleanup_products(&remote).await;
+        sqlx::query("DELETE FROM categories WHERE id = $1::uuid").bind(&category_id.0).execute(&remote).await.unwrap();
     }
 }

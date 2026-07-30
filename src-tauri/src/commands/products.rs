@@ -453,6 +453,19 @@ pub async fn adjust_stock(
     do_adjust_stock(pool.inner(), product_id, qty_delta, note, by).await
 }
 
+pub(crate) async fn do_get_total_stock_value(pool: &SqlitePool) -> Result<i64, String> {
+    let (total,): (i64,) = sqlx::query_as("SELECT COALESCE(SUM(stock_value_cents), 0) FROM products WHERE active = 1")
+        .fetch_one(pool)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(total)
+}
+
+#[tauri::command]
+pub async fn get_total_stock_value(pool: State<'_, SqlitePool>) -> Result<i64, String> {
+    do_get_total_stock_value(pool.inner()).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -760,5 +773,20 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(stock_delta_count, 1);
+    }
+
+    #[tokio::test]
+    async fn get_total_stock_value_sums_active_products_generated_column() {
+        let pool = setup_test_db().await;
+        let p1 = do_create_product(
+            &pool, "A".to_string(), "SKU-A".to_string(), "cat-1".to_string(), "pcs".to_string(), 100, 200, 150, 1,
+        )
+        .await
+        .unwrap();
+        do_adjust_stock(&pool, p1.id, 5, "seed".to_string(), "user-1".to_string()).await.unwrap(); // stock_value_cents = 5 * 100 = 500
+
+        let total = do_get_total_stock_value(&pool).await.unwrap();
+
+        assert_eq!(total, 500);
     }
 }

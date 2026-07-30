@@ -42,6 +42,7 @@ pub fn run() {
             commands::products::update_product,
             commands::products::deactivate_product,
             commands::products::adjust_stock,
+            commands::products::get_total_stock_value,
             commands::sync::drain_and_push,
             commands::sync::pull_and_apply,
         ])

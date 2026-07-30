@@ -175,29 +175,86 @@ async fn push_product_upsert(remote: &PgPool, entity_id: &str, payload: &serde_j
 // first time it runs for a given movement id; on any re-delivery (e.g. a
 // crash after this commits but before the local outbox row is deleted), the
 // movement is already `applied_to_stock = true`, `marked` returns zero rows,
-// the outer UPDATE's `WHERE ... EXISTS` is false, zero rows are affected, and
-// `.execute()` still returns `Ok` (zero rows affected is not an error) -- so
-// the retry is a correct, safe no-op instead of a silent double-application.
+// the `updated` CTE's `WHERE ... EXISTS` is false, and the whole query is a
+// correct, safe no-op instead of a silent double-application. See
+// push_stock_delta_is_idempotent_under_outbox_redelivery below.
+//
+// Re-review fix I1: `movementId` was hard-required above (a missing field
+// returned Err), but any `stock_delta` outbox row enqueued by the PRE-fix
+// code only ever carried `{productId, delta}` -- no movementId -- and
+// do_drain_and_push stops at the first failure by design, so a single
+// pending legacy entry would wedge the ENTIRE outbox forever. Following this
+// file's established "self-heal on malformed legacy data instead of
+// hard-failing forever" pattern (see pull_categories/pull_products's
+// cursor/local-row-timestamp self-healing above), a payload with no
+// movementId is now treated as a one-time legacy compatibility case: fall
+// back to the OLD non-idempotent increment for that ONE entry (no movement to
+// mark, since there is no movement id), and log that idempotency could not be
+// guaranteed for it. Every NEW entry from here on always carries movementId
+// (do_adjust_stock/opening-stock creation both set it), so this fallback is
+// narrow and does not weaken idempotency going forward. See
+// push_stock_delta_falls_back_for_a_legacy_payload_missing_movement_id below.
+//
+// Re-review fix I2: a data-modifying `WITH` clause in Postgres executes
+// exactly once, always -- regardless of whether the primary query's WHERE
+// clause ends up using its result. So the ORIGINAL single-statement version
+// of this query (a bare `UPDATE products ... WHERE ... EXISTS (SELECT 1 FROM
+// marked)`) would still have permanently flipped `applied_to_stock` to true
+// even if the outer UPDATE matched zero product rows (e.g. a payload naming a
+// product id that doesn't exist) -- silently and permanently losing that
+// delta, with the marker then suppressing every future retry too. This
+// version wraps BOTH the marking UPDATE and the products UPDATE in CTEs with
+// `RETURNING`, counts each in Rust, and treats "marked exactly one row this
+// call, but the products UPDATE affected zero rows" as a loud Err rather than
+// a silent Ok -- the marker still ends up flipped to true in that case (the
+// data-modifying CTE still only runs once), which is exactly why the error
+// message says to investigate before that marker suppresses any retry,
+// rather than claiming this recovers automatically. See
+// push_stock_delta_errors_loudly_when_the_product_row_is_not_found below.
 async fn push_stock_delta(remote: &PgPool, payload: &serde_json::Value) -> Result<(), String> {
     let product_id = payload["productId"].as_str().ok_or_else(|| "stock_delta payload missing productId".to_string())?;
     let delta = payload["delta"].as_i64().ok_or_else(|| "stock_delta payload missing delta".to_string())?;
-    let movement_id = payload["movementId"].as_str().ok_or_else(|| "stock_delta payload missing movementId".to_string())?;
 
-    sqlx::query(
+    let Some(movement_id) = payload["movementId"].as_str() else {
+        eprintln!(
+            "push_stock_delta: payload for product {product_id} has no movementId (a legacy entry enqueued \
+             before the idempotency fix landed) -- falling back to the old non-idempotent increment for this \
+             ONE entry; idempotency cannot be guaranteed if this exact push is ever retried"
+        );
+        sqlx::query("UPDATE products SET stock_qty = stock_qty + $1, updated_at = now() WHERE id = $2::uuid")
+            .bind(delta as i32)
+            .bind(product_id)
+            .execute(remote)
+            .await
+            .map_err(|e| e.to_string())?;
+        return Ok(());
+    };
+
+    let (marked_count, updated_count): (i64, i64) = sqlx::query_as(
         "WITH marked AS (
            UPDATE stock_movements SET applied_to_stock = true
            WHERE id = $1::uuid AND applied_to_stock = false
            RETURNING 1
+         ), updated AS (
+           UPDATE products SET stock_qty = stock_qty + $2, updated_at = now()
+           WHERE id = $3::uuid AND EXISTS (SELECT 1 FROM marked)
+           RETURNING 1
          )
-         UPDATE products SET stock_qty = stock_qty + $2, updated_at = now()
-         WHERE id = $3::uuid AND EXISTS (SELECT 1 FROM marked)",
+         SELECT (SELECT COUNT(*) FROM marked)::bigint, (SELECT COUNT(*) FROM updated)::bigint",
     )
     .bind(movement_id)
     .bind(delta as i32)
     .bind(product_id)
-    .execute(remote)
+    .fetch_one(remote)
     .await
     .map_err(|e| e.to_string())?;
+
+    if marked_count == 1 && updated_count == 0 {
+        return Err(format!(
+            "push_stock_delta: movement {movement_id} was marked applied but product {product_id} was not \
+             found/updated -- delta may be lost, investigate before this movement's marker suppresses any retry"
+        ));
+    }
     Ok(())
 }
 
@@ -1031,6 +1088,142 @@ mod sync_tests {
             .await
             .unwrap();
         assert!(applied, "the movement must be marked applied_to_stock after its first successful push");
+
+        cleanup_products(&remote).await;
+        sqlx::query("DELETE FROM categories WHERE id = $1::uuid").bind(&category_id.0).execute(&remote).await.unwrap();
+        cleanup_user(&remote, &user_id).await;
+    }
+
+    // Regression test for re-review finding I1: any stock_delta outbox row
+    // enqueued by code that predates this idempotency mechanism only ever
+    // carried {productId, delta} -- no movementId at all -- and
+    // do_drain_and_push stops at the first failure by design, so a single
+    // pending legacy entry would wedge the ENTIRE outbox forever if
+    // push_stock_delta simply hard-required movementId. This asserts a
+    // payload missing movementId does NOT error, and instead falls back to
+    // the old plain (non-idempotent) increment for that one entry.
+    #[tokio::test]
+    async fn push_stock_delta_falls_back_for_a_legacy_payload_missing_movement_id() {
+        let _guard = categories_test_lock().lock().await;
+        let remote = test_remote_pool().await;
+        cleanup_products(&remote).await;
+
+        let category_id: (String,) = sqlx::query_as(
+            "INSERT INTO categories (name, sort_order, active) VALUES ('I1 Legacy Payload Test Category', 1, true) RETURNING id::text",
+        )
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+
+        let product_id: (String,) = sqlx::query_as(
+            "INSERT INTO products (name, sku, category_id, unit, cost_price_cents, retail_price_cents,
+                                    wholesale_price_cents, stock_qty, low_stock_threshold, active)
+             VALUES ('Legacy Payload Product', 'SKU-LEGACY', $1::uuid, 'pcs', 100, 200, 150, 10, 5, true)
+             RETURNING id::text",
+        )
+        .bind(&category_id.0)
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+        let product_id = product_id.0;
+
+        // Exactly the shape the OLD (pre-idempotency-fix) do_adjust_stock
+        // enqueued -- no movementId field at all.
+        let legacy_payload = serde_json::json!({ "productId": product_id, "delta": 4 });
+
+        let result = push_stock_delta(&remote, &legacy_payload).await;
+
+        assert!(result.is_ok(), "a legacy payload missing movementId must not hard-fail, got: {result:?}");
+
+        let (final_stock,): (i32,) = sqlx::query_as("SELECT stock_qty FROM products WHERE id = $1::uuid")
+            .bind(&product_id)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(final_stock, 14, "10 + 4 applied via the old non-idempotent fallback path");
+
+        cleanup_products(&remote).await;
+        sqlx::query("DELETE FROM categories WHERE id = $1::uuid").bind(&category_id.0).execute(&remote).await.unwrap();
+    }
+
+    // Regression test for re-review finding I2: the idempotency CTE's
+    // `marked` subquery is a data-modifying WITH clause, which Postgres
+    // always executes exactly once regardless of whether the primary query's
+    // WHERE clause ends up using its result. Before this fix, if the outer
+    // products UPDATE matched zero rows, the movement was still marked
+    // applied_to_stock = true, silently and permanently losing that delta
+    // with no error and no possible retry (the marker would suppress every
+    // future attempt too). This asserts push_stock_delta now returns an Err
+    // in that case -- loud failure instead of silent loss -- and that
+    // applied_to_stock IS still flipped to true even on this error path,
+    // exactly as the error message says ("investigate before this movement's
+    // marker suppresses any retry", not a claim of automatic recovery).
+    //
+    // The movement row must reference a REAL product to satisfy
+    // stock_movements.product_id's own FK (and Postgres's NO ACTION default
+    // means an existing product referenced by a movement can't just be
+    // hard-deleted afterward either) -- so "the outer UPDATE naturally
+    // matches zero rows" is constructed here by pushing a delta payload whose
+    // productId deliberately does NOT match the movement's real product,
+    // naming a product id that was never created at all.
+    #[tokio::test]
+    async fn push_stock_delta_errors_loudly_when_the_product_row_is_not_found() {
+        let _guard = categories_test_lock().lock().await;
+        let remote = test_remote_pool().await;
+        cleanup_products(&remote).await;
+
+        let category_id: (String,) = sqlx::query_as(
+            "INSERT INTO categories (name, sort_order, active) VALUES ('I2 Missing Product Test Category', 1, true) RETURNING id::text",
+        )
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+
+        let product_id: (String,) = sqlx::query_as(
+            "INSERT INTO products (name, sku, category_id, unit, cost_price_cents, retail_price_cents,
+                                    wholesale_price_cents, stock_qty, low_stock_threshold, active)
+             VALUES ('I2 Real Product', 'SKU-I2REAL', $1::uuid, 'pcs', 100, 200, 150, 10, 5, true)
+             RETURNING id::text",
+        )
+        .bind(&category_id.0)
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+
+        let user_id = insert_test_user(&remote, "stock-sync-i2-test@example.com").await;
+
+        let movement_id: (String,) = sqlx::query_as(
+            "INSERT INTO stock_movements (product_id, kind, qty_delta, note, date, by)
+             VALUES ($1::uuid, 'adjustment', 5, 'I2 test', now(), $2::uuid) RETURNING id::text",
+        )
+        .bind(&product_id.0)
+        .bind(&user_id)
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+
+        let nonexistent_product_id = uuid::Uuid::new_v4().to_string();
+        let payload = serde_json::json!({
+            "productId": nonexistent_product_id, "delta": 5, "movementId": movement_id.0
+        });
+
+        let result = push_stock_delta(&remote, &payload).await;
+
+        let err = result.expect_err(
+            "a movement marked applied but whose product UPDATE affected zero rows must be a loud error, not a silent Ok",
+        );
+        assert!(err.contains(&movement_id.0), "error should name the movement id, got: {err}");
+
+        let (applied,): (bool,) = sqlx::query_as("SELECT applied_to_stock FROM stock_movements WHERE id = $1::uuid")
+            .bind(&movement_id.0)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert!(
+            applied,
+            "the marker IS still flipped to true even on this error path -- that's exactly why the error \
+             message says to investigate before the marker suppresses any retry, not a claim of automatic recovery"
+        );
 
         cleanup_products(&remote).await;
         sqlx::query("DELETE FROM categories WHERE id = $1::uuid").bind(&category_id.0).execute(&remote).await.unwrap();

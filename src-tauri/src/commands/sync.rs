@@ -129,15 +129,29 @@ pub(crate) async fn do_drain_and_push(local: &SqlitePool, remote: &PgPool) -> Re
 // incremented and the cursor advanced regardless, a dropped update was lost
 // permanently, not retried. This version parses both sides into real
 // `chrono::DateTime<Utc>` values and compares those in Rust instead.
+fn epoch_utc() -> DateTime<Utc> {
+    DateTime::parse_from_rfc3339("1970-01-01T00:00:00+00:00").unwrap().with_timezone(&Utc)
+}
+
 pub(crate) async fn do_pull_and_apply(local: &SqlitePool, remote: &PgPool) -> Result<usize, String> {
     let cursor: Option<(String,)> = sqlx::query_as("SELECT value FROM sync_state WHERE key = ?")
         .bind(SYNC_CURSOR_KEY)
         .fetch_optional(local)
         .await
         .map_err(|e| e.to_string())?;
+    // A cursor that fails to parse (e.g. one written by an older app version
+    // in a different timestamp format -- this exact scenario was reproduced
+    // during this pass: an earlier build stored Postgres's own text-rendered
+    // "2026-07-30 12:26:31.828006+00" instead of RFC3339) must not hard-fail
+    // sync forever. Fall back to a full resync from the epoch instead --
+    // consistent with this whole fix pass's theme of failing loudly for NEW
+    // corruption but recovering gracefully from already-stale stored state.
     let since: DateTime<Utc> = match cursor {
-        Some((v,)) => DateTime::parse_from_rfc3339(&v).map_err(|e| e.to_string())?.with_timezone(&Utc),
-        None => DateTime::parse_from_rfc3339("1970-01-01T00:00:00+00:00").unwrap().with_timezone(&Utc),
+        Some((v,)) => DateTime::parse_from_rfc3339(&v).map(|dt| dt.with_timezone(&Utc)).unwrap_or_else(|e| {
+            eprintln!("pull_and_apply: stored sync cursor {v:?} failed to parse ({e}), falling back to a full resync");
+            epoch_utc()
+        }),
+        None => epoch_utc(),
     };
 
     let rows: Vec<(String, String, i32, bool, DateTime<Utc>)> = sqlx::query_as(
@@ -376,6 +390,50 @@ mod sync_tests {
             "a remote update that is genuinely newer (by real timestamp comparison) must win locally, \
              even when its Postgres-formatted timestamp text would lexically compare as NOT newer"
         );
+
+        cleanup_categories(&remote).await;
+    }
+
+    // Regression test found live, after Critical Fix 2 landed: an app instance
+    // that had run the OLD (pre-fix) code at some point can have a
+    // `sync_state` cursor stored in Postgres's own text format (e.g.
+    // "2026-07-30 12:26:31.828006+00") rather than RFC3339, since the old
+    // code round-tripped whatever text format it happened to fetch. The new
+    // strict `DateTime::parse_from_rfc3339` correctly rejects that as
+    // unparseable -- but doing so as a hard `Err` broke sync permanently on
+    // every single tick for any install that had ever run the old code, since
+    // the malformed value never gets overwritten by a failing call. This
+    // asserts a malformed stored cursor is treated as "unknown, do a full
+    // resync" instead.
+    #[tokio::test]
+    async fn pull_and_apply_recovers_from_a_malformed_stored_cursor_instead_of_failing_forever() {
+        let _guard = categories_test_lock().lock().await;
+        let local = setup_test_db().await;
+        let remote = test_remote_pool().await;
+        cleanup_categories(&remote).await;
+
+        sqlx::query("INSERT INTO sync_state (key, value) VALUES (?, ?)")
+            .bind(SYNC_CURSOR_KEY)
+            .bind("2026-07-30 12:26:31.828006+00") // Postgres's own text format, not RFC3339
+            .execute(&local)
+            .await
+            .unwrap();
+        sqlx::query("INSERT INTO categories (name, sort_order, active) VALUES ($1, $2, $3)")
+            .bind("Recovered")
+            .bind(1)
+            .bind(true)
+            .execute(&remote)
+            .await
+            .unwrap();
+
+        let applied = do_pull_and_apply(&local, &remote).await.unwrap();
+
+        assert_eq!(applied, 1, "a malformed cursor must trigger a full resync, not an error");
+        let (name,): (String,) = sqlx::query_as("SELECT name FROM categories WHERE name = 'Recovered'")
+            .fetch_one(&local)
+            .await
+            .unwrap();
+        assert_eq!(name, "Recovered");
 
         cleanup_categories(&remote).await;
     }

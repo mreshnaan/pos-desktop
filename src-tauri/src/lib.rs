@@ -34,6 +34,8 @@ pub fn run() {
             commands::categories::create_category,
             commands::categories::update_category,
             commands::categories::deactivate_category,
+            commands::sync::drain_and_push,
+            commands::sync::pull_and_apply,
         ])
         .run(tauri::generate_context!())
         .expect("error while running tauri application");

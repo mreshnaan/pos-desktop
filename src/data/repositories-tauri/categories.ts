@@ -18,7 +18,11 @@ function toDoc(row: CategoryRustRow): WithId<CategoryDoc> {
 
 export const categoriesRepo = {
   watchAll(cb: (rows: WithId<CategoryDoc>[]) => void): Unsubscribe {
-    void invoke<CategoryRustRow[]>("list_categories").then((rows) => cb(rows.map(toDoc)));
+    invoke<CategoryRustRow[]>("list_categories")
+      .then((rows) => cb(rows.map(toDoc)))
+      .catch((error: unknown) => {
+        console.error("categoriesRepo.watchAll: list_categories failed", error);
+      });
     return () => {};
   },
 

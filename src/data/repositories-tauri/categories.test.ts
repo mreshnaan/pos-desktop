@@ -55,4 +55,18 @@ describe("categoriesRepo (Tauri-backed)", () => {
 
     expect(invokeMock).toHaveBeenCalledWith("deactivate_category", { id: "c1" });
   });
+
+  it("watchAll does not throw an unhandled rejection when list_categories fails", async () => {
+    const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
+    invokeMock.mockRejectedValue(new Error("db unreachable"));
+    const cb = vi.fn();
+
+    categoriesRepo.watchAll(cb);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(cb).not.toHaveBeenCalled();
+    expect(consoleErrorSpy).toHaveBeenCalled();
+    consoleErrorSpy.mockRestore();
+  });
 });

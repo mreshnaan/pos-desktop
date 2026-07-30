@@ -1,4 +1,4 @@
-mod auth;
+pub mod auth;
 mod commands;
 mod config;
 mod db;

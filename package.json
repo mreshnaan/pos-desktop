@@ -5,7 +5,9 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
+    "dev:tauri": "cross-env NOVAPOS_TARGET=tauri vite",
     "build": "tsc -b && vite build",
+    "build:tauri": "tsc -b && cross-env NOVAPOS_TARGET=tauri vite build",
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",

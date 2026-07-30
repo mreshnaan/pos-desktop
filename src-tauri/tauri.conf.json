@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.novapos.app",
   "build": {
-    "beforeDevCommand": "npm run dev",
-    "beforeBuildCommand": "npm run build",
-    "devUrl": "http://localhost:5173",
+    "beforeDevCommand": "npm run dev:tauri",
+    "beforeBuildCommand": "npm run build:tauri",
+    "devUrl": "http://localhost:5199",
     "frontendDist": "../dist"
   },
   "app": {

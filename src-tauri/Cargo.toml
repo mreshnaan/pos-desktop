@@ -3,6 +3,10 @@ name = "novapos-desktop"
 version = "0.1.0"
 description = "NovaPOS desktop app"
 edition = "2021"
+# Tauri's dev/build hooks invoke plain `cargo run`/`cargo build` (no `--bin`);
+# without this, adding the `seed` bin (Task 10) makes that ambiguous between
+# `novapos-desktop` and `seed`.
+default-run = "novapos-desktop"
 
 [lib]
 name = "novapos_desktop_lib"

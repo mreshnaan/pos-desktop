@@ -56,6 +56,78 @@ describe("categoriesRepo (Tauri-backed)", () => {
     expect(invokeMock).toHaveBeenCalledWith("deactivate_category", { id: "c1" });
   });
 
+  it("save() re-broadcasts fresh rows to a registered watchAll callback (list is not a one-shot fetch)", async () => {
+    const cb = vi.fn();
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "list_categories") {
+        return Promise.resolve([
+          { id: "c1", name: "Grocery", sortOrder: 2, active: true, updatedAt: "x" },
+        ]);
+      }
+      if (cmd === "create_category") {
+        return Promise.resolve({ id: "c1", name: "Grocery", sortOrder: 2, active: true, updatedAt: "x" });
+      }
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    const unsubscribe = categoriesRepo.watchAll(cb);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cb).toHaveBeenCalledTimes(1);
+
+    await categoriesRepo.save(null, { name: "Grocery", sortOrder: 2, active: true });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(cb).toHaveBeenCalledTimes(2);
+    expect(cb).toHaveBeenLastCalledWith([{ id: "c1", name: "Grocery", sortOrder: 2, active: true }]);
+    unsubscribe();
+  });
+
+  it("deactivate() re-broadcasts fresh rows to a registered watchAll callback", async () => {
+    const cb = vi.fn();
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "list_categories") return Promise.resolve([]);
+      if (cmd === "deactivate_category") return Promise.resolve(undefined);
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    const unsubscribe = categoriesRepo.watchAll(cb);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cb).toHaveBeenCalledTimes(1);
+
+    await categoriesRepo.deactivate("c1");
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(cb).toHaveBeenCalledTimes(2);
+    unsubscribe();
+  });
+
+  it("unsubscribe stops a callback from receiving further broadcasts", async () => {
+    const cb = vi.fn();
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "list_categories") return Promise.resolve([]);
+      if (cmd === "create_category") {
+        return Promise.resolve({ id: "c2", name: "New", sortOrder: 1, active: true, updatedAt: "x" });
+      }
+      throw new Error(`unexpected command ${cmd}`);
+    });
+
+    const unsubscribe = categoriesRepo.watchAll(cb);
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(cb).toHaveBeenCalledTimes(1);
+
+    unsubscribe();
+    await categoriesRepo.save(null, { name: "New", sortOrder: 1, active: true });
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(cb).toHaveBeenCalledTimes(1);
+  });
+
   it("watchAll does not throw an unhandled rejection when list_categories fails", async () => {
     const consoleErrorSpy = vi.spyOn(console, "error").mockImplementation(() => {});
     invokeMock.mockRejectedValue(new Error("db unreachable"));

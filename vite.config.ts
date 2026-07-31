@@ -32,6 +32,23 @@ export default defineConfig({
               find: "@/data/repositories/products",
               replacement: path.resolve(__dirname, "src/data/repositories-tauri/products.ts"),
             },
+            // src/features/customers/* (real, unmodified feature code) import
+            // customersRepo/paymentsRepo/ledgerRepo from these three Firestore-
+            // backed paths — same "zero changes to feature code" swap as the
+            // categories/products aliases above, redirecting to the Tauri/SQLite-
+            // backed repos instead.
+            {
+              find: "@/data/repositories/customers",
+              replacement: path.resolve(__dirname, "src/data/repositories-tauri/customers.ts"),
+            },
+            {
+              find: "@/data/repositories/payments",
+              replacement: path.resolve(__dirname, "src/data/repositories-tauri/payments.ts"),
+            },
+            {
+              find: "@/data/repositories/ledger",
+              replacement: path.resolve(__dirname, "src/data/repositories-tauri/ledger.ts"),
+            },
             // src/features/products/{ProductsPage,StockAdjustDialog}.tsx (real,
             // unmodified feature code) import `useAuth` from "@/auth/AuthProvider"
             // — the Firebase-backed module — for the `isAdmin`/`uid` fields.

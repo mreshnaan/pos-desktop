@@ -4,6 +4,7 @@ import { AuthProvider, useAuth } from "@/auth-tauri/AuthProvider";
 import { createSyncOrchestrator } from "@/data/repositories-tauri/syncOrchestrator";
 import CategoriesPage from "@/features/categories/CategoriesPage";
 import ProductsPage from "@/features/products/ProductsPage";
+import CustomersPage from "@/features/customers/CustomersPage";
 
 // Same defaults as the real Firebase web app's QueryClient (src/app/router.tsx)
 // — ProductsPage.tsx is unmodified feature code and its useQuery/useInfiniteQuery
@@ -18,7 +19,7 @@ const queryClient = new QueryClient({
 // scope for "wire in Products for verification"). A tab toggle is the
 // smallest thing that lets a human manually verify both Categories and
 // Products against the real, unmodified feature pages.
-type Tab = "categories" | "products";
+type Tab = "categories" | "products" | "customers";
 
 function Nav({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) => void }) {
   return (
@@ -28,6 +29,9 @@ function Nav({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) => void }) {
       </button>
       <button disabled={tab === "products"} onClick={() => onChange("products")}>
         Products
+      </button>
+      <button disabled={tab === "customers"} onClick={() => onChange("customers")}>
+        Customers
       </button>
     </nav>
   );
@@ -65,7 +69,7 @@ function LoginGate() {
   return (
     <>
       <Nav tab={tab} onChange={setTab} />
-      {tab === "categories" ? <CategoriesPage /> : <ProductsPage />}
+      {tab === "categories" ? <CategoriesPage /> : tab === "products" ? <ProductsPage /> : <CustomersPage />}
     </>
   );
 }

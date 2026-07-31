@@ -16,6 +16,18 @@ const SEED_PRODUCT_WHOLESALE_PRICE_CENTS: i32 = 10_000; // Rs 100.00
 const SEED_PRODUCT_STOCK_QTY: f64 = 50.0;
 const SEED_PRODUCT_LOW_STOCK_THRESHOLD: f64 = 10.0;
 
+// Phase 2b manual verification needs at least one customer to show up
+// immediately after a fresh Tauri instance's first `pull_and_apply`, same
+// rationale as the category/product seeds above. A nonzero starting balance
+// (rather than 0) means the Customers list's "dues" filter and the detail
+// view's Statement tab both have something to show before any payment is
+// ever received, and it gives the manual "Receive payment" walkthrough a
+// real outstanding balance to pay down instead of creating one from scratch.
+const SEED_CUSTOMER_NAME: &str = "Ahmed Traders";
+const SEED_CUSTOMER_PHONE: &str = "+92-300-1234567";
+const SEED_CUSTOMER_TYPE: &str = "retail";
+const SEED_CUSTOMER_BALANCE_CENTS: i32 = 5_000; // Rs 50.00 outstanding
+
 #[tokio::main]
 async fn main() {
     let _ = dotenvy::dotenv();
@@ -77,6 +89,23 @@ async fn main() {
     .await
     .expect("insert seed product");
 
+    // customers.name has no unique constraint either (see
+    // src-tauri/migrations/postgres/0006_customers.sql), so this uses the
+    // same `WHERE NOT EXISTS` idempotency pattern as the category seed above.
+    sqlx::query(
+        "INSERT INTO customers (name, phone, type, balance_cents, active)
+         SELECT $1, $2, $3, $4, true
+         WHERE NOT EXISTS (SELECT 1 FROM customers WHERE name = $1)",
+    )
+    .bind(SEED_CUSTOMER_NAME)
+    .bind(SEED_CUSTOMER_PHONE)
+    .bind(SEED_CUSTOMER_TYPE)
+    .bind(SEED_CUSTOMER_BALANCE_CENTS)
+    .execute(&pool)
+    .await
+    .expect("insert seed customer");
+
     println!("Seeded admin@novapos.test (see docs/plan for the dev password)");
     println!("Seeded category {SEED_CATEGORY_NAME:?} and product {SEED_PRODUCT_NAME:?} ({SEED_PRODUCT_SKU})");
+    println!("Seeded customer {SEED_CUSTOMER_NAME:?} with balance {SEED_CUSTOMER_BALANCE_CENTS} cents");
 }

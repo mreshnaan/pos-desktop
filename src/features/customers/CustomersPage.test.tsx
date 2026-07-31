@@ -56,8 +56,9 @@ describe("CustomersPage", () => {
     renderPage();
 
     // Open the detail dialog and switch to the Statement tab so its ledger
-    // query is mounted (active) for this customer, the same way a cashier
-    // would leave a customer's statement open while taking a payment.
+    // query is mounted (active) for this customer -- see the NOTE below on
+    // why keeping it mounted through the next step is test-only, not a real
+    // user flow.
     const user = userEvent.setup();
     await screen.findByText("Customer A");
     fireEvent.click(screen.getByText("View"));

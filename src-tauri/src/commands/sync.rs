@@ -71,6 +71,7 @@ pub(crate) async fn do_drain_and_push(local: &SqlitePool, remote: &PgPool) -> Re
             ("stock_movements", "upsert") => push_stock_movement_upsert(remote, &payload).await,
             ("customers", "upsert") => push_customer_upsert(remote, &entry.entity_id, &payload).await,
             ("customers", "balance_delta") => push_balance_delta(remote, &payload).await,
+            ("payments", "upsert") => push_payment_upsert(remote, &payload).await,
             ("ledger", "upsert") => push_ledger_upsert(remote, &payload).await,
             (table, op) => Err(format!(
                 "do_drain_and_push: unsupported table_name/op combination '{table}'/'{op}'"
@@ -324,6 +325,58 @@ async fn push_customer_upsert(remote: &PgPool, entity_id: &str, payload: &serde_
     .bind(notes)
     .bind(active)
     .bind(updated_at)
+    .execute(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// payments rows are append-only, exactly like stock_movements/ledger -- hence
+// ON CONFLICT (id) DO NOTHING rather than a full DO UPDATE. Critically, this
+// column list deliberately EXCLUDES applied_to_balance (left to its DEFAULT
+// false): applied_to_balance is a server-side-only field push_balance_delta
+// mutates independently as its idempotency marker (see that function below).
+// If this INSERT ever became an ON CONFLICT DO UPDATE that touched
+// applied_to_balance (directly, or implicitly via a full-column-list
+// `SET ... = excluded.*`), a re-delivery of this SAME outbox entry (e.g.
+// after a crash between Postgres commit and local outbox-row delete) could
+// silently reset the marker back to false and re-enable a double-application
+// of the balance delta -- undoing push_balance_delta's whole idempotency
+// mechanism. This mirrors push_stock_movement_upsert's ON CONFLICT DO NOTHING
+// reasoning exactly, with applied_to_balance in place of applied_to_stock.
+//
+// Also the fix for the Task 5 Critical finding: do_receive_payment used to
+// insert its `payments` row into LOCAL SQLite only, with no matching outbox
+// entry -- so the row never reached Postgres, push_balance_delta's marking
+// UPDATE matched zero rows (indistinguishable from "already applied"), and
+// the balance update was silently skipped while the outbox entry was deleted
+// as if it had succeeded. do_receive_payment now enqueues this "payments"/
+// "upsert" entry BEFORE its "customers"/"balance_delta" entry in the SAME
+// local transaction, guaranteeing (via do_drain_and_push's ascending-id push
+// order) that the payments row exists remotely before the delta that depends
+// on it -- exactly mirroring do_adjust_stock's stock_movements-before-
+// stock_delta ordering.
+async fn push_payment_upsert(remote: &PgPool, payload: &serde_json::Value) -> Result<(), String> {
+    let id = payload["id"].as_str().ok_or_else(|| "payments payload missing id".to_string())?;
+    let customer_id = payload["customerId"].as_str().ok_or_else(|| "payments payload missing customerId".to_string())?;
+    let sale_id = payload["saleId"].as_str();
+    let amount_cents = payload["amountCents"].as_i64().ok_or_else(|| "payments payload missing amountCents".to_string())?;
+    let method = payload["method"].as_str().ok_or_else(|| "payments payload missing method".to_string())?;
+    let date = payload["date"].as_str().ok_or_else(|| "payments payload missing date".to_string())?;
+    let received_by = payload["receivedBy"].as_str().ok_or_else(|| "payments payload missing receivedBy".to_string())?;
+
+    sqlx::query(
+        "INSERT INTO payments (id, customer_id, sale_id, amount_cents, method, date, received_by)
+         VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6::timestamptz, $7::uuid)
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(id)
+    .bind(customer_id)
+    .bind(sale_id)
+    .bind(amount_cents as i32)
+    .bind(method)
+    .bind(date)
+    .bind(received_by)
     .execute(remote)
     .await
     .map_err(|e| e.to_string())?;
@@ -1830,6 +1883,79 @@ mod sync_tests {
             .await
             .unwrap();
         assert_eq!(final_balance, 7500, "10000 - 2500 applied exactly ONCE despite the delta being pushed twice");
+
+        cleanup_customers(&remote).await;
+        sqlx::query("DELETE FROM users WHERE id = $1::uuid").bind(&user_id).execute(&remote).await.unwrap();
+    }
+
+    // Genuine end-to-end regression test for the Task 5 Critical finding:
+    // every OTHER test in this module either hand-inserts a `payments` row
+    // directly into Postgres (two_devices_receiving_payments_for_the_same_customer_both_land,
+    // push_balance_delta_is_idempotent_under_outbox_redelivery above) or calls
+    // push_balance_delta directly -- both bypass do_receive_payment entirely,
+    // masking the exact gap this test catches. This drives the REAL
+    // production path (do_create_customer -> do_receive_payment ->
+    // do_drain_and_push, nothing hand-inserted into remote `payments`) and
+    // asserts the remote customer's balance_cents actually reflects the
+    // payment. Before the fix (do_receive_payment enqueuing a "payments"/
+    // "upsert" outbox entry, and do_drain_and_push dispatching it via
+    // push_payment_upsert), this reproduced the reviewer's exact failure:
+    // remote_balance stayed at 10000 (unchanged) and remote_payments was 0,
+    // because push_balance_delta's marking UPDATE on payments.applied_to_balance
+    // matched zero rows (no matching payments row ever reached Postgres) --
+    // indistinguishable from "already applied on a prior run" -- so the delta
+    // was silently skipped and the outbox entry deleted as if it had
+    // succeeded.
+    #[tokio::test]
+    async fn receive_payment_end_to_end_drain_actually_updates_the_remote_balance() {
+        let _guard = categories_test_lock().lock().await;
+        let local = crate::db::test_helpers::setup_test_db().await;
+        let remote = test_remote_pool().await;
+        cleanup_customers(&remote).await;
+
+        let user_id = insert_test_user(&remote, "receive-payment-e2e-test@example.com").await;
+
+        let created = crate::commands::customers::do_create_customer(
+            &local, "End To End Customer".to_string(), "0770000000".to_string(), None, None,
+            "retail".to_string(), None,
+        )
+        .await
+        .unwrap();
+
+        // Push the customer's own "upsert" entry first so the row exists
+        // remotely, then seed both the local and remote balance to 10000 --
+        // push_customer_upsert deliberately never carries balance_cents (only
+        // balance_delta may ever change it), so this mirrors a customer that
+        // already has a running balance of 10000 from prior (already-synced)
+        // activity.
+        do_drain_and_push(&local, &remote).await.unwrap();
+        sqlx::query("UPDATE customers SET balance_cents = 10000 WHERE id = ?").bind(&created.id).execute(&local).await.unwrap();
+        sqlx::query("UPDATE customers SET balance_cents = 10000 WHERE id = $1::uuid").bind(&created.id).execute(&remote).await.unwrap();
+
+        // The real production call -- NOT a hand-inserted remote `payments`
+        // row -- exercising do_receive_payment's outbox-enqueue fix directly.
+        crate::commands::customers::do_receive_payment(
+            &local, created.id.clone(), 2500, "cash".to_string(), user_id.clone(),
+        )
+        .await
+        .unwrap();
+
+        let pushed = do_drain_and_push(&local, &remote).await.unwrap();
+        assert_eq!(pushed, 3, "the payment's payments upsert, ledger upsert, and balance_delta entries must all drain");
+
+        let (remote_balance,): (i32,) = sqlx::query_as("SELECT balance_cents FROM customers WHERE id = $1::uuid")
+            .bind(&created.id)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(remote_balance, 7500, "10000 - 2500 must actually land in Postgres, not stay unapplied at 10000");
+
+        let (remote_payments,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM payments WHERE customer_id = $1::uuid")
+            .bind(&created.id)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(remote_payments, 1, "the payments row itself must reach Postgres, not just its downstream ledger/delta effects");
 
         cleanup_customers(&remote).await;
         sqlx::query("DELETE FROM users WHERE id = $1::uuid").bind(&user_id).execute(&remote).await.unwrap();

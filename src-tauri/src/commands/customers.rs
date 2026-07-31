@@ -388,6 +388,30 @@ pub(crate) async fn do_receive_payment(
     .await
     .map_err(|e| e.to_string())?;
 
+    // This phase's do_receive_payment signature has no saleId parameter yet,
+    // so there is never a value to send -- following the same Option<String>
+    // convention do_create_customer/do_update_customer already use for
+    // nullable fields (e.g. email/address), this serializes to JSON null via
+    // serde_json's Option handling rather than a hand-rolled sentinel.
+    let sale_id: Option<String> = None;
+
+    // Enqueued BEFORE the "balance_delta" entry below (and therefore pushed
+    // to Postgres first, since do_drain_and_push pushes in ascending outbox
+    // id order): push_balance_delta's idempotency marker
+    // (payments.applied_to_balance) only works if a matching payments row
+    // already exists remotely, exactly mirroring how do_adjust_stock enqueues
+    // its stock_movements upsert before its stock_delta entry. Without this,
+    // the payment row never reaches Postgres, push_balance_delta's marking
+    // UPDATE matches zero rows, and the balance update is silently skipped
+    // while still being deleted from the outbox as if it had succeeded.
+    let payment_payload = json!({
+        "id": payment_id, "customerId": customer_id, "saleId": sale_id,
+        "amountCents": amount_cents, "method": method, "date": date, "receivedBy": received_by,
+    });
+    enqueue_outbox_tx(&mut tx, "payments", "upsert", &payment_id, &payment_payload)
+        .await
+        .map_err(|e| e.to_string())?;
+
     let ledger_id = uuid::Uuid::new_v4().to_string();
     let label = format!("Payment ({method})");
     sqlx::query(
@@ -647,7 +671,7 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn receive_payment_records_ledger_and_enqueues_two_outbox_entries() {
+    async fn receive_payment_records_ledger_and_enqueues_three_outbox_entries() {
         let pool = setup_test_db().await;
         let created = do_create_customer(
             &pool, "Tracked".to_string(), "0771234567".to_string(), None, None, "retail".to_string(), None,
@@ -665,16 +689,25 @@ mod tests {
         assert_eq!(amount, -1500);
         assert_eq!(label, "Payment (card)");
 
-        // create_customer's own "upsert" entry, plus receive_payment's two
-        // entries (ledger upsert + balance_delta).
+        // create_customer's own "upsert" entry, plus receive_payment's three
+        // entries (payments upsert + ledger upsert + balance_delta). The
+        // payments upsert is the Task 5 Critical-finding fix: without it, the
+        // payments row never reached Postgres and push_balance_delta's
+        // idempotency marker matched zero rows there.
         let (total_outbox,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM outbox").fetch_one(&pool).await.unwrap();
-        assert_eq!(total_outbox, 3);
+        assert_eq!(total_outbox, 4);
         let (delta_count,): (i64,) =
             sqlx::query_as("SELECT COUNT(*) FROM outbox WHERE table_name = 'customers' AND op = 'balance_delta'")
                 .fetch_one(&pool)
                 .await
                 .unwrap();
         assert_eq!(delta_count, 1);
+        let (payment_upsert_count,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM outbox WHERE table_name = 'payments' AND op = 'upsert'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(payment_upsert_count, 1);
     }
 
     #[tokio::test]

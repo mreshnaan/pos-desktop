@@ -191,6 +191,41 @@ describe("productsRepo (Tauri-backed)", () => {
     });
   });
 
+  // Fractional stock support (closing final-review Finding 5): qtyDelta must
+  // reach adjust_stock exactly as given -- no Math.round/parseInt/bitwise
+  // truncation -- since a weight-based unit (e.g. "kg") adjustment like
+  // "-2.5" must stay "-2.5", not collapse to "-2" or "-3".
+  it("adjustStock() forwards a fractional qtyDelta without rounding it", async () => {
+    invokeMock.mockResolvedValue(undefined);
+    await productsRepo.adjustStock("p1", -2.5, "Spoilage", "user-1");
+    expect(invokeMock).toHaveBeenCalledWith("adjust_stock", {
+      productId: "p1", qtyDelta: -2.5, note: "Spoilage", by: "user-1",
+    });
+  });
+
+  // Fractional stock support: a create's opening stock and its low-stock
+  // threshold must both survive save() -> create_product untouched. Only
+  // stockValueCents (money, cents) is ever rounded by save() -- stockQty and
+  // lowStockThreshold are quantities and must pass through exactly.
+  it("save() with id=null forwards a fractional initialStockQty/lowStockThreshold without rounding", async () => {
+    invokeMock.mockImplementation((command: string) => {
+      if (command === "get_remembered_user") return Promise.resolve("user-42");
+      return Promise.resolve(rustRow());
+    });
+
+    await productsRepo.save(null, {
+      name: "Rice (kg)", sku: "SKU-KG", categoryId: "c1", unit: "kg",
+      costPriceCents: 100, retailPriceCents: 200, wholesalePriceCents: 150,
+      stockQty: 10.25, lowStockThreshold: 1.5, stockValueCents: 999999, active: true,
+    } as never);
+
+    expect(invokeMock).toHaveBeenCalledWith("create_product", {
+      name: "Rice (kg)", sku: "SKU-KG", categoryId: "c1", unit: "kg",
+      costPriceCents: 100, retailPriceCents: 200, wholesalePriceCents: 150, lowStockThreshold: 1.5,
+      initialStockQty: 10.25, createdBy: "user-42",
+    });
+  });
+
   it("getTotalStockValue() calls invoke and returns the numeric total", async () => {
     invokeMock.mockResolvedValue(4200);
     const total = await productsRepo.getTotalStockValue();

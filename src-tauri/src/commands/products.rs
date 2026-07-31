@@ -9,7 +9,7 @@ use tauri::State;
 #[serde(rename_all = "camelCase")]
 pub struct ProductFilters {
     pub category_id: Option<String>,
-    pub max_stock: Option<i64>,
+    pub max_stock: Option<f64>,
 }
 
 /// Keyset-paginated cursor: the last row's sort value + id, JSON-encoded as an
@@ -51,7 +51,7 @@ pub(crate) async fn do_list_products(
         match after {
             Some(a) => {
                 let cursor = decode_cursor(&a)?;
-                let sort_value: i64 = cursor.sort_value.parse().map_err(|_| "invalid cursor sort_value".to_string())?;
+                let sort_value: f64 = cursor.sort_value.parse().map_err(|_| "invalid cursor sort_value".to_string())?;
                 let sql = format!(
                     "SELECT id, name, sku, category_id, unit, cost_price_cents, retail_price_cents,
                             wholesale_price_cents, stock_qty, low_stock_threshold, stock_value_cents, active, updated_at
@@ -209,8 +209,8 @@ pub(crate) async fn do_create_product(
     cost_price_cents: i64,
     retail_price_cents: i64,
     wholesale_price_cents: i64,
-    low_stock_threshold: i64,
-    initial_stock_qty: i64,
+    low_stock_threshold: f64,
+    initial_stock_qty: f64,
     created_by: String,
 ) -> Result<Product, String> {
     // Fail immediately, locally, with a clear message instead of letting a
@@ -273,7 +273,7 @@ pub(crate) async fn do_create_product(
     // movement's id for push_stock_delta's idempotency check). A zero opening
     // stock -- the common/default case, and what every pre-Fix-4 test
     // exercises -- enqueues neither, exactly matching today's behavior.
-    if initial_stock_qty != 0 {
+    if initial_stock_qty != 0.0 {
         let movement_id = uuid::Uuid::new_v4().to_string();
         let date = chrono::Utc::now().to_rfc3339();
         sqlx::query(
@@ -319,7 +319,7 @@ pub(crate) async fn do_update_product(
     cost_price_cents: i64,
     retail_price_cents: i64,
     wholesale_price_cents: i64,
-    low_stock_threshold: i64,
+    low_stock_threshold: f64,
     active: bool,
 ) -> Result<Product, String> {
     // Mirrors do_deactivate_product's existing pattern: without this, an
@@ -402,7 +402,7 @@ pub(crate) async fn do_deactivate_product(pool: &SqlitePool, id: String) -> Resu
 pub(crate) async fn do_adjust_stock(
     pool: &SqlitePool,
     product_id: String,
-    qty_delta: i64,
+    qty_delta: f64,
     note: String,
     by: String,
 ) -> Result<(), String> {
@@ -474,8 +474,8 @@ pub async fn create_product(
     cost_price_cents: i64,
     retail_price_cents: i64,
     wholesale_price_cents: i64,
-    low_stock_threshold: i64,
-    initial_stock_qty: i64,
+    low_stock_threshold: f64,
+    initial_stock_qty: f64,
     created_by: String,
 ) -> Result<Product, String> {
     do_create_product(
@@ -506,7 +506,7 @@ pub async fn update_product(
     cost_price_cents: i64,
     retail_price_cents: i64,
     wholesale_price_cents: i64,
-    low_stock_threshold: i64,
+    low_stock_threshold: f64,
     active: bool,
 ) -> Result<Product, String> {
     do_update_product(
@@ -534,7 +534,7 @@ pub async fn deactivate_product(pool: State<'_, SqlitePool>, id: String) -> Resu
 pub async fn adjust_stock(
     pool: State<'_, SqlitePool>,
     product_id: String,
-    qty_delta: i64,
+    qty_delta: f64,
     note: String,
     by: String,
 ) -> Result<(), String> {
@@ -567,7 +567,7 @@ mod tests {
     // this matches existing convention rather than inventing a new one.
     const TEST_CREATED_BY: &str = "user-1";
 
-    async fn insert_test_product(pool: &SqlitePool, name: &str, sku: &str, stock_qty: i64) -> String {
+    async fn insert_test_product(pool: &SqlitePool, name: &str, sku: &str, stock_qty: f64) -> String {
         insert_test_product_with_category(pool, name, sku, stock_qty, DEFAULT_TEST_CATEGORY_ID).await
     }
 
@@ -575,7 +575,7 @@ mod tests {
         pool: &SqlitePool,
         name: &str,
         sku: &str,
-        stock_qty: i64,
+        stock_qty: f64,
         category_id: &str,
     ) -> String {
         let id = Uuid::new_v4().to_string();
@@ -599,8 +599,8 @@ mod tests {
     #[tokio::test]
     async fn lists_active_products_ordered_by_name_with_pagination() {
         let pool = setup_test_db().await;
-        insert_test_product(&pool, "Grocery Item", "SKU-2", 10).await;
-        insert_test_product(&pool, "Beverage Item", "SKU-1", 10).await;
+        insert_test_product(&pool, "Grocery Item", "SKU-2", 10.0).await;
+        insert_test_product(&pool, "Beverage Item", "SKU-1", 10.0).await;
 
         let (page1, cursor) = do_list_products(&pool, ProductFilters { category_id: None, max_stock: None }, None, 1)
             .await
@@ -620,10 +620,10 @@ mod tests {
     #[tokio::test]
     async fn filters_by_max_stock_ordered_by_stock_qty() {
         let pool = setup_test_db().await;
-        insert_test_product(&pool, "High Stock", "SKU-H", 50).await;
-        insert_test_product(&pool, "Low Stock", "SKU-L", 2).await;
+        insert_test_product(&pool, "High Stock", "SKU-H", 50.0).await;
+        insert_test_product(&pool, "Low Stock", "SKU-L", 2.0).await;
 
-        let (page, _) = do_list_products(&pool, ProductFilters { category_id: None, max_stock: Some(10) }, None, 10)
+        let (page, _) = do_list_products(&pool, ProductFilters { category_id: None, max_stock: Some(10.0) }, None, 10)
             .await
             .unwrap();
 
@@ -634,8 +634,8 @@ mod tests {
     #[tokio::test]
     async fn search_by_name_matches_a_case_insensitive_prefix() {
         let pool = setup_test_db().await;
-        insert_test_product(&pool, "Blue Widget", "SKU-B", 1).await;
-        insert_test_product(&pool, "Red Widget", "SKU-R", 1).await;
+        insert_test_product(&pool, "Blue Widget", "SKU-B", 1.0).await;
+        insert_test_product(&pool, "Red Widget", "SKU-R", 1.0).await;
 
         let results = do_search_by_name(&pool, "blue".to_string(), 10).await.unwrap();
 
@@ -646,7 +646,7 @@ mod tests {
     #[tokio::test]
     async fn get_by_sku_finds_the_matching_product() {
         let pool = setup_test_db().await;
-        insert_test_product(&pool, "Findable", "SKU-FIND", 1).await;
+        insert_test_product(&pool, "Findable", "SKU-FIND", 1.0).await;
 
         let found = do_get_by_sku(&pool, "SKU-FIND".to_string()).await.unwrap();
 
@@ -663,7 +663,7 @@ mod tests {
     #[tokio::test]
     async fn get_product_finds_the_matching_product_by_id() {
         let pool = setup_test_db().await;
-        let id = insert_test_product(&pool, "Findable By Id", "SKU-ID", 1).await;
+        let id = insert_test_product(&pool, "Findable By Id", "SKU-ID", 1.0).await;
 
         let found = do_get_product(&pool, id).await.unwrap();
 
@@ -680,8 +680,8 @@ mod tests {
     #[tokio::test]
     async fn filters_by_category_id_returns_only_matching_category_products() {
         let pool = setup_test_db().await;
-        insert_test_product_with_category(&pool, "Category A Item", "SKU-CA", 10, "cat-a").await;
-        insert_test_product_with_category(&pool, "Category B Item", "SKU-CB", 10, "cat-b").await;
+        insert_test_product_with_category(&pool, "Category A Item", "SKU-CA", 10.0, "cat-a").await;
+        insert_test_product_with_category(&pool, "Category B Item", "SKU-CB", 10.0, "cat-b").await;
 
         let (page, cursor) = do_list_products(
             &pool,
@@ -709,14 +709,14 @@ mod tests {
             100,
             200,
             150,
-            5,
-            0,
+            5.0,
+            0.0,
             TEST_CREATED_BY.to_string(),
         )
         .await
         .unwrap();
 
-        assert_eq!(product.stock_qty, 0);
+        assert_eq!(product.stock_qty, 0.0);
         assert_eq!(product.name, "New Product");
 
         let (total_outbox,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM outbox").fetch_one(&pool).await.unwrap();
@@ -757,23 +757,23 @@ mod tests {
             100,
             200,
             150,
-            5,
-            20,
+            5.0,
+            20.0,
             TEST_CREATED_BY.to_string(),
         )
         .await
         .unwrap();
 
-        assert_eq!(product.stock_qty, 20, "opening stock must land directly in the local INSERT");
+        assert_eq!(product.stock_qty, 20.0, "opening stock must land directly in the local INSERT");
 
-        let (movement_kind, movement_delta, movement_note, movement_by): (String, i64, String, String) =
+        let (movement_kind, movement_delta, movement_note, movement_by): (String, f64, String, String) =
             sqlx::query_as("SELECT kind, qty_delta, note, by FROM stock_movements WHERE product_id = ?")
                 .bind(&product.id)
                 .fetch_one(&pool)
                 .await
                 .unwrap();
         assert_eq!(movement_kind, "adjustment");
-        assert_eq!(movement_delta, 20);
+        assert_eq!(movement_delta, 20.0);
         assert_eq!(movement_note, "Opening stock");
         assert_eq!(movement_by, TEST_CREATED_BY);
 
@@ -804,14 +804,14 @@ mod tests {
         let pool = setup_test_db().await;
         do_create_product(
             &pool, "First".to_string(), "DUP".to_string(), "cat-1".to_string(), "pcs".to_string(),
-            100, 200, 150, 5, 0, TEST_CREATED_BY.to_string(),
+            100, 200, 150, 5.0, 0.0, TEST_CREATED_BY.to_string(),
         )
         .await
         .unwrap();
 
         let second = do_create_product(
             &pool, "Second".to_string(), "DUP".to_string(), "cat-1".to_string(), "pcs".to_string(),
-            100, 200, 150, 5, 0, TEST_CREATED_BY.to_string(),
+            100, 200, 150, 5.0, 0.0, TEST_CREATED_BY.to_string(),
         )
         .await;
 
@@ -837,8 +837,8 @@ mod tests {
             100,
             200,
             150,
-            5,
-            0,
+            5.0,
+            0.0,
             TEST_CREATED_BY.to_string(),
         )
         .await
@@ -855,14 +855,14 @@ mod tests {
             100,
             200,
             150,
-            5,
+            5.0,
             true,
         )
         .await
         .unwrap();
 
         assert_eq!(updated.name, "Renamed");
-        assert_eq!(updated.stock_qty, 42, "update_product's own UPDATE statement never touches stock_qty");
+        assert_eq!(updated.stock_qty, 42.0, "update_product's own UPDATE statement never touches stock_qty");
     }
 
     #[tokio::test]
@@ -877,8 +877,8 @@ mod tests {
             100,
             200,
             150,
-            5,
-            0,
+            5.0,
+            0.0,
             TEST_CREATED_BY.to_string(),
         )
         .await
@@ -904,8 +904,8 @@ mod tests {
             100,
             200,
             150,
-            5,
-            0,
+            5.0,
+            0.0,
             TEST_CREATED_BY.to_string(),
         )
         .await
@@ -920,7 +920,7 @@ mod tests {
             100,
             200,
             150,
-            5,
+            5.0,
             true,
         )
         .await
@@ -939,13 +939,13 @@ mod tests {
         let pool = setup_test_db().await;
         let created = do_create_product(
             &pool, "Adjustable".to_string(), "SKU-ADJ".to_string(), "cat-1".to_string(), "pcs".to_string(),
-            100, 200, 150, 5, 0, TEST_CREATED_BY.to_string(),
+            100, 200, 150, 5.0, 0.0, TEST_CREATED_BY.to_string(),
         ).await.unwrap();
 
-        do_adjust_stock(&pool, created.id.clone(), -3, "Damaged".to_string(), "user-1".to_string()).await.unwrap();
+        do_adjust_stock(&pool, created.id.clone(), -3.0, "Damaged".to_string(), "user-1".to_string()).await.unwrap();
 
         let after = do_get_product(&pool, created.id).await.unwrap().unwrap();
-        assert_eq!(after.stock_qty, -3);
+        assert_eq!(after.stock_qty, -3.0);
     }
 
     #[tokio::test]
@@ -953,12 +953,12 @@ mod tests {
         let pool = setup_test_db().await;
         let created = do_create_product(
             &pool, "Tracked".to_string(), "SKU-TRK".to_string(), "cat-1".to_string(), "pcs".to_string(),
-            100, 200, 150, 5, 0, TEST_CREATED_BY.to_string(),
+            100, 200, 150, 5.0, 0.0, TEST_CREATED_BY.to_string(),
         ).await.unwrap();
 
-        do_adjust_stock(&pool, created.id.clone(), 10, "Restock".to_string(), "user-1".to_string()).await.unwrap();
+        do_adjust_stock(&pool, created.id.clone(), 10.0, "Restock".to_string(), "user-1".to_string()).await.unwrap();
 
-        let (movement_kind, movement_delta, movement_note): (String, i64, String) = sqlx::query_as(
+        let (movement_kind, movement_delta, movement_note): (String, f64, String) = sqlx::query_as(
             "SELECT kind, qty_delta, note FROM stock_movements WHERE product_id = ?",
         )
         .bind(&created.id)
@@ -966,7 +966,7 @@ mod tests {
         .await
         .unwrap();
         assert_eq!(movement_kind, "adjustment");
-        assert_eq!(movement_delta, 10);
+        assert_eq!(movement_delta, 10.0);
         assert_eq!(movement_note, "Restock");
 
         // create_product's own "upsert" entry, plus this adjust_stock's two
@@ -995,22 +995,57 @@ mod tests {
         }))
         .unwrap();
         assert_eq!(filters.category_id, Some("cat-a".to_string()));
-        assert_eq!(filters.max_stock, Some(5));
+        assert_eq!(filters.max_stock, Some(5.0));
     }
 
     #[tokio::test]
     async fn get_total_stock_value_sums_active_products_generated_column() {
         let pool = setup_test_db().await;
         let p1 = do_create_product(
-            &pool, "A".to_string(), "SKU-A".to_string(), "cat-1".to_string(), "pcs".to_string(), 100, 200, 150, 1,
-            0, TEST_CREATED_BY.to_string(),
+            &pool, "A".to_string(), "SKU-A".to_string(), "cat-1".to_string(), "pcs".to_string(), 100, 200, 150, 1.0,
+            0.0, TEST_CREATED_BY.to_string(),
         )
         .await
         .unwrap();
-        do_adjust_stock(&pool, p1.id, 5, "seed".to_string(), "user-1".to_string()).await.unwrap(); // stock_value_cents = 5 * 100 = 500
+        do_adjust_stock(&pool, p1.id, 5.0, "seed".to_string(), "user-1".to_string()).await.unwrap(); // stock_value_cents = 5 * 100 = 500
 
         let total = do_get_total_stock_value(&pool).await.unwrap();
 
         assert_eq!(total, 500);
+    }
+
+    // Proves fractional stock quantities round-trip exactly through the local
+    // SQLite layer end-to-end: create a product with a fractional opening
+    // stock (weight-based unit, e.g. "kg"), adjust it by a fractional delta,
+    // and assert the resulting Product.stock_qty reflects the exact fraction
+    // -- not truncated to a whole number the way the pre-migration i64 column
+    // would have silently done. f64 in Rust and SQLite's `real` column are
+    // both IEEE 754 double-precision, so simple decimal values like 2.5/1.25
+    // round-trip exactly (no representable-precision loss to worry about).
+    #[tokio::test]
+    async fn adjust_stock_round_trips_a_fractional_quantity_exactly() {
+        let pool = setup_test_db().await;
+        let created = do_create_product(
+            &pool, "Rice (kg)".to_string(), "SKU-KG".to_string(), "cat-1".to_string(), "kg".to_string(),
+            100, 200, 150, 1.5, 10.25, TEST_CREATED_BY.to_string(),
+        )
+        .await
+        .unwrap();
+        assert_eq!(created.stock_qty, 10.25, "fractional opening stock must land exactly, not truncated");
+
+        do_adjust_stock(&pool, created.id.clone(), 2.5, "Fractional restock".to_string(), "user-1".to_string())
+            .await
+            .unwrap();
+
+        let after = do_get_product(&pool, created.id.clone()).await.unwrap().unwrap();
+        assert_eq!(after.stock_qty, 12.75, "10.25 + 2.5 = 12.75 exactly, not rounded/truncated to a whole number");
+
+        let (movement_delta,): (f64,) =
+            sqlx::query_as("SELECT qty_delta FROM stock_movements WHERE product_id = ? AND note = 'Fractional restock'")
+                .bind(&created.id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(movement_delta, 2.5, "the stock_movements audit row must also preserve the exact fraction");
     }
 }

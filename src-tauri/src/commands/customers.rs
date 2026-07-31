@@ -333,4 +333,35 @@ mod tests {
         assert_eq!(page2[0].label, "Older");
         assert!(cursor2.is_none());
     }
+
+    #[tokio::test]
+    async fn get_customer_finds_the_matching_customer_by_id() {
+        let pool = setup_test_db().await;
+        let id = insert_test_customer(&pool, "Findable By Id", DEFAULT_TYPE, 0).await;
+
+        let found = do_get_customer(&pool, id).await.unwrap();
+
+        assert_eq!(found.unwrap().name, "Findable By Id");
+    }
+
+    #[tokio::test]
+    async fn get_customer_returns_none_for_an_unknown_id() {
+        let pool = setup_test_db().await;
+        let found = do_get_customer(&pool, Uuid::new_v4().to_string()).await.unwrap();
+        assert!(found.is_none());
+    }
+
+    #[tokio::test]
+    async fn list_customers_with_dues_returns_only_customers_with_a_positive_balance_ordered_descending() {
+        let pool = setup_test_db().await;
+        insert_test_customer(&pool, "Small Debt", DEFAULT_TYPE, 500).await;
+        insert_test_customer(&pool, "Big Debt", DEFAULT_TYPE, 5000).await;
+        insert_test_customer(&pool, "No Debt", DEFAULT_TYPE, 0).await;
+
+        let page = do_list_customers_with_dues(&pool, 10).await.unwrap();
+
+        assert_eq!(page.len(), 2);
+        assert_eq!(page[0].name, "Big Debt");
+        assert_eq!(page[1].name, "Small Debt");
+    }
 }

@@ -417,12 +417,17 @@ async fn push_balance_delta(remote: &PgPool, payload: &serde_json::Value) -> Res
     let customer_id = payload["customerId"].as_str().ok_or_else(|| "balance_delta payload missing customerId".to_string())?;
     let delta = payload["delta"].as_i64().ok_or_else(|| "balance_delta payload missing delta".to_string())?;
 
-    let (marker_table, marker_id): (&str, &str) = if let Some(payment_id) = payload["paymentId"].as_str() {
-        ("payments", payment_id)
-    } else if let Some(sale_id) = payload["saleId"].as_str() {
-        ("sales", sale_id)
-    } else {
-        return Err("balance_delta payload missing both paymentId and saleId -- exactly one marker source is required".to_string());
+    let payment_id = payload["paymentId"].as_str();
+    let sale_id = payload["saleId"].as_str();
+    let (marker_table, marker_id): (&str, &str) = match (payment_id, sale_id) {
+        (Some(p), None) => ("payments", p),
+        (None, Some(s)) => ("sales", s),
+        (Some(_), Some(_)) => {
+            return Err("balance_delta payload has both paymentId and saleId -- exactly one marker source is required".to_string());
+        }
+        (None, None) => {
+            return Err("balance_delta payload missing both paymentId and saleId -- exactly one marker source is required".to_string());
+        }
     };
 
     let sql = format!(
@@ -488,6 +493,20 @@ async fn push_ledger_upsert(remote: &PgPool, payload: &serde_json::Value) -> Res
 // (see do_commit_sale, Task 3). A sale is created once and never edited
 // after the fact by this codebase, so ON CONFLICT (id) DO NOTHING is
 // appropriate, mirroring push_payment_upsert/push_stock_movement_upsert.
+//
+// Review Fix (Task 5 Important finding): the `sales` INSERT and every
+// `sale_lines` INSERT below used to be separate, un-transacted statements
+// against `remote` -- a peer device's pull_and_apply, racing in the narrow
+// window between the sale row committing and its lines committing, could
+// read the sale with zero or partial lines. Because pull_sales only
+// re-fetches lines the FIRST time it sees a given sale locally
+// (`rows_affected() == 1` on that device's own local insert -- see
+// pull_sales below), that peer would never backfill the missing lines on a
+// later pull either. Wrapping the sale row and all its lines in one Postgres
+// transaction (`remote.begin()` / `.execute(&mut *tx)` / `tx.commit()`,
+// mirroring do_commit_sale's own transactional shape in commands/sales.rs)
+// guarantees any peer's pull always observes either the complete sale or
+// nothing at all. See push_sale_upsert_pushes_the_sale_and_all_its_lines_together below.
 async fn push_sale_upsert(remote: &PgPool, entity_id: &str, payload: &serde_json::Value) -> Result<(), String> {
     let invoice_no = payload["invoiceNo"].as_str().ok_or_else(|| "sales payload missing invoiceNo".to_string())?;
     let sale_type = payload["type"].as_str().ok_or_else(|| "sales payload missing type".to_string())?;
@@ -510,6 +529,8 @@ async fn push_sale_upsert(remote: &PgPool, entity_id: &str, payload: &serde_json
     let date = payload["date"].as_str().ok_or_else(|| "sales payload missing date".to_string())?;
     let lines = payload["lines"].as_array().ok_or_else(|| "sales payload missing lines".to_string())?;
 
+    let mut tx = remote.begin().await.map_err(|e| e.to_string())?;
+
     sqlx::query(
         "INSERT INTO sales (id, invoice_no, type, customer_id, customer_name, invoice_discount_kind,
             invoice_discount_value, subtotal_cents, line_discount_cents, invoice_discount_cents,
@@ -523,7 +544,7 @@ async fn push_sale_upsert(remote: &PgPool, entity_id: &str, payload: &serde_json
     .bind(line_discount_cents as i32).bind(invoice_discount_cents as i32).bind(discount_total_cents as i32)
     .bind(tax_rate_pct).bind(tax_cents as i32).bind(grand_total_cents as i32).bind(paid_cents as i32)
     .bind(balance_cents as i32).bind(payment_method).bind(status).bind(cashier_id).bind(date)
-    .execute(remote)
+    .execute(&mut *tx)
     .await
     .map_err(|e| e.to_string())?;
 
@@ -545,10 +566,12 @@ async fn push_sale_upsert(remote: &PgPool, entity_id: &str, payload: &serde_json
         )
         .bind(line_id).bind(entity_id).bind(product_id).bind(name).bind(qty)
         .bind(unit_price_cents as i32).bind(unit_cost_cents as i32).bind(discount_kind).bind(discount_value)
-        .execute(remote)
+        .execute(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
     }
+
+    tx.commit().await.map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -1145,6 +1168,18 @@ struct SalePullRow {
 // field -- same shape as pull_ledger/pull_stock_movements. Lines are pulled
 // alongside their parent sale in the same pass (a sale and its lines are
 // always written/read together, never independently).
+//
+// Review Fix (Task 5 Important finding): the per-sale `sales` INSERT and its
+// `sale_lines` INSERTs below used to be separate, un-transacted (autocommitting)
+// statements against `local`. If the process crashed (or a line insert
+// errored) between the sale committing and its lines committing, the sale
+// would exist locally with no lines -- and because the `rows_affected() == 0`
+// check just below only re-fetches lines the FIRST time a sale is inserted
+// locally, a retry would see the sale row already present, skip it, and never
+// backfill the missing lines, ever. Wrapping each sale's local INSERT and all
+// its sale_lines INSERTs in one SQLite transaction (`local.begin()` /
+// `.execute(&mut *tx)` / `tx.commit()` per sale) guarantees a sale is only
+// ever locally visible together with all of its lines.
 async fn pull_sales(local: &SqlitePool, remote: &PgPool) -> Result<usize, String> {
     let cursor: Option<(String,)> = sqlx::query_as("SELECT value FROM sync_state WHERE key = ?")
         .bind(SALES_CURSOR_KEY)
@@ -1178,6 +1213,22 @@ async fn pull_sales(local: &SqlitePool, remote: &PgPool) -> Result<usize, String
             latest = row.date;
         }
 
+        // Lines are fetched from remote BEFORE the local transaction opens --
+        // remote is a separate pool/connection from local, so there is nothing
+        // to gain by delaying this read, and it keeps the local transaction as
+        // short as possible.
+        let lines: Vec<SaleLinePullRow> = sqlx::query_as(
+            "SELECT id::text, sale_id::text, product_id::text, name, qty, unit_price_cents, unit_cost_cents,
+                    discount_kind, discount_value
+             FROM sale_lines WHERE sale_id = $1",
+        )
+        .bind(&row.id)
+        .fetch_all(remote)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        let mut tx = local.begin().await.map_err(|e| e.to_string())?;
+
         let result = sqlx::query(
             "INSERT INTO sales (id, invoice_no, type, customer_id, customer_name, invoice_discount_kind,
                 invoice_discount_value, subtotal_cents, line_discount_cents, invoice_discount_cents,
@@ -1192,24 +1243,19 @@ async fn pull_sales(local: &SqlitePool, remote: &PgPool) -> Result<usize, String
         .bind(row.discount_total_cents as i64).bind(row.tax_rate_pct).bind(row.tax_cents as i64)
         .bind(row.grand_total_cents as i64).bind(row.paid_cents as i64).bind(row.balance_cents as i64)
         .bind(&row.payment_method).bind(&row.status).bind(&row.cashier_id).bind(row.date.to_rfc3339())
-        .execute(local)
+        .execute(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
 
         if result.rows_affected() == 0 {
-            continue; // already have this sale locally (e.g. it's the device that created it)
+            // already have this sale locally (e.g. it's the device that
+            // created it) -- nothing to commit, but still release the
+            // transaction cleanly rather than leaving it open.
+            tx.commit().await.map_err(|e| e.to_string())?;
+            continue;
         }
         applied += 1;
 
-        let lines: Vec<SaleLinePullRow> = sqlx::query_as(
-            "SELECT id::text, sale_id::text, product_id::text, name, qty, unit_price_cents, unit_cost_cents,
-                    discount_kind, discount_value
-             FROM sale_lines WHERE sale_id = $1",
-        )
-        .bind(&row.id)
-        .fetch_all(remote)
-        .await
-        .map_err(|e| e.to_string())?;
         for l in &lines {
             sqlx::query(
                 "INSERT INTO sale_lines (id, sale_id, product_id, name, qty, unit_price_cents, unit_cost_cents,
@@ -1219,10 +1265,12 @@ async fn pull_sales(local: &SqlitePool, remote: &PgPool) -> Result<usize, String
             )
             .bind(&l.id).bind(&l.sale_id).bind(&l.product_id).bind(&l.name).bind(l.qty)
             .bind(l.unit_price_cents as i64).bind(l.unit_cost_cents as i64).bind(&l.discount_kind).bind(l.discount_value)
-            .execute(local)
+            .execute(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
         }
+
+        tx.commit().await.map_err(|e| e.to_string())?;
     }
 
     sqlx::query("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
@@ -1287,6 +1335,14 @@ mod sync_tests {
         sqlx::query("DELETE FROM ledger").execute(pool).await.unwrap();
         sqlx::query("DELETE FROM payments").execute(pool).await.unwrap();
         sqlx::query("DELETE FROM customers").execute(pool).await.unwrap();
+    }
+
+    // sale_lines references sales (and both reference customers/products), so
+    // this must run BEFORE cleanup_customers/cleanup_products in any test that
+    // uses all three.
+    async fn cleanup_sales(pool: &PgPool) {
+        sqlx::query("DELETE FROM sale_lines").execute(pool).await.unwrap();
+        sqlx::query("DELETE FROM sales").execute(pool).await.unwrap();
     }
 
     // stock_movements.by REFERENCES users(id), so any test that inserts a
@@ -2117,6 +2173,29 @@ mod sync_tests {
         sqlx::query("DELETE FROM users WHERE id = $1::uuid").bind(&user_id).execute(&remote).await.unwrap();
     }
 
+    // Regression test for the Task 5 review's Important finding: push_balance_delta's
+    // own comment says a payload with both paymentId and saleId present "must
+    // fail loudly rather than guess", but the original if/else-if chain just
+    // silently preferred paymentId whenever both were present, never detecting
+    // that case. This proves a payload carrying BOTH markers is rejected --
+    // and, since the rejection happens before any query runs (both `.as_str()`
+    // reads happen before the match), no `test_remote_pool()` query setup is
+    // needed beyond obtaining the pool itself.
+    #[tokio::test]
+    async fn push_balance_delta_rejects_a_payload_with_both_payment_id_and_sale_id() {
+        let remote = test_remote_pool().await;
+        let payload = serde_json::json!({
+            "customerId": uuid::Uuid::new_v4().to_string(),
+            "delta": 100,
+            "paymentId": uuid::Uuid::new_v4().to_string(),
+            "saleId": uuid::Uuid::new_v4().to_string(),
+        });
+
+        let result = push_balance_delta(&remote, &payload).await;
+
+        assert!(result.is_err(), "a payload carrying both markers must be rejected, not silently resolved to one");
+    }
+
     // Genuine end-to-end regression test for the Task 5 Critical finding:
     // every OTHER test in this module either hand-inserts a `payments` row
     // directly into Postgres (two_devices_receiving_payments_for_the_same_customer_both_land,
@@ -2214,5 +2293,110 @@ mod sync_tests {
         assert_eq!(name, "Remote Only Customer");
 
         cleanup_customers(&remote).await;
+    }
+
+    // Regression test for the Task 5 review's other Important finding:
+    // push_sale_upsert used to issue the `sales` INSERT and each `sale_lines`
+    // INSERT as separate, un-transacted statements against `remote`. This
+    // drives the real production path (do_commit_sale -> do_drain_and_push,
+    // nothing hand-inserted into remote) with a 2-line sale and asserts BOTH
+    // the sale row AND all its sale_lines rows land in Postgres. This does not
+    // prove atomicity under a genuine race (not practical in a unit test), but
+    // it is a real regression test that the now-multi-statement write still
+    // produces a complete result end to end.
+    #[tokio::test]
+    async fn push_sale_upsert_pushes_the_sale_and_all_its_lines_together() {
+        let _guard = categories_test_lock().lock().await;
+        let local = crate::db::test_helpers::setup_test_db().await;
+        let remote = test_remote_pool().await;
+        cleanup_sales(&remote).await;
+        cleanup_products(&remote).await;
+        cleanup_customers(&remote).await;
+
+        let user_id = insert_test_user(&remote, "sale-line-integrity-test@example.com").await;
+
+        let category = do_create_category(&local, "Line Integrity Category".to_string(), 1).await.unwrap();
+        let product = crate::commands::products::do_create_product(
+            &local, "Line Integrity Product".to_string(), "SKU-LINE-INTEGRITY".to_string(), category.id.clone(),
+            "pcs".to_string(), 300, 500, 400, 5.0, 0.0, user_id.clone(),
+        )
+        .await
+        .unwrap();
+        let customer = crate::commands::customers::do_create_customer(
+            &local, "Line Integrity Customer".to_string(), "0771111111".to_string(), None, None,
+            "retail".to_string(), None,
+        )
+        .await
+        .unwrap();
+
+        // Push the category/product/customer to Postgres first so the sale's
+        // and sale_lines' own foreign keys (customer_id, product_id) resolve
+        // when the sale itself is pushed below.
+        do_drain_and_push(&local, &remote).await.unwrap();
+
+        let input = crate::commands::sales::CommitSaleInput {
+            invoice_no: "INV-LINE-INTEGRITY-1".to_string(),
+            sale_type: "retail".to_string(),
+            customer_id: Some(customer.id.clone()),
+            customer_name: Some(customer.name.clone()),
+            lines: vec![
+                crate::commands::sales::CommitSaleLine {
+                    product_id: product.id.clone(),
+                    name: product.name.clone(),
+                    qty: 2.0,
+                    unit_price_cents: 1000,
+                    unit_cost_cents: 600,
+                    discount_kind: None,
+                    discount_value: None,
+                },
+                crate::commands::sales::CommitSaleLine {
+                    product_id: product.id.clone(),
+                    name: product.name.clone(),
+                    qty: 1.0,
+                    unit_price_cents: 500,
+                    unit_cost_cents: 300,
+                    discount_kind: None,
+                    discount_value: None,
+                },
+            ],
+            invoice_discount_kind: None,
+            invoice_discount_value: None,
+            subtotal_cents: 2500,
+            line_discount_cents: 0,
+            invoice_discount_cents: 0,
+            discount_total_cents: 0,
+            tax_rate_pct: None,
+            tax_cents: 0,
+            grand_total_cents: 2500,
+            paid_cents: 2500,
+            balance_cents: 0,
+            payment_method: "cash".to_string(),
+            status: "paid".to_string(),
+            cashier_id: user_id.clone(),
+        };
+
+        let committed = crate::commands::sales::do_commit_sale(&local, input).await.unwrap();
+        assert_eq!(committed.lines.len(), 2);
+
+        do_drain_and_push(&local, &remote).await.unwrap();
+
+        let (remote_sale_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM sales WHERE id = $1::uuid")
+            .bind(&committed.sale.id)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(remote_sale_count, 1, "the sale row itself must reach Postgres");
+
+        let (remote_line_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM sale_lines WHERE sale_id = $1::uuid")
+            .bind(&committed.sale.id)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(remote_line_count, 2, "both sale_lines rows must reach Postgres alongside the sale, not zero/partial");
+
+        cleanup_sales(&remote).await;
+        cleanup_products(&remote).await;
+        cleanup_customers(&remote).await;
+        sqlx::query("DELETE FROM users WHERE id = $1::uuid").bind(&user_id).execute(&remote).await.unwrap();
     }
 }

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -35,9 +36,22 @@ export function CustomerFormDialog({
 }) {
   const form = useForm<Omit<CustomerDoc, "nameLower">>({
     resolver: zodResolver(customerSchema.omit({ nameLower: true })),
-    values: editing ?? EMPTY,
+    defaultValues: EMPTY,
   });
   const err = form.formState.errors;
+
+  // `defaultValues` only seeds the form once, on mount -- this dialog stays
+  // mounted across different customers (CustomersPage.tsx renders it once
+  // and toggles `open`/`editing`), so without an explicit reset here a
+  // previously-typed (or previously-discarded) customer's fields stay
+  // showing indefinitely and could be silently resubmitted as a duplicate,
+  // or a stale edit could overwrite a later refetch of the same customer.
+  useEffect(() => {
+    if (open) {
+      form.reset(editing ?? EMPTY);
+    }
+    // form.reset is stable across renders and intentionally omitted from the deps.
+  }, [open, editing?.id]);
 
   async function onSubmit(data: Omit<CustomerDoc, "nameLower">) {
     try {

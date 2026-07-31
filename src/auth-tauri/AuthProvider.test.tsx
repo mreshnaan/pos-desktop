@@ -15,6 +15,7 @@ function TestConsumer() {
 describe("AuthProvider (Tauri-backed)", () => {
   beforeEach(() => {
     invokeMock.mockReset();
+    localStorage.clear();
   });
 
   it("shows signed-out state when no user is remembered", async () => {
@@ -37,6 +38,7 @@ describe("AuthProvider (Tauri-backed)", () => {
       if (cmd === "get_remembered_user") return Promise.resolve(null);
       if (cmd === "login") return Promise.resolve({ id: "u1", name: "Admin", role: "admin", active: true });
       if (cmd === "remember_user") return Promise.resolve(undefined);
+      if (cmd === "claim_device_code") return Promise.resolve("A");
       throw new Error(`unexpected invoke: ${cmd}`);
     });
 

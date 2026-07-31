@@ -49,6 +49,23 @@ export default defineConfig({
               find: "@/data/repositories/ledger",
               replacement: path.resolve(__dirname, "src/data/repositories-tauri/ledger.ts"),
             },
+            // src/features/pos/PosPage.tsx and src/features/invoices/InvoicesPage.tsx
+            // (real, unmodified feature code) import salesRepo/settingsRepo from
+            // these Firestore-backed paths -- same "zero changes to feature code"
+            // swap as the aliases above, redirecting to the Tauri/SQLite-backed
+            // repos instead. `devices` has no alias entry here: nothing under
+            // src/features/ imports "@/data/repositories/devices" directly, it's
+            // only ever reached indirectly via AuthProvider, and auth-tauri/
+            // AuthProvider.tsx (below) imports the Tauri devices repo directly by
+            // its real path, not through an aliased Firestore-shaped specifier.
+            {
+              find: "@/data/repositories/sales",
+              replacement: path.resolve(__dirname, "src/data/repositories-tauri/sales.ts"),
+            },
+            {
+              find: "@/data/repositories/settings",
+              replacement: path.resolve(__dirname, "src/data/repositories-tauri/settings.ts"),
+            },
             // src/features/products/{ProductsPage,StockAdjustDialog}.tsx (real,
             // unmodified feature code) import `useAuth` from "@/auth/AuthProvider"
             // — the Firebase-backed module — for the `isAdmin`/`uid` fields.

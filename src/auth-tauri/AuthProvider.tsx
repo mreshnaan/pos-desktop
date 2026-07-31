@@ -1,5 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { devicesRepo } from "@/data/repositories-tauri/devices";
 
 interface CurrentUser {
   id: string;
@@ -53,6 +54,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
       const loggedIn = await invoke<CurrentUser>("login", { email, password });
       await invoke("remember_user", { userId: loggedIn.id });
       setUser(loggedIn);
+      if (loggedIn.active) void devicesRepo.getDeviceCode(); // ensure device code exists early
     },
     async signOutUser() {
       await invoke("forget_user");

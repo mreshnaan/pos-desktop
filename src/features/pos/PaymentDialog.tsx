@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { changeDue } from "@/domain/sale";
 import type { Cents } from "@/domain/money";
 import { Button } from "@/components/ui/button";
@@ -23,6 +23,20 @@ export function PaymentDialog({
 }) {
   const [method, setMethod] = useState<PaymentResult["method"]>("cash");
   const [tendered, setTendered] = useState<Cents>(0);
+
+  // This dialog stays mounted for the whole POS session (PosPage.tsx toggles
+  // `open` rather than remounting it), so without an explicit reset here a
+  // previous sale's method/tendered amount stays showing indefinitely -- a
+  // CREDIT selection could be silently reused for the next (cash) sale, or a
+  // stale tendered amount could show a change-due figure for money never
+  // actually handed over on this sale.
+  useEffect(() => {
+    if (open) {
+      setMethod("cash");
+      setTendered(0);
+    }
+  }, [open]);
+
   const change = changeDue(grandTotalCents, tendered);
   const paid = method === "credit" ? 0 : Math.min(tendered, grandTotalCents);
   const canConfirm = hasCustomer && (method === "credit" ? true : tendered > 0);

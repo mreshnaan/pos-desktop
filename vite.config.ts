@@ -78,11 +78,13 @@ export default defineConfig({
             // src/auth/AuthProvider.test.tsx and src/auth-tauri/AuthProvider.test.tsx
             // both do, imported from their own tests, not just LoginPage.tsx/
             // RequireRole.tsx) -- Vite aliases match specifier text globally, not
-            // per-importing-directory. This is harmless in practice: no npm script
-            // in this project (`test`, `test:watch`, `test:int`, `test:rules`) ever
-            // sets NOVAPOS_TARGET=tauri, so this alias is never active during a
-            // normal test run -- it only applies to the real `dev:tauri`/
-            // `build:tauri` scripts, where no such test files are ever bundled.
+            // per-importing-directory. This is harmless in practice: none of the
+            // plain-suite npm scripts (`test`, `test:watch`, `test:int`,
+            // `test:rules`) ever set NOVAPOS_TARGET=tauri, so this alias is never
+            // active during a normal test run -- it only applies to the real
+            // `dev:tauri`/`build:tauri` scripts, plus the dedicated `test:tauri`
+            // script (src/app-tauri/tauriAlias.test.tsx), which exists specifically
+            // to give this alias real regression coverage.
             {
               find: "./AuthProvider",
               replacement: path.resolve(__dirname, "src/auth-tauri/AuthProvider.tsx"),

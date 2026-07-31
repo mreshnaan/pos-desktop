@@ -49,6 +49,9 @@ pub fn run() {
             commands::customers::get_total_dues,
             commands::customers::get_customer,
             commands::customers::list_ledger_for_customer,
+            commands::customers::create_customer,
+            commands::customers::update_customer,
+            commands::customers::deactivate_customer,
             commands::sync::drain_and_push,
             commands::sync::pull_and_apply,
         ])

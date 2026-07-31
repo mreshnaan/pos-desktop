@@ -1,5 +1,7 @@
+use crate::commands::sync::enqueue_outbox_tx;
 use crate::models::{Sale, SaleLine, SaleWithLines};
 use serde::Deserialize;
+use serde_json::json;
 use sqlx::SqlitePool;
 use std::collections::HashMap;
 use tauri::State;
@@ -186,6 +188,212 @@ pub async fn get_sale(pool: State<'_, SqlitePool>, id: String) -> Result<Option<
     do_get_sale(pool.inner(), id).await
 }
 
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitSaleLine {
+    pub product_id: String,
+    pub name: String,
+    pub qty: f64,
+    pub unit_price_cents: i64,
+    pub unit_cost_cents: i64,
+    pub discount_kind: Option<String>,
+    pub discount_value: Option<f64>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CommitSaleInput {
+    pub invoice_no: String,
+    #[serde(rename = "type")]
+    pub sale_type: String,
+    pub customer_id: Option<String>,
+    pub customer_name: Option<String>,
+    pub lines: Vec<CommitSaleLine>,
+    pub invoice_discount_kind: Option<String>,
+    pub invoice_discount_value: Option<f64>,
+    pub subtotal_cents: i64,
+    pub line_discount_cents: i64,
+    pub invoice_discount_cents: i64,
+    pub discount_total_cents: i64,
+    pub tax_rate_pct: Option<f64>,
+    pub tax_cents: i64,
+    pub grand_total_cents: i64,
+    pub paid_cents: i64,
+    pub balance_cents: i64,
+    pub payment_method: String,
+    pub status: String,
+    pub cashier_id: String,
+}
+
+// Mirrors do_receive_payment's/do_adjust_stock's transactional shape exactly:
+// one local transaction for every table write, outbox entries enqueued in the
+// SAME transaction in the order their remote idempotency markers require. See
+// the design spec §4 for the full ordering rationale.
+pub(crate) async fn do_commit_sale(pool: &SqlitePool, input: CommitSaleInput) -> Result<SaleWithLines, String> {
+    if input.lines.is_empty() {
+        return Err("a sale must have at least one line".to_string());
+    }
+    // Matches the real (Firestore-backed) salesRepo.commitSale's own runtime
+    // check ("A customer is required for every sale") -- the schema-level
+    // type keeps customer_id nullable for flexibility, but this command
+    // enforces the same business invariant the original repo already does.
+    let customer_id = input.customer_id.clone().ok_or_else(|| "a customer is required for every sale".to_string())?;
+
+    // Fail loudly before mutating anything, matching do_receive_payment's/
+    // do_adjust_stock's "validate referenced entities exist first" convention
+    // -- a dangling product_id or customer_id would otherwise fail later on
+    // Postgres's real FK during push, wedging the whole outbox.
+    crate::commands::customers::do_get_customer(pool, customer_id.clone())
+        .await?
+        .ok_or_else(|| format!("unknown customer {customer_id}"))?;
+    for l in &input.lines {
+        crate::commands::products::do_get_product(pool, l.product_id.clone())
+            .await?
+            .ok_or_else(|| format!("unknown product {}", l.product_id))?;
+    }
+
+    let id = uuid::Uuid::new_v4().to_string();
+    let date = chrono::Utc::now().to_rfc3339();
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+
+    sqlx::query(
+        "INSERT INTO sales (id, invoice_no, type, customer_id, customer_name, invoice_discount_kind,
+            invoice_discount_value, subtotal_cents, line_discount_cents, invoice_discount_cents,
+            discount_total_cents, tax_rate_pct, tax_cents, grand_total_cents, paid_cents, balance_cents,
+            payment_method, status, cashier_id, date)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&id).bind(&input.invoice_no).bind(&input.sale_type).bind(&customer_id).bind(&input.customer_name)
+    .bind(&input.invoice_discount_kind).bind(input.invoice_discount_value).bind(input.subtotal_cents)
+    .bind(input.line_discount_cents).bind(input.invoice_discount_cents).bind(input.discount_total_cents)
+    .bind(input.tax_rate_pct).bind(input.tax_cents).bind(input.grand_total_cents).bind(input.paid_cents)
+    .bind(input.balance_cents).bind(&input.payment_method).bind(&input.status).bind(&input.cashier_id).bind(&date)
+    .execute(&mut *tx).await.map_err(|e| e.to_string())?;
+
+    // Line ids are generated up front (not inside the loop below) so the SAME
+    // id is used for each line's local INSERT and its entry in the sale's
+    // outbox "lines" array -- push_sale_upsert (Task 5) reads an "id" per
+    // line and uses it as the remote row's primary key, so a push retry after
+    // a partial failure must always resend the identical ids, never regenerate
+    // new ones.
+    let line_ids: Vec<String> = input.lines.iter().map(|_| uuid::Uuid::new_v4().to_string()).collect();
+
+    let lines_json: Vec<serde_json::Value> = input
+        .lines
+        .iter()
+        .zip(&line_ids)
+        .map(|(l, line_id)| {
+            json!({
+                "id": line_id, "productId": l.product_id, "name": l.name, "qty": l.qty,
+                "unitPriceCents": l.unit_price_cents, "unitCostCents": l.unit_cost_cents,
+                "discountKind": l.discount_kind, "discountValue": l.discount_value,
+            })
+        })
+        .collect();
+
+    let sale_payload = json!({
+        "id": id, "invoiceNo": input.invoice_no, "type": input.sale_type, "customerId": customer_id,
+        "customerName": input.customer_name, "invoiceDiscountKind": input.invoice_discount_kind,
+        "invoiceDiscountValue": input.invoice_discount_value, "subtotalCents": input.subtotal_cents,
+        "lineDiscountCents": input.line_discount_cents, "invoiceDiscountCents": input.invoice_discount_cents,
+        "discountTotalCents": input.discount_total_cents, "taxRatePct": input.tax_rate_pct,
+        "taxCents": input.tax_cents, "grandTotalCents": input.grand_total_cents, "paidCents": input.paid_cents,
+        "balanceCents": input.balance_cents, "paymentMethod": input.payment_method, "status": input.status,
+        "cashierId": input.cashier_id, "date": date, "lines": lines_json,
+    });
+    enqueue_outbox_tx(&mut tx, "sales", "upsert", &id, &sale_payload).await.map_err(|e| e.to_string())?;
+
+    for (l, line_id) in input.lines.iter().zip(&line_ids) {
+        sqlx::query(
+            "INSERT INTO sale_lines (id, sale_id, product_id, name, qty, unit_price_cents, unit_cost_cents,
+                                      discount_kind, discount_value)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind(line_id).bind(&id).bind(&l.product_id).bind(&l.name).bind(l.qty).bind(l.unit_price_cents)
+        .bind(l.unit_cost_cents).bind(&l.discount_kind).bind(l.discount_value)
+        .execute(&mut *tx).await.map_err(|e| e.to_string())?;
+        // sale_lines rows are not independently synced/pulled in this phase
+        // (they travel as the "lines" field nested inside the sale's own
+        // "upsert" payload above, pushed/pulled as one unit -- see
+        // push_sale_upsert/pull_sales in Task 5) -- no separate outbox entry
+        // for the line row itself.
+
+        sqlx::query("UPDATE products SET stock_qty = stock_qty - ? WHERE id = ?")
+            .bind(l.qty).bind(&l.product_id)
+            .execute(&mut *tx).await.map_err(|e| e.to_string())?;
+
+        let movement_id = uuid::Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO stock_movements (id, product_id, kind, qty_delta, ref_id, date, by) \
+             VALUES (?, ?, 'sale', ?, ?, ?, ?)",
+        )
+        .bind(&movement_id).bind(&l.product_id).bind(-l.qty).bind(&id).bind(&date).bind(&input.cashier_id)
+        .execute(&mut *tx).await.map_err(|e| e.to_string())?;
+
+        let movement_payload = json!({
+            "id": movement_id, "productId": l.product_id, "kind": "sale",
+            "qtyDelta": -l.qty, "refId": id, "date": date, "by": input.cashier_id,
+        });
+        enqueue_outbox_tx(&mut tx, "stock_movements", "upsert", &movement_id, &movement_payload)
+            .await.map_err(|e| e.to_string())?;
+
+        let delta_payload = json!({ "productId": l.product_id, "delta": -l.qty, "movementId": movement_id });
+        enqueue_outbox_tx(&mut tx, "products", "stock_delta", &l.product_id, &delta_payload)
+            .await.map_err(|e| e.to_string())?;
+    }
+
+    // balance_cents is only ever incremented -- and its balance_delta only
+    // ever enqueued -- when there IS an unpaid portion, exactly matching the
+    // real commitSale's `if (balanceCents > 0 && input.customer)` guard (see
+    // src/data/repositories/sales.ts). A fully-paid sale enqueues no
+    // balance_delta at all, so sales.applied_to_balance stays false for it
+    // forever -- expected, not a bug (see the migration's comment).
+    if input.balance_cents > 0 {
+        sqlx::query("UPDATE customers SET balance_cents = balance_cents + ? WHERE id = ?")
+            .bind(input.balance_cents).bind(&customer_id)
+            .execute(&mut *tx).await.map_err(|e| e.to_string())?;
+
+        // Enqueued AFTER "sales"/"upsert" (above) so push_balance_delta's
+        // idempotency marker (sales.applied_to_balance) has a matching remote
+        // sales row to mark -- exactly mirroring do_receive_payment's
+        // payments-before-balance_delta ordering (see that function's
+        // comments in commands/customers.rs).
+        let delta_payload = json!({ "customerId": customer_id, "delta": input.balance_cents, "saleId": id });
+        enqueue_outbox_tx(&mut tx, "customers", "balance_delta", &customer_id, &delta_payload)
+            .await.map_err(|e| e.to_string())?;
+    }
+
+    // Ledger records the sale's FULL grand total, not just the unpaid
+    // balance -- this is a real transaction-history line item, and it is
+    // written whenever there is a customer, independent of balance_cents.
+    // Matches the real commitSale's `if (input.customer)` guard exactly (see
+    // src/data/repositories/sales.ts) -- and since customer_id is required
+    // above, this always runs.
+    let ledger_id = uuid::Uuid::new_v4().to_string();
+    let label = format!("Invoice {}", input.invoice_no);
+    sqlx::query(
+        "INSERT INTO ledger (id, customer_id, kind, ref_id, label, amount_cents, date) \
+         VALUES (?, ?, 'sale', ?, ?, ?, ?)",
+    )
+    .bind(&ledger_id).bind(&customer_id).bind(&id).bind(&label).bind(input.grand_total_cents).bind(&date)
+    .execute(&mut *tx).await.map_err(|e| e.to_string())?;
+
+    let ledger_payload = json!({
+        "id": ledger_id, "customerId": customer_id, "kind": "sale",
+        "refId": id, "label": label, "amountCents": input.grand_total_cents, "date": date,
+    });
+    enqueue_outbox_tx(&mut tx, "ledger", "upsert", &ledger_id, &ledger_payload).await.map_err(|e| e.to_string())?;
+
+    tx.commit().await.map_err(|e| e.to_string())?;
+
+    do_get_sale(pool, id).await?.ok_or_else(|| "sale vanished immediately after insert".to_string())
+}
+
+#[tauri::command]
+pub async fn commit_sale(pool: State<'_, SqlitePool>, input: CommitSaleInput) -> Result<SaleWithLines, String> {
+    do_commit_sale(pool.inner(), input).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -283,5 +491,159 @@ mod tests {
 
         assert_eq!(page.len(), 1);
         assert_eq!(page[0].sale.invoice_no, "INV-CREDIT");
+    }
+
+    use crate::commands::customers::do_create_customer;
+    use crate::commands::products::do_create_product;
+
+    async fn setup_customer_and_product(pool: &SqlitePool) -> (String, String) {
+        let customer = do_create_customer(
+            pool, "Test Customer".to_string(), "0771234567".to_string(), None, None,
+            "retail".to_string(), None,
+        ).await.unwrap();
+        let product = do_create_product(
+            pool, "Test Product".to_string(), "SKU-SALE".to_string(), "cat-1".to_string(), "pcs".to_string(),
+            300, 500, 400, 5.0, 100.0, "user-1".to_string(),
+        ).await.unwrap();
+        (customer.id, product.id)
+    }
+
+    fn line(product_id: &str, qty: f64) -> CommitSaleLine {
+        CommitSaleLine {
+            product_id: product_id.to_string(), name: "Test Product".to_string(), qty,
+            unit_price_cents: 500, unit_cost_cents: 300, discount_kind: None, discount_value: None,
+        }
+    }
+
+    #[tokio::test]
+    async fn commit_sale_decrements_stock_for_every_line() {
+        let pool = setup_test_db().await;
+        let (customer_id, product_id) = setup_customer_and_product(&pool).await;
+
+        do_commit_sale(&pool, CommitSaleInput {
+            invoice_no: "INV-1".to_string(), sale_type: "retail".to_string(),
+            customer_id: Some(customer_id), customer_name: Some("Test Customer".to_string()),
+            lines: vec![line(&product_id, 3.0)],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 1500, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 1500,
+            paid_cents: 1500, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+            cashier_id: "user-1".to_string(),
+        }).await.unwrap();
+
+        let product = crate::commands::products::do_get_product(&pool, product_id).await.unwrap().unwrap();
+        assert_eq!(product.stock_qty, 97.0, "100 opening stock - 3 sold = 97");
+    }
+
+    #[tokio::test]
+    async fn commit_sale_with_a_balance_increments_the_customer_and_writes_a_ledger_entry() {
+        let pool = setup_test_db().await;
+        let (customer_id, product_id) = setup_customer_and_product(&pool).await;
+
+        do_commit_sale(&pool, CommitSaleInput {
+            invoice_no: "INV-2".to_string(), sale_type: "retail".to_string(),
+            customer_id: Some(customer_id.clone()), customer_name: Some("Test Customer".to_string()),
+            lines: vec![line(&product_id, 1.0)],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 500, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 500,
+            paid_cents: 200, balance_cents: 300, payment_method: "credit".to_string(), status: "partial".to_string(),
+            cashier_id: "user-1".to_string(),
+        }).await.unwrap();
+
+        let customer = crate::commands::customers::do_get_customer(&pool, customer_id.clone()).await.unwrap().unwrap();
+        assert_eq!(customer.balance_cents, 300);
+
+        let (kind, amount): (String, i64) =
+            sqlx::query_as("SELECT kind, amount_cents FROM ledger WHERE customer_id = ?")
+                .bind(&customer_id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(kind, "sale");
+        // Ledger records the FULL invoice amount, not just the unpaid balance
+        // -- matches the real Firestore commitSale exactly (src/data/repositories/sales.ts):
+        // it writes `amountCents: sale.grandTotalCents`, not balanceCents.
+        assert_eq!(amount, 500);
+    }
+
+    #[tokio::test]
+    async fn commit_sale_with_zero_balance_does_not_touch_the_customer_balance() {
+        let pool = setup_test_db().await;
+        let (customer_id, product_id) = setup_customer_and_product(&pool).await;
+
+        do_commit_sale(&pool, CommitSaleInput {
+            invoice_no: "INV-3".to_string(), sale_type: "retail".to_string(),
+            customer_id: Some(customer_id.clone()), customer_name: Some("Test Customer".to_string()),
+            lines: vec![line(&product_id, 1.0)],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 500, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 500,
+            paid_cents: 500, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+            cashier_id: "user-1".to_string(),
+        }).await.unwrap();
+
+        let customer = crate::commands::customers::do_get_customer(&pool, customer_id).await.unwrap().unwrap();
+        assert_eq!(customer.balance_cents, 0, "a fully-paid sale must not enqueue/apply a balance_delta");
+    }
+
+    #[tokio::test]
+    async fn commit_sale_rejects_a_sale_with_no_customer() {
+        let pool = setup_test_db().await;
+        let (_, product_id) = setup_customer_and_product(&pool).await;
+
+        let result = do_commit_sale(&pool, CommitSaleInput {
+            invoice_no: "INV-4".to_string(), sale_type: "retail".to_string(),
+            customer_id: None, customer_name: None,
+            lines: vec![line(&product_id, 1.0)],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 500, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 500,
+            paid_cents: 500, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+            cashier_id: "user-1".to_string(),
+        }).await;
+
+        assert!(result.is_err(), "matches the real repo: 'A customer is required for every sale'");
+    }
+
+    #[tokio::test]
+    async fn commit_sale_enqueues_outbox_entries_in_dependency_order() {
+        let pool = setup_test_db().await;
+        let (customer_id, product_id) = setup_customer_and_product(&pool).await;
+
+        do_commit_sale(&pool, CommitSaleInput {
+            invoice_no: "INV-5".to_string(), sale_type: "retail".to_string(),
+            customer_id: Some(customer_id), customer_name: Some("Test Customer".to_string()),
+            lines: vec![line(&product_id, 1.0)],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 500, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 500,
+            paid_cents: 200, balance_cents: 300, payment_method: "credit".to_string(), status: "partial".to_string(),
+            cashier_id: "user-1".to_string(),
+        }).await.unwrap();
+
+        // setup_customer_and_product's own upserts (4): create_customer's
+        // customers/upsert, plus create_product's products/upsert +
+        // stock_movements/upsert + products/stock_delta (the product is
+        // created with a nonzero 100.0 opening stock, which do_create_product
+        // enqueues as its own movement+delta pair -- not just a single
+        // upsert). Then this commit_sale's own 5: sales/upsert,
+        // stock_movements/upsert, products/stock_delta, customers/balance_delta,
+        // ledger/upsert.
+        let ops: Vec<(String, String)> = sqlx::query_as("SELECT table_name, op FROM outbox ORDER BY id")
+            .fetch_all(&pool)
+            .await
+            .unwrap();
+        let sale_ops = &ops[4..];
+        assert_eq!(
+            sale_ops,
+            &[
+                ("sales".to_string(), "upsert".to_string()),
+                ("stock_movements".to_string(), "upsert".to_string()),
+                ("products".to_string(), "stock_delta".to_string()),
+                ("customers".to_string(), "balance_delta".to_string()),
+                ("ledger".to_string(), "upsert".to_string()),
+            ],
+        );
     }
 }

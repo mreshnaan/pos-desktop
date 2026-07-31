@@ -56,6 +56,7 @@ pub fn run() {
             commands::sales::list_sales,
             commands::sales::search_sales_by_invoice_no,
             commands::sales::get_sale,
+            commands::sales::commit_sale,
             commands::sync::drain_and_push,
             commands::sync::pull_and_apply,
         ])

@@ -233,6 +233,20 @@ pub(crate) async fn do_commit_sale(pool: &SqlitePool, input: CommitSaleInput) ->
     if input.lines.is_empty() {
         return Err("a sale must have at least one line".to_string());
     }
+    // The real (Firestore-backed) salesRepo.commitSale DERIVES paidCents/
+    // balanceCents from grandTotalCents by construction (paidCents =
+    // min(input.paidCents, grandTotalCents); balanceCents = grandTotalCents -
+    // paidCents), so paid + balance == grandTotal always holds. This command
+    // instead trusts client-supplied fields verbatim, so it must reject an
+    // inconsistent triple here -- before any write -- rather than silently
+    // committing a customer balance and ledger entry that disagree with the
+    // sale row.
+    if input.paid_cents + input.balance_cents != input.grand_total_cents {
+        return Err(format!(
+            "paid_cents ({}) + balance_cents ({}) must equal grand_total_cents ({})",
+            input.paid_cents, input.balance_cents, input.grand_total_cents
+        ));
+    }
     // Matches the real (Firestore-backed) salesRepo.commitSale's own runtime
     // check ("A customer is required for every sale") -- the schema-level
     // type keeps customer_id nullable for flexibility, but this command
@@ -604,6 +618,144 @@ mod tests {
         }).await;
 
         assert!(result.is_err(), "matches the real repo: 'A customer is required for every sale'");
+
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sales").fetch_one(&pool).await.unwrap();
+        assert_eq!(count, 0, "the missing-customer check must run before any write");
+    }
+
+    #[tokio::test]
+    async fn commit_sale_rejects_inconsistent_paid_and_balance_cents() {
+        let pool = setup_test_db().await;
+        let (customer_id, product_id) = setup_customer_and_product(&pool).await;
+
+        let result = do_commit_sale(&pool, CommitSaleInput {
+            invoice_no: "INV-BAD".to_string(), sale_type: "retail".to_string(),
+            customer_id: Some(customer_id), customer_name: Some("Test Customer".to_string()),
+            lines: vec![line(&product_id, 1.0)],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 500, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 500,
+            paid_cents: 100, balance_cents: 100, // 100 + 100 = 200, not 500 -- inconsistent
+            payment_method: "cash".to_string(), status: "paid".to_string(),
+            cashier_id: "user-1".to_string(),
+        }).await;
+
+        assert!(result.is_err(), "paid_cents + balance_cents must equal grand_total_cents");
+    }
+
+    #[tokio::test]
+    async fn commit_sale_decrements_stock_for_every_line_across_multiple_lines() {
+        let pool = setup_test_db().await;
+        let (customer_id, product_id_1) = setup_customer_and_product(&pool).await;
+        let product_2 = do_create_product(
+            &pool, "Second Product".to_string(), "SKU-SALE-2".to_string(), "cat-1".to_string(), "pcs".to_string(),
+            300, 500, 400, 5.0, 50.0, "user-1".to_string(),
+        ).await.unwrap();
+
+        do_commit_sale(&pool, CommitSaleInput {
+            invoice_no: "INV-MULTI".to_string(), sale_type: "retail".to_string(),
+            customer_id: Some(customer_id), customer_name: Some("Test Customer".to_string()),
+            lines: vec![line(&product_id_1, 3.0), line(&product_2.id, 2.0)],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 2500, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 2500,
+            paid_cents: 2500, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+            cashier_id: "user-1".to_string(),
+        }).await.unwrap();
+
+        let product_1 = crate::commands::products::do_get_product(&pool, product_id_1).await.unwrap().unwrap();
+        assert_eq!(product_1.stock_qty, 97.0, "100 opening stock - 3 sold = 97");
+
+        let product_2 = crate::commands::products::do_get_product(&pool, product_2.id).await.unwrap().unwrap();
+        assert_eq!(product_2.stock_qty, 48.0, "50 opening stock - 2 sold = 48");
+    }
+
+    #[tokio::test]
+    async fn commit_sale_line_ids_match_between_local_rows_and_the_outbox_payload() {
+        use std::collections::HashSet;
+
+        let pool = setup_test_db().await;
+        let (customer_id, product_id) = setup_customer_and_product(&pool).await;
+
+        let sale = do_commit_sale(&pool, CommitSaleInput {
+            invoice_no: "INV-LINEIDS".to_string(), sale_type: "retail".to_string(),
+            customer_id: Some(customer_id), customer_name: Some("Test Customer".to_string()),
+            lines: vec![line(&product_id, 1.0), line(&product_id, 2.0)],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 1500, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 1500,
+            paid_cents: 1500, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+            cashier_id: "user-1".to_string(),
+        }).await.unwrap();
+
+        let local_ids: HashSet<String> =
+            sqlx::query_scalar("SELECT id FROM sale_lines WHERE sale_id = ?")
+                .bind(&sale.sale.id)
+                .fetch_all(&pool)
+                .await
+                .unwrap()
+                .into_iter()
+                .collect();
+        assert_eq!(local_ids.len(), 2);
+
+        let payload_json: String =
+            sqlx::query_scalar("SELECT payload_json FROM outbox WHERE table_name = 'sales' AND op = 'upsert'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        let payload: serde_json::Value = serde_json::from_str(&payload_json).unwrap();
+        let outbox_ids: HashSet<String> = payload["lines"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|l| l["id"].as_str().unwrap().to_string())
+            .collect();
+
+        assert_eq!(
+            local_ids, outbox_ids,
+            "each sale_lines.id must be the exact same uuid as its 'id' in the outbox payload's nested lines array"
+        );
+    }
+
+    #[tokio::test]
+    async fn commit_sale_rejects_an_empty_lines_list() {
+        let pool = setup_test_db().await;
+        let (customer_id, _product_id) = setup_customer_and_product(&pool).await;
+
+        let result = do_commit_sale(&pool, CommitSaleInput {
+            invoice_no: "INV-NOLINES".to_string(), sale_type: "retail".to_string(),
+            customer_id: Some(customer_id), customer_name: Some("Test Customer".to_string()),
+            lines: vec![],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 0, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 0,
+            paid_cents: 0, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+            cashier_id: "user-1".to_string(),
+        }).await;
+
+        assert!(result.is_err(), "a sale must have at least one line");
+    }
+
+    #[tokio::test]
+    async fn commit_sale_rejects_an_unknown_product() {
+        let pool = setup_test_db().await;
+        let (customer_id, _product_id) = setup_customer_and_product(&pool).await;
+
+        let result = do_commit_sale(&pool, CommitSaleInput {
+            invoice_no: "INV-BADPROD".to_string(), sale_type: "retail".to_string(),
+            customer_id: Some(customer_id), customer_name: Some("Test Customer".to_string()),
+            lines: vec![line(&Uuid::new_v4().to_string(), 1.0)],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 500, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 500,
+            paid_cents: 500, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+            cashier_id: "user-1".to_string(),
+        }).await;
+
+        assert!(result.is_err(), "an unknown product id must be rejected before any write");
+
+        let count: i64 = sqlx::query_scalar("SELECT COUNT(*) FROM sales").fetch_one(&pool).await.unwrap();
+        assert_eq!(count, 0, "the unknown-product check must run before any write");
     }
 
     #[tokio::test]

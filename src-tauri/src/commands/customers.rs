@@ -355,6 +355,84 @@ pub async fn deactivate_customer(pool: State<'_, SqlitePool>, id: String) -> Res
     do_deactivate_customer(pool.inner(), id).await
 }
 
+pub(crate) async fn do_receive_payment(
+    pool: &SqlitePool,
+    customer_id: String,
+    amount_cents: i64,
+    method: String,
+    received_by: String,
+) -> Result<(), String> {
+    do_get_customer(pool, customer_id.clone()).await?.ok_or_else(|| format!("unknown customer {customer_id}"))?;
+
+    let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
+
+    sqlx::query("UPDATE customers SET balance_cents = balance_cents - ? WHERE id = ?")
+        .bind(amount_cents)
+        .bind(&customer_id)
+        .execute(&mut *tx)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    let payment_id = uuid::Uuid::new_v4().to_string();
+    let date = chrono::Utc::now().to_rfc3339();
+    sqlx::query(
+        "INSERT INTO payments (id, customer_id, amount_cents, method, date, received_by) VALUES (?, ?, ?, ?, ?, ?)",
+    )
+    .bind(&payment_id)
+    .bind(&customer_id)
+    .bind(amount_cents)
+    .bind(&method)
+    .bind(&date)
+    .bind(&received_by)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let ledger_id = uuid::Uuid::new_v4().to_string();
+    let label = format!("Payment ({method})");
+    sqlx::query(
+        "INSERT INTO ledger (id, customer_id, kind, ref_id, label, amount_cents, date) VALUES (?, ?, 'payment', ?, ?, ?, ?)",
+    )
+    .bind(&ledger_id)
+    .bind(&customer_id)
+    .bind(&payment_id)
+    .bind(&label)
+    .bind(-amount_cents)
+    .bind(&date)
+    .execute(&mut *tx)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let ledger_payload = json!({
+        "id": ledger_id, "customerId": customer_id, "kind": "payment",
+        "refId": payment_id, "label": label, "amountCents": -amount_cents, "date": date,
+    });
+    enqueue_outbox_tx(&mut tx, "ledger", "upsert", &ledger_id, &ledger_payload).await.map_err(|e| e.to_string())?;
+
+    // Delta payload always carries paymentId (the idempotency marker on the
+    // remote push side) -- unlike Phase 2a's push_stock_delta, there is no
+    // legacy pre-idempotency-fix payload shape to be backward-compatible
+    // with, since this marker ships from this command's first commit.
+    let delta_payload = json!({ "customerId": customer_id, "delta": -amount_cents, "paymentId": payment_id });
+    enqueue_outbox_tx(&mut tx, "customers", "balance_delta", &customer_id, &delta_payload)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+#[tauri::command]
+pub async fn receive_payment(
+    pool: State<'_, SqlitePool>,
+    customer_id: String,
+    amount_cents: i64,
+    method: String,
+    received_by: String,
+) -> Result<(), String> {
+    do_receive_payment(pool.inner(), customer_id, amount_cents, method, received_by).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -550,6 +628,60 @@ mod tests {
         let result = do_update_customer(
             &pool, uuid::Uuid::new_v4().to_string(), "Ghost".to_string(), "0770000000".to_string(),
             None, None, "retail".to_string(), None, true,
+        ).await;
+        assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn receive_payment_decrements_the_local_balance() {
+        let pool = setup_test_db().await;
+        let created = do_create_customer(
+            &pool, "Debtor".to_string(), "0771234567".to_string(), None, None, "retail".to_string(), None,
+        ).await.unwrap();
+        sqlx::query("UPDATE customers SET balance_cents = 5000 WHERE id = ?").bind(&created.id).execute(&pool).await.unwrap();
+
+        do_receive_payment(&pool, created.id.clone(), 2000, "cash".to_string(), "user-1".to_string()).await.unwrap();
+
+        let after = do_get_customer(&pool, created.id).await.unwrap().unwrap();
+        assert_eq!(after.balance_cents, 3000);
+    }
+
+    #[tokio::test]
+    async fn receive_payment_records_ledger_and_enqueues_two_outbox_entries() {
+        let pool = setup_test_db().await;
+        let created = do_create_customer(
+            &pool, "Tracked".to_string(), "0771234567".to_string(), None, None, "retail".to_string(), None,
+        ).await.unwrap();
+
+        do_receive_payment(&pool, created.id.clone(), 1500, "card".to_string(), "user-1".to_string()).await.unwrap();
+
+        let (kind, amount, label): (String, i64, String) =
+            sqlx::query_as("SELECT kind, amount_cents, label FROM ledger WHERE customer_id = ?")
+                .bind(&created.id)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(kind, "payment");
+        assert_eq!(amount, -1500);
+        assert_eq!(label, "Payment (card)");
+
+        // create_customer's own "upsert" entry, plus receive_payment's two
+        // entries (ledger upsert + balance_delta).
+        let (total_outbox,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM outbox").fetch_one(&pool).await.unwrap();
+        assert_eq!(total_outbox, 3);
+        let (delta_count,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM outbox WHERE table_name = 'customers' AND op = 'balance_delta'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(delta_count, 1);
+    }
+
+    #[tokio::test]
+    async fn receive_payment_rejects_an_unknown_customer() {
+        let pool = setup_test_db().await;
+        let result = do_receive_payment(
+            &pool, uuid::Uuid::new_v4().to_string(), 1000, "cash".to_string(), "user-1".to_string(),
         ).await;
         assert!(result.is_err());
     }

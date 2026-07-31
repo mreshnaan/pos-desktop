@@ -52,6 +52,7 @@ pub fn run() {
             commands::customers::create_customer,
             commands::customers::update_customer,
             commands::customers::deactivate_customer,
+            commands::customers::receive_payment,
             commands::sync::drain_and_push,
             commands::sync::pull_and_apply,
         ])

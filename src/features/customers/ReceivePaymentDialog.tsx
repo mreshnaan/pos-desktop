@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -36,8 +37,20 @@ export function ReceivePaymentDialog({
   const { uid } = useAuth();
   const form = useForm<Form>({
     resolver: zodResolver(schema),
-    values: { amountCents: 0, method: "cash" },
+    defaultValues: { amountCents: 0, method: "cash" },
   });
+
+  // `defaultValues` only seeds the form once, on mount -- this dialog stays
+  // mounted across different customers (CustomersPage.tsx renders it once
+  // and toggles `open`/`customer`), so without an explicit reset here a
+  // stale amount from a previous customer's payment stays in the field and
+  // can be silently resubmitted against the next customer opened.
+  useEffect(() => {
+    if (open) {
+      form.reset({ amountCents: 0, method: "cash" });
+    }
+  }, [open, customer?.id]); // eslint-disable-line -- form.reset is stable, intentionally omitted
+
   if (!customer) return null;
 
   async function onSubmit(data: Form) {

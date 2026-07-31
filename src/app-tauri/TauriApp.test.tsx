@@ -1,0 +1,132 @@
+import { describe, it, expect, vi, beforeEach } from "vitest";
+import { render, screen, waitFor } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
+import { createMemoryRouter, RouterProvider } from "react-router-dom";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { tauriRoutes } from "./TauriApp";
+import { AuthProvider } from "@/auth-tauri/AuthProvider";
+
+const invokeMock = vi.fn();
+vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
+vi.mock("@/data/repositories/categories", async () => await import("@/data/repositories-tauri/categories"));
+vi.mock("@/data/repositories/products", async () => await import("@/data/repositories-tauri/products"));
+vi.mock("@/data/repositories/customers", async () => await import("@/data/repositories-tauri/customers"));
+vi.mock("@/data/repositories/payments", async () => await import("@/data/repositories-tauri/payments"));
+vi.mock("@/data/repositories/ledger", async () => await import("@/data/repositories-tauri/ledger"));
+// ProductsPage.tsx and ReceivePaymentDialog.tsx (both real, unmodified feature
+// code rendered via CategoriesPage/ProductsPage/CustomersPage below) import
+// `useAuth` from "@/auth/AuthProvider" -- the Firebase-backed module -- for
+// isAdmin/uid. In the real Tauri build this gets redirected to
+// src/auth-tauri/AuthProvider.tsx by vite.config.ts's `NOVAPOS_TARGET=tauri`
+// alias, but that alias is only active for the `dev:tauri`/`build:tauri`
+// scripts -- never for `vitest run` (the plain `test` script never sets that
+// env var) -- so without this mock, mounting /products or /customers here
+// would call the real src/auth/AuthProvider.tsx's useAuth(), which throws
+// "useAuth outside AuthProvider" (this test tree only wraps in
+// auth-tauri/AuthProvider's <AuthProvider>, a different Context object) and,
+// separately, that module also unconditionally calls firebase/app's
+// initializeApp() at import time, which this test has no business loading.
+// Mocking by resolved module id (Vitest, unlike Vite's own alias, matches
+// this way) also covers LoginPage.tsx/RequireRole.tsx's `./AuthProvider`
+// relative import, since it resolves to the same file.
+vi.mock("@/auth/AuthProvider", async () => await import("@/auth-tauri/AuthProvider"));
+
+const SEEDED_USER = {
+  id: "11111111-1111-1111-1111-111111111111",
+  name: "Admin",
+  role: "admin" as const,
+  active: true,
+};
+
+function renderAt(initialPath: string) {
+  const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+  const router = createMemoryRouter(tauriRoutes, { initialEntries: [initialPath] });
+  // `tauriRoutes` is just the route tree -- TauriApp.tsx itself is what wraps
+  // <RouterProvider> in <AuthProvider> (see TauriApp.tsx's `TauriApp()`).
+  // Since this test builds its own RouterProvider directly around
+  // `tauriRoutes` (to get a test-controllable `initialEntries`, per the
+  // comment on `tauriRoutes`'s export), it has to reproduce that same
+  // wrapping here, or every route under it sees `useAuth()` with no
+  // Provider above it at all and throws "useAuth outside AuthProvider".
+  render(
+    <QueryClientProvider client={qc}>
+      <AuthProvider>
+        <RouterProvider router={router} />
+      </AuthProvider>
+    </QueryClientProvider>,
+  );
+  return router;
+}
+
+describe("TauriApp routing", () => {
+  beforeEach(() => {
+    invokeMock.mockReset();
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_remembered_user") return Promise.resolve(null);
+      if (cmd === "list_categories") return Promise.resolve([]);
+      if (cmd === "list_products") return Promise.resolve([[], null]);
+      if (cmd === "list_customers") return Promise.resolve([[], null]);
+      return Promise.resolve(undefined);
+    });
+  });
+
+  it("redirects an unauthenticated visit to /categories to /login", async () => {
+    renderAt("/categories");
+    await waitFor(() => expect(screen.getByText("NovaPOS")).toBeInTheDocument());
+    // LoginPage.tsx's only heading-like text is the "NovaPOS" title inside
+    // its form -- its presence confirms LoginPage rendered, i.e. RequireAuth
+    // redirected here rather than rendering CategoriesPage.
+    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+  });
+
+  it("navigates to /categories after a successful login", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_remembered_user") return Promise.resolve(null);
+      if (cmd === "login") {
+        return Promise.resolve({ id: SEEDED_USER.id, name: SEEDED_USER.name, role: SEEDED_USER.role, active: true });
+      }
+      if (cmd === "remember_user") return Promise.resolve(undefined);
+      if (cmd === "list_categories") return Promise.resolve([]);
+      return Promise.resolve(undefined);
+    });
+
+    const router = renderAt("/login");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "admin@novapos.test");
+    await user.type(screen.getByLabelText("Password"), "admin123");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/categories"));
+  });
+
+  it("switches between tabs via real route changes", async () => {
+    // Rendering directly at an authenticated route isn't possible without a
+    // real sign-in first -- RequireAuth gates on AuthProvider's own React
+    // state, not the URL -- so this test signs in first, exactly like the
+    // previous test, then exercises tab navigation from there.
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_remembered_user") return Promise.resolve(null);
+      if (cmd === "login") {
+        return Promise.resolve({ id: SEEDED_USER.id, name: SEEDED_USER.name, role: SEEDED_USER.role, active: true });
+      }
+      if (cmd === "remember_user") return Promise.resolve(undefined);
+      if (cmd === "list_categories") return Promise.resolve([]);
+      if (cmd === "list_products") return Promise.resolve([[], null]);
+      if (cmd === "list_customers") return Promise.resolve([[], null]);
+      return Promise.resolve(undefined);
+    });
+
+    const router = renderAt("/login");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "admin@novapos.test");
+    await user.type(screen.getByLabelText("Password"), "admin123");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/categories"));
+
+    await user.click(screen.getByText("Products"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/products"));
+
+    await user.click(screen.getByText("Customers"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/customers"));
+  });
+});

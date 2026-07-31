@@ -1220,7 +1220,7 @@ async fn pull_sales(local: &SqlitePool, remote: &PgPool) -> Result<usize, String
         let lines: Vec<SaleLinePullRow> = sqlx::query_as(
             "SELECT id::text, sale_id::text, product_id::text, name, qty, unit_price_cents, unit_cost_cents,
                     discount_kind, discount_value
-             FROM sale_lines WHERE sale_id = $1",
+             FROM sale_lines WHERE sale_id = $1::uuid",
         )
         .bind(&row.id)
         .fetch_all(remote)
@@ -2398,5 +2398,234 @@ mod sync_tests {
         cleanup_products(&remote).await;
         cleanup_customers(&remote).await;
         sqlx::query("DELETE FROM users WHERE id = $1::uuid").bind(&user_id).execute(&remote).await.unwrap();
+    }
+
+    // Regression test for the exact bug class Phase 2b found (Task 5's
+    // Critical finding): if do_commit_sale ever stopped enqueueing the
+    // "sales"/"upsert" entry BEFORE the "customers"/"balance_delta" entry,
+    // push_balance_delta's marking UPDATE against sales.applied_to_balance
+    // would match zero rows (indistinguishable from "already applied"), and
+    // the customer's remote balance would silently never update. This proves
+    // the full drain-and-push path actually updates the remote balance, not
+    // just that the local transaction enqueues the right op names (Task 3's
+    // unit test already covers that; this proves the PUSH side too).
+    #[tokio::test]
+    async fn commit_sale_end_to_end_drain_actually_updates_the_remote_balance() {
+        // do_create_product's category_id must resolve to a real remote
+        // category row (Postgres products.category_id is uuid, FK'd to
+        // categories) -- guard against the dedicated category pull-count
+        // tests below racing on the shared categories table, matching
+        // push_sale_upsert_pushes_the_sale_and_all_its_lines_together's
+        // existing precedent for tests that create a category inline.
+        let _guard = categories_test_lock().lock().await;
+        let local = setup_test_db().await;
+        let remote = test_remote_pool().await;
+        cleanup_sales(&remote).await;
+        cleanup_customers(&remote).await;
+        cleanup_products(&remote).await;
+        let user_id = insert_test_user(&remote, "sale-e2e@example.com").await;
+
+        // Seed a category, customer and product locally AND push them
+        // remotely first, via the same drain path a real device would use --
+        // do_commit_sale's own preflight checks require the customer and
+        // product to already exist locally.
+        let category = do_create_category(&local, "E2E Category".to_string(), 1).await.unwrap();
+        let customer = crate::commands::customers::do_create_customer(
+            &local, "E2E Customer".to_string(), "0770000000".to_string(), None, None,
+            "retail".to_string(), None,
+        ).await.unwrap();
+        let product = crate::commands::products::do_create_product(
+            &local, "E2E Product".to_string(), "SKU-E2E".to_string(), category.id.clone(), "pcs".to_string(),
+            100, 200, 150, 5.0, 50.0, user_id.clone(),
+        ).await.unwrap();
+        do_drain_and_push(&local, &remote).await.unwrap();
+
+        crate::commands::sales::do_commit_sale(&local, crate::commands::sales::CommitSaleInput {
+            invoice_no: "INV-E2E-1".to_string(), sale_type: "retail".to_string(),
+            customer_id: Some(customer.id.clone()), customer_name: Some("E2E Customer".to_string()),
+            lines: vec![crate::commands::sales::CommitSaleLine {
+                product_id: product.id.clone(), name: "E2E Product".to_string(), qty: 2.0,
+                unit_price_cents: 200, unit_cost_cents: 100, discount_kind: None, discount_value: None,
+            }],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 400, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 400,
+            paid_cents: 100, balance_cents: 300, payment_method: "credit".to_string(), status: "partial".to_string(),
+            cashier_id: user_id.clone(),
+        }).await.unwrap();
+
+        do_drain_and_push(&local, &remote).await.unwrap();
+
+        let (remote_balance,): (i32,) = sqlx::query_as("SELECT balance_cents FROM customers WHERE id = $1::uuid")
+            .bind(&customer.id)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(remote_balance, 300, "remote customer balance must reflect the sale's unpaid portion");
+
+        let (remote_stock,): (f64,) = sqlx::query_as("SELECT stock_qty FROM products WHERE id = $1::uuid")
+            .bind(&product.id)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(remote_stock, 48.0, "50 opening stock - 2 sold = 48 remotely too");
+
+        cleanup_sales(&remote).await;
+        cleanup_customers(&remote).await;
+        cleanup_products(&remote).await;
+        cleanup_user(&remote, &user_id).await;
+    }
+
+    // Two devices each commit an independent sale for the SAME customer
+    // (credit balance) while offline, then both sync -- proves the
+    // balance_delta's commutative `+= delta` design (not a full-row upsert)
+    // means the two devices' deltas land correctly regardless of push order,
+    // exactly mirroring the existing
+    // two_devices_receiving_payments_for_the_same_customer_both_land test's
+    // structure for payments.
+    #[tokio::test]
+    async fn two_devices_committing_sales_for_the_same_customer_both_land() {
+        // See commit_sale_end_to_end_drain_actually_updates_the_remote_balance
+        // for why this needs a real remote category row and the shared lock.
+        let _guard = categories_test_lock().lock().await;
+        let device_a = setup_test_db().await;
+        let device_b = setup_test_db().await;
+        let remote = test_remote_pool().await;
+        cleanup_sales(&remote).await;
+        cleanup_customers(&remote).await;
+        cleanup_products(&remote).await;
+        let user_id = insert_test_user(&remote, "two-device-sale@example.com").await;
+
+        let category = do_create_category(&device_a, "Shared Category".to_string(), 1).await.unwrap();
+        let customer = crate::commands::customers::do_create_customer(
+            &device_a, "Shared Customer".to_string(), "0770000000".to_string(), None, None,
+            "retail".to_string(), None,
+        ).await.unwrap();
+        let product = crate::commands::products::do_create_product(
+            &device_a, "Shared Product".to_string(), "SKU-SHARED".to_string(), category.id.clone(), "pcs".to_string(),
+            100, 200, 150, 5.0, 100.0, user_id.clone(),
+        ).await.unwrap();
+        do_drain_and_push(&device_a, &remote).await.unwrap();
+        do_pull_and_apply(&device_b, &remote).await.unwrap();
+
+        crate::commands::sales::do_commit_sale(&device_a, crate::commands::sales::CommitSaleInput {
+            invoice_no: "INV-A".to_string(), sale_type: "retail".to_string(),
+            customer_id: Some(customer.id.clone()), customer_name: Some("Shared Customer".to_string()),
+            lines: vec![crate::commands::sales::CommitSaleLine {
+                product_id: product.id.clone(), name: "Shared Product".to_string(), qty: 1.0,
+                unit_price_cents: 200, unit_cost_cents: 100, discount_kind: None, discount_value: None,
+            }],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 200, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 200,
+            paid_cents: 0, balance_cents: 200, payment_method: "credit".to_string(), status: "credit".to_string(),
+            cashier_id: user_id.clone(),
+        }).await.unwrap();
+
+        crate::commands::sales::do_commit_sale(&device_b, crate::commands::sales::CommitSaleInput {
+            invoice_no: "INV-B".to_string(), sale_type: "retail".to_string(),
+            customer_id: Some(customer.id.clone()), customer_name: Some("Shared Customer".to_string()),
+            lines: vec![crate::commands::sales::CommitSaleLine {
+                product_id: product.id.clone(), name: "Shared Product".to_string(), qty: 1.0,
+                unit_price_cents: 200, unit_cost_cents: 100, discount_kind: None, discount_value: None,
+            }],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 200, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 200,
+            paid_cents: 0, balance_cents: 200, payment_method: "credit".to_string(), status: "credit".to_string(),
+            cashier_id: user_id.clone(),
+        }).await.unwrap();
+
+        // Push B first, then A -- order must not matter for a commutative delta.
+        do_drain_and_push(&device_b, &remote).await.unwrap();
+        do_drain_and_push(&device_a, &remote).await.unwrap();
+
+        let (remote_balance,): (i32,) = sqlx::query_as("SELECT balance_cents FROM customers WHERE id = $1::uuid")
+            .bind(&customer.id)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(remote_balance, 400, "both devices' +200 deltas must land, regardless of push order");
+
+        cleanup_sales(&remote).await;
+        cleanup_customers(&remote).await;
+        cleanup_products(&remote).await;
+        cleanup_user(&remote, &user_id).await;
+    }
+
+    // Task 5's own review found that nothing anywhere in this plan actually
+    // exercises pull_sales -- every push-side test above proves the LOCAL
+    // outbox drains correctly, but none proves a SECOND device's
+    // pull_and_apply actually brings a remote-only sale (and its lines) down.
+    // Mirrors the existing pull_and_apply_brings_a_remote_only_category_into_local_sqlite
+    // precedent, extended to also assert the pulled sale's lines round-trip,
+    // not just the sale row itself.
+    #[tokio::test]
+    async fn pull_and_apply_brings_a_remote_only_sale_and_its_lines_into_local_sqlite() {
+        // See commit_sale_end_to_end_drain_actually_updates_the_remote_balance
+        // for why this needs a real remote category row and the shared lock.
+        let _guard = categories_test_lock().lock().await;
+        let device_a = setup_test_db().await;
+        let device_b = setup_test_db().await;
+        let remote = test_remote_pool().await;
+        cleanup_sales(&remote).await;
+        cleanup_customers(&remote).await;
+        cleanup_products(&remote).await;
+        let user_id = insert_test_user(&remote, "pull-sales@example.com").await;
+
+        let category = do_create_category(&device_a, "Pull Category".to_string(), 1).await.unwrap();
+        let customer = crate::commands::customers::do_create_customer(
+            &device_a, "Pull Customer".to_string(), "0770000000".to_string(), None, None,
+            "retail".to_string(), None,
+        ).await.unwrap();
+        let product = crate::commands::products::do_create_product(
+            &device_a, "Pull Product".to_string(), "SKU-PULL".to_string(), category.id.clone(), "pcs".to_string(),
+            100, 200, 150, 5.0, 50.0, user_id.clone(),
+        ).await.unwrap();
+        do_drain_and_push(&device_a, &remote).await.unwrap();
+
+        crate::commands::sales::do_commit_sale(&device_a, crate::commands::sales::CommitSaleInput {
+            invoice_no: "INV-PULL-1".to_string(), sale_type: "retail".to_string(),
+            customer_id: Some(customer.id.clone()), customer_name: Some("Pull Customer".to_string()),
+            lines: vec![
+                crate::commands::sales::CommitSaleLine {
+                    product_id: product.id.clone(), name: "Pull Product".to_string(), qty: 1.0,
+                    unit_price_cents: 200, unit_cost_cents: 100, discount_kind: None, discount_value: None,
+                },
+                crate::commands::sales::CommitSaleLine {
+                    product_id: product.id.clone(), name: "Pull Product".to_string(), qty: 2.0,
+                    unit_price_cents: 200, unit_cost_cents: 100, discount_kind: None, discount_value: None,
+                },
+            ],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 600, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 600,
+            paid_cents: 600, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+            cashier_id: user_id.clone(),
+        }).await.unwrap();
+        do_drain_and_push(&device_a, &remote).await.unwrap();
+
+        // device_b never committed or pushed anything -- this is a pure pull.
+        let applied = do_pull_and_apply(&device_b, &remote).await.unwrap();
+        assert!(applied > 0, "pull_and_apply must report at least the pulled sale as applied");
+
+        let (local_sale_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM sales WHERE invoice_no = 'INV-PULL-1'")
+            .fetch_one(&device_b)
+            .await
+            .unwrap();
+        assert_eq!(local_sale_count, 1, "the remote-only sale must land locally on device_b");
+
+        let (local_line_count,): (i64,) = sqlx::query_as(
+            "SELECT COUNT(*) FROM sale_lines WHERE sale_id = (SELECT id FROM sales WHERE invoice_no = 'INV-PULL-1')",
+        )
+        .fetch_one(&device_b)
+        .await
+        .unwrap();
+        assert_eq!(local_line_count, 2, "both of the sale's lines must land locally too, not just the sale row");
+
+        cleanup_sales(&remote).await;
+        cleanup_customers(&remote).await;
+        cleanup_products(&remote).await;
+        cleanup_user(&remote, &user_id).await;
     }
 }

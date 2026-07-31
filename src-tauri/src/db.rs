@@ -80,7 +80,10 @@ mod tests {
         .unwrap();
 
         let names: Vec<String> = tables.into_iter().map(|(n,)| n).collect();
-        assert_eq!(names, vec!["categories", "outbox", "products", "stock_movements", "sync_state"]);
+        assert_eq!(
+            names,
+            vec!["categories", "customers", "ledger", "outbox", "payments", "products", "stock_movements", "sync_state"]
+        );
     }
 
     // idx_products_sku (migrations/sqlite/0004_products_sku_unique.sql) gets
@@ -118,6 +121,42 @@ mod tests {
         .unwrap();
 
         let names: Vec<String> = tables.into_iter().map(|(n,)| n).collect();
-        assert_eq!(names, vec!["categories", "products", "stock_movements", "users"]);
+        assert_eq!(names, vec!["categories", "customers", "ledger", "payments", "products", "stock_movements", "users"]);
+    }
+
+    #[tokio::test]
+    async fn local_migrations_include_customers_payments_and_ledger() {
+        let pool = setup_test_db().await;
+        let tables: Vec<(String,)> = sqlx::query_as(
+            "SELECT name FROM sqlite_master WHERE type = 'table' AND name NOT LIKE 'sqlite_%' AND name NOT LIKE '_sqlx_%' ORDER BY name",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let names: Vec<String> = tables.into_iter().map(|(n,)| n).collect();
+        assert_eq!(
+            names,
+            vec!["categories", "customers", "ledger", "outbox", "payments", "products", "stock_movements", "sync_state"]
+        );
+    }
+
+    #[tokio::test]
+    async fn remote_migrations_include_customers_payments_and_ledger() {
+        let _ = dotenvy::dotenv();
+        let database_url = std::env::var("DATABASE_URL").expect(
+            "DATABASE_URL must be set for Postgres-touching tests — copy src-tauri/.env.example to src-tauri/.env and fill in your local credentials",
+        );
+        let pool = super::init_remote_pool(&database_url).await.expect("connect to dev postgres");
+        let tables: Vec<(String,)> = sqlx::query_as(
+            "SELECT tablename FROM pg_tables WHERE schemaname = 'public' AND tablename != '_sqlx_migrations' ORDER BY tablename",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+        let names: Vec<String> = tables.into_iter().map(|(n,)| n).collect();
+        assert_eq!(
+            names,
+            vec!["categories", "customers", "ledger", "payments", "products", "stock_movements", "users"]
+        );
     }
 }

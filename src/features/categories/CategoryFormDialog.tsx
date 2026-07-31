@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -20,8 +21,21 @@ export function CategoryFormDialog({
 }) {
   const form = useForm<CategoryDoc>({
     resolver: zodResolver(categorySchema),
-    values: editing ?? { name: "", sortOrder: 0, active: true },
+    defaultValues: { name: "", sortOrder: 0, active: true },
   });
+
+  // `defaultValues` only seeds the form once, on mount -- this dialog stays
+  // mounted across different "new category" / "edit X" openings
+  // (CategoriesPage.tsx toggles open/editing rather than remounting), so
+  // without an explicit reset here a previously-typed name stays in the
+  // fields indefinitely and could be silently resubmitted as a duplicate
+  // category.
+  useEffect(() => {
+    if (open) {
+      form.reset(editing ?? { name: "", sortOrder: 0, active: true });
+    }
+    // form.reset is stable across renders and intentionally omitted from the deps.
+  }, [open, editing?.id]);
 
   async function onSubmit(data: CategoryDoc) {
     await categoriesRepo.save(editing?.id ?? null, data);

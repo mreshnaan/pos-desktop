@@ -447,11 +447,15 @@ struct ProductPullRow {
 // above), which never carries stock_qty at all.
 //
 // stock_value_cents is NOT part of the local INSERT/UPDATE column list: it is
-// `GENERATED ALWAYS AS (stock_qty * cost_price_cents) STORED` in both the
-// Postgres and SQLite schemas (see migrations/*/0002_products.sql), so SQLite
-// recomputes it locally from the stock_qty/cost_price_cents written here --
-// explicitly assigning to a generated column is a SQLite error, not merely
-// redundant.
+// a generated column in both the Postgres and SQLite schemas -- Postgres as
+// `GENERATED ALWAYS AS (ROUND((stock_qty * cost_price_cents)::numeric)::integer) STORED`
+// (widened to fractional stock_qty in migrations/postgres/0004_stock_qty_fractional.sql,
+// then fixed to round-half-away-from-zero -- matching SQLite -- in
+// migrations/postgres/0005_stock_value_cents_rounding.sql) and SQLite as
+// `GENERATED ALWAYS AS (CAST(ROUND(stock_qty * cost_price_cents) AS INTEGER)) STORED`
+// (migrations/sqlite/0005_stock_qty_fractional.sql), so SQLite recomputes it
+// locally from the stock_qty/cost_price_cents written here -- explicitly
+// assigning to a generated column is a SQLite error, not merely redundant.
 async fn pull_products(local: &SqlitePool, remote: &PgPool) -> Result<usize, String> {
     let cursor: Option<(String,)> = sqlx::query_as("SELECT value FROM sync_state WHERE key = ?")
         .bind(PRODUCTS_CURSOR_KEY)
@@ -1345,5 +1349,46 @@ mod sync_tests {
         cleanup_products(&remote).await;
         sqlx::query("DELETE FROM categories WHERE id = $1::uuid").bind(&category_id.0).execute(&remote).await.unwrap();
         cleanup_user(&remote, &user_id).await;
+    }
+
+    #[tokio::test]
+    async fn postgres_stock_value_cents_rounds_half_away_from_zero_like_sqlite() {
+        // stock_qty = 2.5, cost_price_cents = 101 -> stock_qty * cost_price_cents
+        // = 252.5 exactly, landing precisely on a .5-cent rounding boundary.
+        // Postgres's double-precision ROUND() uses round-half-to-even and would
+        // produce 252 (the nearest even integer); the fix in
+        // migrations/postgres/0005_stock_value_cents_rounding.sql casts through
+        // `numeric` first, which rounds half-away-from-zero like SQLite's
+        // ROUND() -- producing 253. This proves the two databases' independently
+        // generated stock_value_cents columns agree on this boundary case.
+        let _guard = categories_test_lock().lock().await;
+        let remote = test_remote_pool().await;
+        cleanup_products(&remote).await;
+
+        let category_id: (String,) = sqlx::query_as(
+            "INSERT INTO categories (name, sort_order, active) VALUES ('Rounding Boundary Test Category', 1, true) RETURNING id::text",
+        )
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+
+        let (stock_value_cents,): (i32,) = sqlx::query_as(
+            "INSERT INTO products (name, sku, category_id, unit, cost_price_cents, retail_price_cents,
+                                    wholesale_price_cents, stock_qty, low_stock_threshold, active)
+             VALUES ('Rounding Boundary Product', 'SKU-ROUNDING-BOUNDARY', $1::uuid, 'kg', 101, 200, 150, 2.5, 0, true)
+             RETURNING stock_value_cents",
+        )
+        .bind(&category_id.0)
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+
+        assert_eq!(
+            stock_value_cents, 253,
+            "252.5 cents must round half-away-from-zero to 253, matching SQLite, not half-to-even to 252"
+        );
+
+        cleanup_products(&remote).await;
+        sqlx::query("DELETE FROM categories WHERE id = $1::uuid").bind(&category_id.0).execute(&remote).await.unwrap();
     }
 }

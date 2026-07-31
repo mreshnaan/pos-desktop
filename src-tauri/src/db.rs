@@ -83,6 +83,25 @@ mod tests {
         assert_eq!(names, vec!["categories", "outbox", "products", "stock_movements", "sync_state"]);
     }
 
+    // idx_products_sku (migrations/sqlite/0004_products_sku_unique.sql) gets
+    // dropped and must be recreated every time a later migration rebuilds the
+    // products table (e.g. 0005_stock_qty_fractional.sql's drop/rename
+    // dance) -- assert it still exists after a full fresh migration run, so a
+    // future rebuild that forgets to recreate it fails a test instead of
+    // shipping silently.
+    #[tokio::test]
+    async fn migrations_leave_the_products_sku_index_in_place() {
+        let pool = setup_test_db().await;
+        let indexes: Vec<(String,)> = sqlx::query_as(
+            "SELECT name FROM sqlite_master WHERE type = 'index' AND name = 'idx_products_sku'",
+        )
+        .fetch_all(&pool)
+        .await
+        .unwrap();
+
+        assert_eq!(indexes.len(), 1, "idx_products_sku must survive every SQLite migration, including table rebuilds");
+    }
+
     #[tokio::test]
     async fn remote_pool_migrates_the_expected_tables() {
         let _ = dotenvy::dotenv();

@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -31,9 +32,21 @@ const EMPTY: NewUserForm = { email: "", password: "", name: "", role: "cashier" 
 export function UserFormDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const form = useForm<NewUserForm>({
     resolver: zodResolver(newUserSchema),
-    values: EMPTY,
+    defaultValues: EMPTY,
   });
   const err = form.formState.errors;
+
+  // `defaultValues` only seeds the form once, on mount -- this dialog stays
+  // mounted across separate "new user" openings (a constant `values` never
+  // triggers React Hook Form's deep-equality resync), so without an explicit
+  // reset here a previously-typed (but not submitted) email/password/name
+  // stays in the fields indefinitely and could be silently resubmitted.
+  useEffect(() => {
+    if (open) {
+      form.reset(EMPTY);
+    }
+    // form.reset is stable across renders and intentionally omitted from the deps.
+  }, [open]);
 
   async function onSubmit(data: NewUserForm) {
     try {

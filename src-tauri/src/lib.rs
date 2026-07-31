@@ -43,6 +43,12 @@ pub fn run() {
             commands::products::deactivate_product,
             commands::products::adjust_stock,
             commands::products::get_total_stock_value,
+            commands::customers::list_customers,
+            commands::customers::search_customers_by_name,
+            commands::customers::list_customers_with_dues,
+            commands::customers::get_total_dues,
+            commands::customers::get_customer,
+            commands::customers::list_ledger_for_customer,
             commands::sync::drain_and_push,
             commands::sync::pull_and_apply,
         ])

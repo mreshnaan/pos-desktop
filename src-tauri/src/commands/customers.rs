@@ -1,0 +1,336 @@
+use crate::models::{Customer, LedgerEntry};
+use serde::Deserialize;
+use sqlx::SqlitePool;
+use tauri::State;
+
+#[derive(Debug, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct CustomerFilters {
+    #[serde(rename = "type")]
+    pub customer_type: Option<String>,
+    pub dues_only: Option<bool>,
+}
+
+#[derive(Debug, serde::Serialize, serde::Deserialize)]
+struct PageCursor {
+    sort_value: String,
+    id: String,
+}
+
+fn encode_cursor(sort_value: impl ToString, id: &str) -> String {
+    serde_json::to_string(&PageCursor { sort_value: sort_value.to_string(), id: id.to_string() })
+        .expect("PageCursor always serializes")
+}
+
+fn decode_cursor(after: &str) -> Result<PageCursor, String> {
+    serde_json::from_str(after).map_err(|e| format!("invalid pagination cursor: {e}"))
+}
+
+pub(crate) async fn do_list_customers(
+    pool: &SqlitePool,
+    filters: CustomerFilters,
+    after: Option<String>,
+    page_size: i64,
+) -> Result<(Vec<Customer>, Option<String>), String> {
+    const CUSTOMER_COLUMNS: &str =
+        "id, name, phone, email, address, type, balance_cents, notes, active, updated_at";
+    let fetch_size = page_size + 1;
+    let type_clause = if filters.customer_type.is_some() { " AND type = ?" } else { "" };
+
+    let rows: Vec<Customer> = if filters.dues_only.unwrap_or(false) {
+        let sql = format!(
+            "SELECT {CUSTOMER_COLUMNS} FROM customers WHERE active = 1 AND balance_cents > 0{type_clause}{cursor_clause} \
+             ORDER BY balance_cents DESC, id DESC LIMIT ?",
+            cursor_clause = if after.is_some() { " AND (balance_cents, id) < (?, ?)" } else { "" },
+        );
+        let mut query = sqlx::query_as::<_, Customer>(&sql);
+        if let Some(t) = &filters.customer_type {
+            query = query.bind(t);
+        }
+        if let Some(a) = &after {
+            let cursor = decode_cursor(a)?;
+            let sort_value: i64 = cursor.sort_value.parse().map_err(|_| "invalid cursor sort_value".to_string())?;
+            query = query.bind(sort_value).bind(cursor.id);
+        }
+        query.bind(fetch_size).fetch_all(pool).await.map_err(|e| e.to_string())?
+    } else {
+        let sql = format!(
+            "SELECT {CUSTOMER_COLUMNS} FROM customers WHERE active = 1{type_clause}{cursor_clause} \
+             ORDER BY name COLLATE NOCASE, id LIMIT ?",
+            cursor_clause = if after.is_some() { " AND (name COLLATE NOCASE, id) > (? COLLATE NOCASE, ?)" } else { "" },
+        );
+        let mut query = sqlx::query_as::<_, Customer>(&sql);
+        if let Some(t) = &filters.customer_type {
+            query = query.bind(t);
+        }
+        if let Some(a) = &after {
+            let cursor = decode_cursor(a)?;
+            query = query.bind(cursor.sort_value).bind(cursor.id);
+        }
+        query.bind(fetch_size).fetch_all(pool).await.map_err(|e| e.to_string())?
+    };
+
+    let has_more = (rows.len() as i64) > page_size;
+    let mut rows = rows;
+    rows.truncate(page_size as usize);
+
+    let next_cursor = if !has_more {
+        None
+    } else {
+        rows.last().map(|last| {
+            if filters.dues_only.unwrap_or(false) {
+                encode_cursor(last.balance_cents, &last.id)
+            } else {
+                encode_cursor(&last.name, &last.id)
+            }
+        })
+    };
+
+    Ok((rows, next_cursor))
+}
+
+pub(crate) async fn do_search_customers_by_name(pool: &SqlitePool, prefix: String, max: i64) -> Result<Vec<Customer>, String> {
+    let like_pattern = format!("{prefix}%");
+    sqlx::query_as(
+        "SELECT id, name, phone, email, address, type, balance_cents, notes, active, updated_at
+         FROM customers WHERE active = 1 AND name LIKE ? COLLATE NOCASE ORDER BY name COLLATE NOCASE LIMIT ?",
+    )
+    .bind(like_pattern)
+    .bind(max)
+    .fetch_all(pool)
+    .await
+    .map_err(|e| e.to_string())
+}
+
+pub(crate) async fn do_list_customers_with_dues(pool: &SqlitePool, max: i64) -> Result<Vec<Customer>, String> {
+    sqlx::query_as(
+        "SELECT id, name, phone, email, address, type, balance_cents, notes, active, updated_at
+         FROM customers WHERE active = 1 AND balance_cents > 0 ORDER BY balance_cents DESC LIMIT ?",
+    )
+    .bind(max)
+    .fetch_all(pool)
+    .await
+    .map_err(|e| e.to_string())
+}
+
+pub(crate) async fn do_get_total_dues(pool: &SqlitePool) -> Result<i64, String> {
+    let (total,): (i64,) = sqlx::query_as(
+        "SELECT COALESCE(SUM(balance_cents), 0) FROM customers WHERE active = 1 AND balance_cents > 0",
+    )
+    .fetch_one(pool)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(total)
+}
+
+pub(crate) async fn do_get_customer(pool: &SqlitePool, id: String) -> Result<Option<Customer>, String> {
+    sqlx::query_as(
+        "SELECT id, name, phone, email, address, type, balance_cents, notes, active, updated_at
+         FROM customers WHERE id = ?",
+    )
+    .bind(id)
+    .fetch_optional(pool)
+    .await
+    .map_err(|e| e.to_string())
+}
+
+// Mirrors do_list_customers's keyset-pagination shape, ordered by date DESC
+// (StatementTab shows newest activity first, matching the real
+// ledgerRepo.listForCustomer's `orderBy("date", "desc")`) -- so the keyset
+// comparison uses `<` (not `>`) to walk further back in time on each page.
+pub(crate) async fn do_list_ledger_for_customer(
+    pool: &SqlitePool,
+    customer_id: String,
+    after: Option<String>,
+    page_size: i64,
+) -> Result<(Vec<LedgerEntry>, Option<String>), String> {
+    let fetch_size = page_size + 1;
+    let rows: Vec<LedgerEntry> = match &after {
+        Some(a) => {
+            let cursor = decode_cursor(a)?;
+            sqlx::query_as(
+                "SELECT id, customer_id, kind, ref_id, label, amount_cents, date FROM ledger
+                 WHERE customer_id = ? AND (date, id) < (?, ?)
+                 ORDER BY date DESC, id DESC LIMIT ?",
+            )
+            .bind(&customer_id)
+            .bind(&cursor.sort_value)
+            .bind(&cursor.id)
+            .bind(fetch_size)
+            .fetch_all(pool)
+            .await
+            .map_err(|e| e.to_string())?
+        }
+        None => sqlx::query_as(
+            "SELECT id, customer_id, kind, ref_id, label, amount_cents, date FROM ledger
+             WHERE customer_id = ? ORDER BY date DESC, id DESC LIMIT ?",
+        )
+        .bind(&customer_id)
+        .bind(fetch_size)
+        .fetch_all(pool)
+        .await
+        .map_err(|e| e.to_string())?,
+    };
+
+    let has_more = (rows.len() as i64) > page_size;
+    let mut rows = rows;
+    rows.truncate(page_size as usize);
+
+    let next_cursor =
+        if !has_more { None } else { rows.last().map(|last| encode_cursor(&last.date, &last.id)) };
+
+    Ok((rows, next_cursor))
+}
+
+#[tauri::command]
+pub async fn list_customers(
+    pool: State<'_, SqlitePool>,
+    filters: CustomerFilters,
+    after: Option<String>,
+    page_size: i64,
+) -> Result<(Vec<Customer>, Option<String>), String> {
+    do_list_customers(pool.inner(), filters, after, page_size).await
+}
+
+#[tauri::command]
+pub async fn search_customers_by_name(pool: State<'_, SqlitePool>, prefix: String, max: i64) -> Result<Vec<Customer>, String> {
+    do_search_customers_by_name(pool.inner(), prefix, max).await
+}
+
+#[tauri::command]
+pub async fn list_customers_with_dues(pool: State<'_, SqlitePool>, max: i64) -> Result<Vec<Customer>, String> {
+    do_list_customers_with_dues(pool.inner(), max).await
+}
+
+#[tauri::command]
+pub async fn get_total_dues(pool: State<'_, SqlitePool>) -> Result<i64, String> {
+    do_get_total_dues(pool.inner()).await
+}
+
+#[tauri::command]
+pub async fn get_customer(pool: State<'_, SqlitePool>, id: String) -> Result<Option<Customer>, String> {
+    do_get_customer(pool.inner(), id).await
+}
+
+#[tauri::command]
+pub async fn list_ledger_for_customer(
+    pool: State<'_, SqlitePool>,
+    customer_id: String,
+    after: Option<String>,
+    page_size: i64,
+) -> Result<(Vec<LedgerEntry>, Option<String>), String> {
+    do_list_ledger_for_customer(pool.inner(), customer_id, after, page_size).await
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::db::test_helpers::setup_test_db;
+    use uuid::Uuid;
+
+    const DEFAULT_TYPE: &str = "retail";
+
+    async fn insert_test_customer(pool: &SqlitePool, name: &str, customer_type: &str, balance_cents: i64) -> String {
+        let id = Uuid::new_v4().to_string();
+        sqlx::query(
+            "INSERT INTO customers (id, name, phone, type, balance_cents, active, updated_at)
+             VALUES (?, ?, '0770000000', ?, ?, 1, ?)",
+        )
+        .bind(&id)
+        .bind(name)
+        .bind(customer_type)
+        .bind(balance_cents)
+        .bind(chrono::Utc::now().to_rfc3339())
+        .execute(pool)
+        .await
+        .unwrap();
+        id
+    }
+
+    #[tokio::test]
+    async fn lists_active_customers_ordered_by_name_with_pagination() {
+        let pool = setup_test_db().await;
+        insert_test_customer(&pool, "Zebra Traders", DEFAULT_TYPE, 0).await;
+        insert_test_customer(&pool, "Apex Stores", DEFAULT_TYPE, 0).await;
+
+        let filters = CustomerFilters { customer_type: None, dues_only: None };
+        let (page1, cursor) = do_list_customers(&pool, filters, None, 1).await.unwrap();
+        assert_eq!(page1.len(), 1);
+        assert_eq!(page1[0].name, "Apex Stores");
+        assert!(cursor.is_some());
+
+        let filters2 = CustomerFilters { customer_type: None, dues_only: None };
+        let (page2, cursor2) = do_list_customers(&pool, filters2, cursor, 1).await.unwrap();
+        assert_eq!(page2.len(), 1);
+        assert_eq!(page2[0].name, "Zebra Traders");
+        assert!(cursor2.is_none());
+    }
+
+    #[tokio::test]
+    async fn dues_only_filter_orders_by_balance_descending() {
+        let pool = setup_test_db().await;
+        insert_test_customer(&pool, "Small Debt", DEFAULT_TYPE, 500).await;
+        insert_test_customer(&pool, "Big Debt", DEFAULT_TYPE, 5000).await;
+        insert_test_customer(&pool, "No Debt", DEFAULT_TYPE, 0).await;
+
+        let filters = CustomerFilters { customer_type: None, dues_only: Some(true) };
+        let (page, _) = do_list_customers(&pool, filters, None, 10).await.unwrap();
+
+        assert_eq!(page.len(), 2);
+        assert_eq!(page[0].name, "Big Debt");
+        assert_eq!(page[1].name, "Small Debt");
+    }
+
+    #[tokio::test]
+    async fn search_by_name_matches_a_case_insensitive_prefix() {
+        let pool = setup_test_db().await;
+        insert_test_customer(&pool, "Blue Traders", DEFAULT_TYPE, 0).await;
+        insert_test_customer(&pool, "Red Traders", DEFAULT_TYPE, 0).await;
+
+        let results = do_search_customers_by_name(&pool, "blue".to_string(), 10).await.unwrap();
+
+        assert_eq!(results.len(), 1);
+        assert_eq!(results[0].name, "Blue Traders");
+    }
+
+    #[tokio::test]
+    async fn get_total_dues_sums_only_customers_with_a_positive_balance() {
+        let pool = setup_test_db().await;
+        insert_test_customer(&pool, "Owes 500", DEFAULT_TYPE, 500).await;
+        insert_test_customer(&pool, "Owes 700", DEFAULT_TYPE, 700).await;
+        insert_test_customer(&pool, "Owes Nothing", DEFAULT_TYPE, 0).await;
+
+        let total = do_get_total_dues(&pool).await.unwrap();
+
+        assert_eq!(total, 1200);
+    }
+
+    #[tokio::test]
+    async fn list_ledger_for_customer_orders_newest_first_with_pagination() {
+        let pool = setup_test_db().await;
+        let customer_id = insert_test_customer(&pool, "Ledger Customer", DEFAULT_TYPE, 0).await;
+        for (label, date) in [("Older", "2026-01-01T00:00:00Z"), ("Newer", "2026-02-01T00:00:00Z")] {
+            sqlx::query(
+                "INSERT INTO ledger (id, customer_id, kind, ref_id, label, amount_cents, date) VALUES (?, ?, 'payment', ?, ?, -100, ?)",
+            )
+            .bind(Uuid::new_v4().to_string())
+            .bind(&customer_id)
+            .bind(Uuid::new_v4().to_string())
+            .bind(label)
+            .bind(date)
+            .execute(&pool)
+            .await
+            .unwrap();
+        }
+
+        let (page, cursor) = do_list_ledger_for_customer(&pool, customer_id.clone(), None, 1).await.unwrap();
+        assert_eq!(page.len(), 1);
+        assert_eq!(page[0].label, "Newer");
+        assert!(cursor.is_some());
+
+        let (page2, cursor2) = do_list_ledger_for_customer(&pool, customer_id, cursor, 1).await.unwrap();
+        assert_eq!(page2.len(), 1);
+        assert_eq!(page2[0].label, "Older");
+        assert!(cursor2.is_none());
+    }
+}

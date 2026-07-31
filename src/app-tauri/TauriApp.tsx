@@ -1,84 +1,58 @@
-import { useEffect, useState } from "react";
+import { useEffect } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { AuthProvider, useAuth } from "@/auth-tauri/AuthProvider";
+import { createHashRouter, Navigate, RouterProvider, type RouteObject } from "react-router-dom";
+import { AuthProvider } from "@/auth-tauri/AuthProvider";
+import LoginPage from "@/auth/LoginPage";
 import { createSyncOrchestrator } from "@/data/repositories-tauri/syncOrchestrator";
+import { TauriLayout } from "./TauriLayout";
 import CategoriesPage from "@/features/categories/CategoriesPage";
 import ProductsPage from "@/features/products/ProductsPage";
 import CustomersPage from "@/features/customers/CustomersPage";
 
-// Same defaults as the real Firebase web app's QueryClient (src/app/router.tsx)
-// — ProductsPage.tsx is unmodified feature code and its useQuery/useInfiniteQuery
-// calls (via useInfiniteList) throw "No QueryClient set" without a
-// QueryClientProvider somewhere above them in the tree; CategoriesPage never
-// hit this because it doesn't use react-query at all.
+// Same defaults as the real Firebase web app's QueryClient (src/app/router.tsx).
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 60_000, retry: 1 } },
 });
 
-// This build has no router yet (see task-8-brief.md — adding one is out of
-// scope for "wire in Products for verification"). A tab toggle is the
-// smallest thing that lets a human manually verify both Categories and
-// Products against the real, unmodified feature pages.
-type Tab = "categories" | "products" | "customers";
+// Exported (not just used inline below) so tests can build their own
+// `createMemoryRouter(tauriRoutes, { initialEntries: [...] })` with a
+// controlled starting URL -- createHashRouter reads window.location.hash
+// directly, which isn't test-controllable the same way.
+export const tauriRoutes: RouteObject[] = [
+  { path: "/login", element: <LoginPage /> },
+  {
+    element: <TauriLayout />,
+    children: [
+      { index: true, element: <Navigate to="/categories" replace /> },
+      { path: "/categories", element: <CategoriesPage /> },
+      { path: "/products", element: <ProductsPage /> },
+      { path: "/customers", element: <CustomersPage /> },
+    ],
+  },
+];
 
-function Nav({ tab, onChange }: { tab: Tab; onChange: (tab: Tab) => void }) {
-  return (
-    <nav style={{ display: "flex", gap: "0.5rem", padding: "0.5rem 0" }}>
-      <button disabled={tab === "categories"} onClick={() => onChange("categories")}>
-        Categories
-      </button>
-      <button disabled={tab === "products"} onClick={() => onChange("products")}>
-        Products
-      </button>
-      <button disabled={tab === "customers"} onClick={() => onChange("customers")}>
-        Customers
-      </button>
-    </nav>
-  );
-}
+const router = createHashRouter(tauriRoutes);
 
-function LoginGate() {
-  const { user, loading, signIn } = useAuth();
-  const [tab, setTab] = useState<Tab>("categories");
-
+// The sync loop starts on app launch regardless of auth state (matching the
+// prior TauriApp.tsx's exact timing -- its useEffect lived in the
+// unconditionally-rendered LoginGate, not behind the login check), so data
+// is already syncing by the time a user does sign in, rather than waiting
+// an extra cycle after login.
+function SyncLifecycle() {
   useEffect(() => {
     const orchestrator = createSyncOrchestrator();
     orchestrator.start();
     return () => orchestrator.stop();
   }, []);
-
-  if (loading) return <div>Loading...</div>;
-  if (!user) {
-    // Dev-only convenience: nothing must ship a hardcoded credential into a
-    // `desktop:build` release. `import.meta.env.DEV` is Vite's own build-mode
-    // flag, false in a production build, so this button doesn't even render
-    // there (a real login form is planned for a later phase).
-    if (import.meta.env.DEV) {
-      return (
-        <button
-          onClick={() => {
-            void signIn("admin@novapos.test", "admin123");
-          }}
-        >
-          Sign in as seeded admin (dev proof only)
-        </button>
-      );
-    }
-    return <div>Sign-in required. (A real login form is planned for a later phase.)</div>;
-  }
-  return (
-    <>
-      <Nav tab={tab} onChange={setTab} />
-      {tab === "categories" ? <CategoriesPage /> : tab === "products" ? <ProductsPage /> : <CustomersPage />}
-    </>
-  );
+  return null;
 }
 
 export function TauriApp() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>
-        <LoginGate />
+        <SyncLifecycle />
+        <RouterProvider router={router} />
       </AuthProvider>
     </QueryClientProvider>
   );

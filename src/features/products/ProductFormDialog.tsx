@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
@@ -44,9 +45,22 @@ export function ProductFormDialog({
 }) {
   const form = useForm<Omit<ProductDoc, "nameLower" | "stockValueCents">>({
     resolver: zodResolver(productSchema.omit({ nameLower: true, stockValueCents: true })),
-    values: editing ?? EMPTY,
+    defaultValues: EMPTY,
   });
   const err = form.formState.errors;
+
+  // `defaultValues` only seeds the form once, on mount -- this dialog stays
+  // mounted across different products (ProductsPage.tsx renders it once and
+  // toggles `open`/`editing`), so without an explicit reset here a
+  // previously-typed (or previously-discarded) product's fields stay
+  // showing indefinitely and could be silently resubmitted as a duplicate,
+  // or a stale edit could overwrite a later refetch of the same product.
+  useEffect(() => {
+    if (open) {
+      form.reset(editing ?? EMPTY);
+    }
+    // form.reset is stable across renders and intentionally omitted from the deps.
+  }, [open, editing?.id]);
 
   async function onSubmit(data: Omit<ProductDoc, "nameLower" | "stockValueCents">) {
     try {

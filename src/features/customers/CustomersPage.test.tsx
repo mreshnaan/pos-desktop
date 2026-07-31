@@ -72,10 +72,23 @@ describe("CustomersPage", () => {
       (c) => c[0] === "list_ledger_for_customer",
     ).length;
 
-    // Record a payment for the same customer. CustomersPage doesn't force
-    // `viewing`/`paying` to be mutually exclusive, so both dialogs can be
-    // open at once -- exactly what keeps the Statement tab's ledger query
-    // active while the payment goes through.
+    // Record a payment for the same customer. `viewing`/`paying` aren't
+    // forced mutually exclusive in CustomersPage.tsx's state, so this test
+    // pries both dialogs open at once via fireEvent.click to keep the
+    // Statement tab's ledger query mounted while the payment goes through.
+    // NOTE: fireEvent.click bypasses pointer-events blocking, so this exact
+    // "both dialogs open" state is NOT reachable by a real user -- Radix's
+    // modal Dialog overlay makes the underlying "Receive payment" button
+    // inert (and a real click, via userEvent, would fail/be blocked) while
+    // the detail dialog is open. The genuinely reachable path for this same
+    // bug is: open Statement tab -> close it -> record a payment -> reopen
+    // the Statement tab within react-query's 60s staleTime window (see the
+    // `staleTime: 60_000` default in src/app/router.tsx and
+    // src/app-tauri/TauriApp.tsx) -- with no ["ledger"] invalidation, the
+    // reopened tab would silently serve the stale pre-payment cache instead
+    // of refetching. That path is covered by the next test below; this test
+    // stays as a (less realistic, but still valid) direct regression guard
+    // for the `invalidateQueries({ queryKey: ["ledger"] })` line itself.
     fireEvent.click(screen.getByText("Receive payment"));
     await waitFor(() =>
       expect(document.querySelector('input[inputmode="decimal"]')).not.toBeNull(),
@@ -93,6 +106,64 @@ describe("CustomersPage", () => {
 
     // The still-mounted Statement tab's ledger query must be re-fetched, not
     // left showing pre-payment data.
+    await waitFor(() => {
+      const after = invokeMock.mock.calls.filter((c) => c[0] === "list_ledger_for_customer").length;
+      expect(after).toBeGreaterThan(ledgerCallsBefore);
+    });
+  });
+
+  // The genuinely-reachable-by-a-real-user path for the same bug (see the
+  // note in the test above): close the Statement tab entirely, record a
+  // payment with no ledger query mounted at all, then reopen the Statement
+  // tab well within react-query's staleTime window. This QueryClient mirrors
+  // the real app's `staleTime: 60_000` default (src/app/router.tsx,
+  // src/app-tauri/TauriApp.tsx) -- renderPage()'s bare `new QueryClient()`
+  // defaults staleTime to 0, which would mask this bug by always refetching
+  // on remount regardless of whether invalidate() does its job.
+  it("shows fresh ledger data (not a stale cache) when Statement is reopened within staleTime after a payment", async () => {
+    const qc = new QueryClient({ defaultOptions: { queries: { staleTime: 60_000 } } });
+    render(
+      <QueryClientProvider client={qc}>
+        <CustomersPage />
+      </QueryClientProvider>,
+    );
+
+    const user = userEvent.setup();
+    await screen.findByText("Customer A");
+    fireEvent.click(screen.getByText("View"));
+    await user.click(await screen.findByText("Statement"));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith(
+        "list_ledger_for_customer",
+        expect.objectContaining({ customerId: customerRow.id }),
+      ),
+    );
+    const ledgerCallsBefore = invokeMock.mock.calls.filter(
+      (c) => c[0] === "list_ledger_for_customer",
+    ).length;
+
+    // Close the detail dialog entirely -- a real, unblocked user action.
+    await user.click(screen.getByRole("button", { name: "Close" }));
+    await waitFor(() => expect(screen.queryByText("Statement")).toBeNull());
+
+    // Record a payment with no Statement tab mounted anywhere.
+    fireEvent.click(screen.getByText("Receive payment"));
+    await waitFor(() =>
+      expect(document.querySelector('input[inputmode="decimal"]')).not.toBeNull(),
+    );
+    const amountInput = document.querySelector('input[inputmode="decimal"]') as HTMLInputElement;
+    fireEvent.change(amountInput, { target: { value: "25.00" } });
+    fireEvent.click(screen.getByText("Record payment"));
+    await waitFor(() =>
+      expect(invokeMock).toHaveBeenCalledWith(
+        "receive_payment",
+        expect.objectContaining({ customerId: customerRow.id, amountCents: 2500 }),
+      ),
+    );
+
+    // Reopen Statement well within the 60s staleTime window.
+    fireEvent.click(screen.getByText("View"));
+    await user.click(await screen.findByText("Statement"));
     await waitFor(() => {
       const after = invokeMock.mock.calls.filter((c) => c[0] === "list_ledger_for_customer").length;
       expect(after).toBeGreaterThan(ledgerCallsBefore);

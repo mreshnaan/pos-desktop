@@ -36,7 +36,15 @@ export default function CustomersPage() {
   });
 
   const rows = search ? (searched.data ?? []) : paged.rows;
-  const invalidate = () => void qc.invalidateQueries({ queryKey: ["customers"] });
+  const invalidate = () => {
+    void qc.invalidateQueries({ queryKey: ["customers"] });
+    // StatementTab.tsx keys its ledger query as ["ledger", customerId] --
+    // react-query's partial key matching means invalidating the unqualified
+    // ["ledger"] prefix covers every customer's statement regardless of
+    // which one changed, so a payment recorded here doesn't leave an
+    // already-open Statement tab showing a stale balance/history.
+    void qc.invalidateQueries({ queryKey: ["ledger"] });
+  };
 
   const columns = useMemo(
     () =>

@@ -49,7 +49,8 @@ export function ReceivePaymentDialog({
     if (open) {
       form.reset({ amountCents: 0, method: "cash" });
     }
-  }, [open, customer?.id]); // eslint-disable-line -- form.reset is stable, intentionally omitted
+    // form.reset is stable across renders and intentionally omitted from the deps.
+  }, [open, customer?.id]);
 
   if (!customer) return null;
 

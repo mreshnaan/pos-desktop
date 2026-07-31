@@ -37,7 +37,7 @@ Fix: add a second `isTauriTarget`-gated alias entry, `find: "./AuthProvider"` �
 
 A minimal `TauriLayout` component (new, Tauri-only — analogous to `TauriApp.tsx`'s existing hand-rolled `Nav`, not a reuse of the real `Layout.tsx`) renders the existing three-button nav plus an `<Outlet />`, wrapped by `RequireAuth`. `RequireAuth` itself (real, unmodified) already handles the "not logged in → redirect to /login" case via `useAuth()`'s `user`/`loading` — no change needed to make it work, since `auth-tauri/AuthProvider.tsx`'s `useAuth()` return shape was already confirmed compatible with every field `RequireRole.tsx` reads (`user`, `loading`) back in Phase 2a's alias work.
 
-The `createSyncOrchestrator()` start/stop (currently in `TauriApp.tsx`'s `LoginGate`) moves to wherever it can run once per authenticated session — the simplest correct placement is inside the new `TauriLayout` component (which only renders once `RequireAuth` has let a signed-in user through), matching the current lifecycle exactly (starts on sign-in, stops on unmount/sign-out).
+**Correction (post-implementation):** the plan implemented this differently, correctly. `createSyncOrchestrator()` start/stop stays a sibling of `<RouterProvider>` inside `<AuthProvider>` in `TauriApp.tsx` (a `SyncLifecycle` component), rendered unconditionally on app mount regardless of auth state — matching the *actual* prior `LoginGate` behavior, whose `useEffect` ran unconditionally, not gated on sign-in. Moving it inside `TauriLayout`/`RequireAuth` as originally written here would have been a regression (sync would wait an extra cycle after login instead of already running by the time a user signs in).
 
 ## 5. Files touched
 

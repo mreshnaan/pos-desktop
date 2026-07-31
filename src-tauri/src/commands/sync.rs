@@ -6,6 +6,8 @@ use tauri::State;
 const SYNC_CURSOR_KEY: &str = "categories_last_pulled_at";
 const PRODUCTS_CURSOR_KEY: &str = "products_last_pulled_at";
 const STOCK_MOVEMENTS_CURSOR_KEY: &str = "stock_movements_last_pulled_at";
+const CUSTOMERS_CURSOR_KEY: &str = "customers_last_pulled_at";
+const LEDGER_CURSOR_KEY: &str = "ledger_last_pulled_at";
 
 // Inserts the outbox row in the SAME transaction as the caller's table
 // write, so a crash rolls back both or neither -- the concrete correctness
@@ -67,6 +69,9 @@ pub(crate) async fn do_drain_and_push(local: &SqlitePool, remote: &PgPool) -> Re
             ("products", "upsert") => push_product_upsert(remote, &entry.entity_id, &payload).await,
             ("products", "stock_delta") => push_stock_delta(remote, &payload).await,
             ("stock_movements", "upsert") => push_stock_movement_upsert(remote, &payload).await,
+            ("customers", "upsert") => push_customer_upsert(remote, &entry.entity_id, &payload).await,
+            ("customers", "balance_delta") => push_balance_delta(remote, &payload).await,
+            ("ledger", "upsert") => push_ledger_upsert(remote, &payload).await,
             (table, op) => Err(format!(
                 "do_drain_and_push: unsupported table_name/op combination '{table}'/'{op}'"
             )),
@@ -289,6 +294,122 @@ async fn push_stock_movement_upsert(remote: &PgPool, payload: &serde_json::Value
     Ok(())
 }
 
+// A regular field edit's outbox payload NEVER carries balance_cents -- this
+// INSERT's column list and ON CONFLICT clause deliberately exclude it so a
+// regular edit can never clobber the authoritative running balance. Only
+// push_balance_delta may ever change balance_cents in Postgres.
+async fn push_customer_upsert(remote: &PgPool, entity_id: &str, payload: &serde_json::Value) -> Result<(), String> {
+    let name = payload["name"].as_str().ok_or_else(|| "outbox payload missing name".to_string())?;
+    let phone = payload["phone"].as_str().ok_or_else(|| "outbox payload missing phone".to_string())?;
+    let email = payload["email"].as_str();
+    let address = payload["address"].as_str();
+    let customer_type = payload["type"].as_str().ok_or_else(|| "outbox payload missing type".to_string())?;
+    let notes = payload["notes"].as_str();
+    let active = payload["active"].as_bool().ok_or_else(|| "outbox payload missing active".to_string())?;
+    let updated_at = payload["updatedAt"].as_str().ok_or_else(|| "outbox payload missing updatedAt".to_string())?;
+
+    sqlx::query(
+        "INSERT INTO customers (id, name, phone, email, address, type, notes, active, updated_at)
+         VALUES ($1::uuid, $2, $3, $4, $5, $6, $7, $8, $9::timestamptz)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, phone = excluded.phone,
+           email = excluded.email, address = excluded.address, type = excluded.type,
+           notes = excluded.notes, active = excluded.active, updated_at = excluded.updated_at",
+    )
+    .bind(entity_id)
+    .bind(name)
+    .bind(phone)
+    .bind(email)
+    .bind(address)
+    .bind(customer_type)
+    .bind(notes)
+    .bind(active)
+    .bind(updated_at)
+    .execute(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+// Reuses push_stock_delta's CURRENT (post-idempotency-hardening) two-CTE
+// pattern directly, not the simpler single-statement shape this function was
+// originally drafted with: a data-modifying WITH clause in Postgres always
+// executes exactly once, so a bare `UPDATE customers ... WHERE ... EXISTS
+// (SELECT 1 FROM marked)` would still permanently flip `applied_to_balance`
+// to true even if the outer UPDATE matched zero customer rows, silently and
+// permanently losing that delta. Instead this wraps BOTH the marking UPDATE
+// (payments.applied_to_balance) and the customers UPDATE in CTEs with
+// RETURNING, counts each in Rust, and treats "marked exactly one row this
+// call, but the customers UPDATE affected zero rows" as a loud Err rather
+// than a silent Ok -- exactly mirroring push_stock_delta's
+// marked/updated-count logic (see that function's comments for the full
+// reasoning) with payments/customers/applied_to_balance/balance_cents in
+// place of stock_movements/products/applied_to_stock/stock_qty. Unlike
+// push_stock_delta, there is no legacy-payload fallback here -- paymentId has
+// been required in every balance_delta payload since do_receive_payment's
+// first commit (Task 4), so there is no pre-idempotency-fix payload shape to
+// stay backward-compatible with.
+async fn push_balance_delta(remote: &PgPool, payload: &serde_json::Value) -> Result<(), String> {
+    let customer_id = payload["customerId"].as_str().ok_or_else(|| "balance_delta payload missing customerId".to_string())?;
+    let delta = payload["delta"].as_i64().ok_or_else(|| "balance_delta payload missing delta".to_string())?;
+    let payment_id = payload["paymentId"].as_str().ok_or_else(|| "balance_delta payload missing paymentId".to_string())?;
+
+    let (marked_count, updated_count): (i64, i64) = sqlx::query_as(
+        "WITH marked AS (
+           UPDATE payments SET applied_to_balance = true
+           WHERE id = $1::uuid AND applied_to_balance = false
+           RETURNING 1
+         ), updated AS (
+           UPDATE customers SET balance_cents = balance_cents + $2, updated_at = now()
+           WHERE id = $3::uuid AND EXISTS (SELECT 1 FROM marked)
+           RETURNING 1
+         )
+         SELECT (SELECT COUNT(*) FROM marked)::bigint, (SELECT COUNT(*) FROM updated)::bigint",
+    )
+    .bind(payment_id)
+    .bind(delta as i32)
+    .bind(customer_id)
+    .fetch_one(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    if marked_count == 1 && updated_count == 0 {
+        return Err(format!(
+            "push_balance_delta: payment {payment_id} was marked applied but customer {customer_id} was not \
+             found/updated -- delta may be lost, investigate before this payment's marker suppresses any retry"
+        ));
+    }
+    Ok(())
+}
+
+// ledger rows are append-only, exactly like stock_movements -- hence
+// ON CONFLICT (id) DO NOTHING rather than a full DO UPDATE.
+async fn push_ledger_upsert(remote: &PgPool, payload: &serde_json::Value) -> Result<(), String> {
+    let id = payload["id"].as_str().ok_or_else(|| "ledger payload missing id".to_string())?;
+    let customer_id = payload["customerId"].as_str().ok_or_else(|| "ledger payload missing customerId".to_string())?;
+    let kind = payload["kind"].as_str().ok_or_else(|| "ledger payload missing kind".to_string())?;
+    let ref_id = payload["refId"].as_str().ok_or_else(|| "ledger payload missing refId".to_string())?;
+    let label = payload["label"].as_str().ok_or_else(|| "ledger payload missing label".to_string())?;
+    let amount_cents = payload["amountCents"].as_i64().ok_or_else(|| "ledger payload missing amountCents".to_string())?;
+    let date = payload["date"].as_str().ok_or_else(|| "ledger payload missing date".to_string())?;
+
+    sqlx::query(
+        "INSERT INTO ledger (id, customer_id, kind, ref_id, label, amount_cents, date)
+         VALUES ($1::uuid, $2::uuid, $3, $4::uuid, $5, $6, $7::timestamptz)
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(id)
+    .bind(customer_id)
+    .bind(kind)
+    .bind(ref_id)
+    .bind(label)
+    .bind(amount_cents as i32)
+    .bind(date)
+    .execute(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 // Pulls categories changed since the local cursor and upserts them locally
 // (last-write-wins by updated_at), then advances the cursor.
 //
@@ -316,6 +437,8 @@ pub(crate) async fn do_pull_and_apply(local: &SqlitePool, remote: &PgPool) -> Re
     total_applied += pull_categories(local, remote).await?;
     total_applied += pull_products(local, remote).await?;
     total_applied += pull_stock_movements(local, remote).await?;
+    total_applied += pull_customers(local, remote).await?;
+    total_applied += pull_ledger(local, remote).await?;
     Ok(total_applied)
 }
 
@@ -640,6 +763,201 @@ async fn pull_stock_movements(local: &SqlitePool, remote: &PgPool) -> Result<usi
     Ok(applied)
 }
 
+// A row shape wide enough that a positional tuple would be unwieldy -- mirrors
+// ProductPullRow's rationale.
+#[derive(Debug, sqlx::FromRow)]
+struct CustomerPullRow {
+    id: String,
+    name: String,
+    phone: String,
+    email: Option<String>,
+    address: Option<String>,
+    #[sqlx(rename = "type")]
+    customer_type: String,
+    balance_cents: i32,
+    notes: Option<String>,
+    active: bool,
+    updated_at: DateTime<Utc>,
+}
+
+// Mirrors pull_products's exact structure (cursor read with self-healing on a
+// malformed stored value, last-write-wins per row with self-healing on a
+// malformed LOCAL row's updated_at, cursor advanced to the max updated_at
+// seen regardless of per-row outcome). balance_cents IS included in this
+// SELECT/upsert, same reasoning as pull_products's stock_qty: a pulled
+// customer row is allowed to bring the authoritative running balance to a
+// device that was offline -- unlike a regular edit's outbox payload
+// (push_customer_upsert above), which never carries balance_cents at all.
+async fn pull_customers(local: &SqlitePool, remote: &PgPool) -> Result<usize, String> {
+    let cursor: Option<(String,)> = sqlx::query_as("SELECT value FROM sync_state WHERE key = ?")
+        .bind(CUSTOMERS_CURSOR_KEY)
+        .fetch_optional(local)
+        .await
+        .map_err(|e| e.to_string())?;
+    let since: DateTime<Utc> = match cursor {
+        Some((v,)) => DateTime::parse_from_rfc3339(&v).map(|dt| dt.with_timezone(&Utc)).unwrap_or_else(|e| {
+            eprintln!("pull_customers: stored sync cursor {v:?} failed to parse ({e}), falling back to a full resync");
+            epoch_utc()
+        }),
+        None => epoch_utc(),
+    };
+
+    let rows: Vec<CustomerPullRow> = sqlx::query_as(
+        "SELECT id::text, name, phone, email, address, type, balance_cents, notes, active, updated_at
+         FROM customers WHERE updated_at > $1 ORDER BY updated_at",
+    )
+    .bind(since)
+    .fetch_all(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let mut applied = 0usize;
+    let mut latest = since;
+    for row in &rows {
+        if row.updated_at > latest {
+            latest = row.updated_at;
+        }
+
+        let existing: Option<(String,)> = sqlx::query_as("SELECT updated_at FROM customers WHERE id = ?")
+            .bind(&row.id)
+            .fetch_optional(local)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        // Same self-healing as pull_products's local-row handling: a local
+        // row whose stored updated_at fails to parse must not hard-fail sync
+        // forever -- treat it as infinitely old so the remote row always wins
+        // and rewrites it in RFC3339, self-healing on the very next sync.
+        let is_newer = match existing {
+            None => true,
+            Some((existing_str,)) => match DateTime::parse_from_rfc3339(&existing_str) {
+                Ok(dt) => row.updated_at > dt.with_timezone(&Utc),
+                Err(e) => {
+                    eprintln!(
+                        "pull_customers: local row {} has unparseable updated_at {existing_str:?} ({e}), letting the remote row win to self-heal",
+                        row.id
+                    );
+                    true
+                }
+            },
+        };
+        if !is_newer {
+            continue;
+        }
+
+        sqlx::query(
+            "INSERT INTO customers (id, name, phone, email, address, type, balance_cents, notes, active, updated_at)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET name = excluded.name, phone = excluded.phone,
+               email = excluded.email, address = excluded.address, type = excluded.type,
+               balance_cents = excluded.balance_cents, notes = excluded.notes,
+               active = excluded.active, updated_at = excluded.updated_at",
+        )
+        .bind(&row.id)
+        .bind(&row.name)
+        .bind(&row.phone)
+        .bind(&row.email)
+        .bind(&row.address)
+        .bind(&row.customer_type)
+        .bind(row.balance_cents as i64)
+        .bind(&row.notes)
+        .bind(row.active)
+        .bind(row.updated_at.to_rfc3339())
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        applied += 1;
+    }
+
+    sqlx::query("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .bind(CUSTOMERS_CURSOR_KEY)
+        .bind(latest.to_rfc3339())
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(applied)
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct LedgerPullRow {
+    id: String,
+    customer_id: String,
+    kind: String,
+    ref_id: String,
+    label: String,
+    amount_cents: i32,
+    date: DateTime<Utc>,
+}
+
+// ledger rows are append-only and immutable once written (nothing ever
+// updates an existing entry -- mirrors pull_stock_movements exactly), so this
+// is insert-if-absent, no last-write-wins, `date` as the cursor field.
+async fn pull_ledger(local: &SqlitePool, remote: &PgPool) -> Result<usize, String> {
+    let cursor: Option<(String,)> = sqlx::query_as("SELECT value FROM sync_state WHERE key = ?")
+        .bind(LEDGER_CURSOR_KEY)
+        .fetch_optional(local)
+        .await
+        .map_err(|e| e.to_string())?;
+    let since: DateTime<Utc> = match cursor {
+        Some((v,)) => DateTime::parse_from_rfc3339(&v).map(|dt| dt.with_timezone(&Utc)).unwrap_or_else(|e| {
+            eprintln!("pull_ledger: stored sync cursor {v:?} failed to parse ({e}), falling back to a full resync");
+            epoch_utc()
+        }),
+        None => epoch_utc(),
+    };
+
+    let rows: Vec<LedgerPullRow> = sqlx::query_as(
+        "SELECT id::text, customer_id::text, kind, ref_id::text, label, amount_cents, date
+         FROM ledger WHERE date > $1 ORDER BY date",
+    )
+    .bind(since)
+    .fetch_all(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let mut applied = 0usize;
+    let mut latest = since;
+    for row in &rows {
+        if row.date > latest {
+            latest = row.date;
+        }
+
+        // Insert-if-absent, never an update -- an audit trail row is never
+        // edited after creation, so there is nothing to reconcile beyond
+        // "do we already have this id locally".
+        let result = sqlx::query(
+            "INSERT INTO ledger (id, customer_id, kind, ref_id, label, amount_cents, date)
+             VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO NOTHING",
+        )
+        .bind(&row.id)
+        .bind(&row.customer_id)
+        .bind(&row.kind)
+        .bind(&row.ref_id)
+        .bind(&row.label)
+        .bind(row.amount_cents as i64)
+        .bind(row.date.to_rfc3339())
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        if result.rows_affected() > 0 {
+            applied += 1;
+        }
+    }
+
+    sqlx::query("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .bind(LEDGER_CURSOR_KEY)
+        .bind(latest.to_rfc3339())
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(applied)
+}
+
 #[tauri::command]
 pub async fn drain_and_push(local: State<'_, SqlitePool>, remote: State<'_, PgPool>) -> Result<usize, String> {
     do_drain_and_push(local.inner(), remote.inner()).await
@@ -686,6 +1004,12 @@ mod sync_tests {
     async fn cleanup_products(pool: &PgPool) {
         sqlx::query("DELETE FROM stock_movements").execute(pool).await.unwrap();
         sqlx::query("DELETE FROM products").execute(pool).await.unwrap();
+    }
+
+    async fn cleanup_customers(pool: &PgPool) {
+        sqlx::query("DELETE FROM ledger").execute(pool).await.unwrap();
+        sqlx::query("DELETE FROM payments").execute(pool).await.unwrap();
+        sqlx::query("DELETE FROM customers").execute(pool).await.unwrap();
     }
 
     // stock_movements.by REFERENCES users(id), so any test that inserts a
@@ -1390,5 +1714,150 @@ mod sync_tests {
 
         cleanup_products(&remote).await;
         sqlx::query("DELETE FROM categories WHERE id = $1::uuid").bind(&category_id.0).execute(&remote).await.unwrap();
+    }
+
+    // Direct proof that balance_delta sync is safe under concurrency, mirroring
+    // two_devices_pushing_stock_deltas_for_the_same_product_both_land exactly --
+    // two independent local outboxes (simulating two devices), each pushing its
+    // own payment for the SAME remote customer, both land regardless of order.
+    #[tokio::test]
+    async fn two_devices_receiving_payments_for_the_same_customer_both_land() {
+        let _guard = categories_test_lock().lock().await;
+        let remote = test_remote_pool().await;
+        cleanup_customers(&remote).await;
+
+        let customer_id: (String,) = sqlx::query_as(
+            "INSERT INTO customers (name, phone, type, balance_cents, active) VALUES ('Shared Customer', '0770000000', 'retail', 10000, true) RETURNING id::text",
+        )
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+        let customer_id = customer_id.0;
+
+        let user_id = insert_test_user(&remote, "customer-sync-test@example.com").await;
+
+        let payment_a: (String,) = sqlx::query_as(
+            "INSERT INTO payments (customer_id, amount_cents, method, date, received_by) VALUES ($1::uuid, 3000, 'cash', now(), $2::uuid) RETURNING id::text",
+        )
+        .bind(&customer_id)
+        .bind(&user_id)
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+
+        let payment_b: (String,) = sqlx::query_as(
+            "INSERT INTO payments (customer_id, amount_cents, method, date, received_by) VALUES ($1::uuid, 5000, 'cash', now(), $2::uuid) RETURNING id::text",
+        )
+        .bind(&customer_id)
+        .bind(&user_id)
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+
+        let device_a = crate::db::test_helpers::setup_test_db().await;
+        let mut tx_a = device_a.begin().await.unwrap();
+        enqueue_outbox_tx(
+            &mut tx_a, "customers", "balance_delta", &customer_id,
+            &serde_json::json!({ "customerId": customer_id, "delta": -3000, "paymentId": payment_a.0 }),
+        ).await.unwrap();
+        tx_a.commit().await.unwrap();
+
+        let device_b = crate::db::test_helpers::setup_test_db().await;
+        let mut tx_b = device_b.begin().await.unwrap();
+        enqueue_outbox_tx(
+            &mut tx_b, "customers", "balance_delta", &customer_id,
+            &serde_json::json!({ "customerId": customer_id, "delta": -5000, "paymentId": payment_b.0 }),
+        ).await.unwrap();
+        tx_b.commit().await.unwrap();
+
+        // Push B first, then A -- order must not matter.
+        do_drain_and_push(&device_b, &remote).await.unwrap();
+        do_drain_and_push(&device_a, &remote).await.unwrap();
+
+        // balance_cents is Postgres `integer` (int4), not bigint -- decoding
+        // as i64 here mismatches sqlx's strict type check (INT8 vs INT4) and
+        // errors at runtime, so this uses i32 rather than the brief's literal
+        // i64 (see the task report's Deviations section).
+        let (final_balance,): (i32,) = sqlx::query_as("SELECT balance_cents FROM customers WHERE id = $1::uuid")
+            .bind(&customer_id)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(final_balance, 2000, "10000 - 3000 - 5000 = 2000, regardless of which device's push landed first");
+
+        cleanup_customers(&remote).await;
+        sqlx::query("DELETE FROM users WHERE id = $1::uuid").bind(&user_id).execute(&remote).await.unwrap();
+    }
+
+    // Direct idempotency proof, shipped alongside the mechanism from day one
+    // (see the Phase 2b design spec §7) rather than added after a review finds
+    // the gap -- mirrors push_stock_delta_is_idempotent_under_outbox_redelivery.
+    #[tokio::test]
+    async fn push_balance_delta_is_idempotent_under_outbox_redelivery() {
+        let _guard = categories_test_lock().lock().await;
+        let remote = test_remote_pool().await;
+        cleanup_customers(&remote).await;
+
+        let customer_id: (String,) = sqlx::query_as(
+            "INSERT INTO customers (name, phone, type, balance_cents, active) VALUES ('Idempotency Customer', '0770000000', 'retail', 10000, true) RETURNING id::text",
+        )
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+        let customer_id = customer_id.0;
+
+        let user_id = insert_test_user(&remote, "customer-idempotency-test@example.com").await;
+
+        let payment_id: (String,) = sqlx::query_as(
+            "INSERT INTO payments (customer_id, amount_cents, method, date, received_by) VALUES ($1::uuid, 2500, 'cash', now(), $2::uuid) RETURNING id::text",
+        )
+        .bind(&customer_id)
+        .bind(&user_id)
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+
+        let payload = serde_json::json!({ "customerId": customer_id, "delta": -2500, "paymentId": payment_id.0 });
+
+        push_balance_delta(&remote, &payload).await.unwrap();
+        push_balance_delta(&remote, &payload).await.unwrap();
+
+        // Same i32-vs-i64 fix as the concurrent-payment test above --
+        // balance_cents is Postgres `integer` (int4).
+        let (final_balance,): (i32,) = sqlx::query_as("SELECT balance_cents FROM customers WHERE id = $1::uuid")
+            .bind(&customer_id)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(final_balance, 7500, "10000 - 2500 applied exactly ONCE despite the delta being pushed twice");
+
+        cleanup_customers(&remote).await;
+        sqlx::query("DELETE FROM users WHERE id = $1::uuid").bind(&user_id).execute(&remote).await.unwrap();
+    }
+
+    #[tokio::test]
+    async fn pull_and_apply_brings_a_remote_only_customer_into_local_sqlite() {
+        let _guard = categories_test_lock().lock().await;
+        let local = crate::db::test_helpers::setup_test_db().await;
+        let remote = test_remote_pool().await;
+        cleanup_customers(&remote).await;
+
+        sqlx::query(
+            "INSERT INTO customers (name, phone, type, balance_cents, active) VALUES ('Remote Only Customer', '0770000000', 'retail', 0, true)",
+        )
+        .execute(&remote)
+        .await
+        .unwrap();
+
+        let applied = do_pull_and_apply(&local, &remote).await.unwrap();
+
+        assert!(applied >= 1);
+        let (name,): (String,) = sqlx::query_as("SELECT name FROM customers WHERE name = 'Remote Only Customer'")
+            .fetch_one(&local)
+            .await
+            .unwrap();
+        assert_eq!(name, "Remote Only Customer");
+
+        cleanup_customers(&remote).await;
     }
 }

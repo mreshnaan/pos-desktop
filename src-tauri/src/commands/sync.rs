@@ -1070,6 +1070,11 @@ mod sync_tests {
     // requires a matching movement row to mark as applied) needs a real user
     // row to satisfy that FK.
     async fn insert_test_user(pool: &PgPool, email: &str) -> String {
+        // Self-cleaning: a prior test run that panicked before reaching its own
+        // cleanup can leave a stale row behind. Delete any leftover row for this
+        // email first so re-runs don't fail on a unique-constraint violation that
+        // masks the real assertion failure.
+        sqlx::query("DELETE FROM users WHERE email = $1").bind(email).execute(pool).await.unwrap();
         let (id,): (String,) = sqlx::query_as(
             "INSERT INTO users (email, password_hash, name, role, active) VALUES ($1, 'x', 'Test User', 'admin', true)
              RETURNING id::text",

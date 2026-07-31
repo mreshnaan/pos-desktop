@@ -1,3 +1,4 @@
+import { useEffect } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { z } from "zod";
@@ -29,8 +30,21 @@ export function StockAdjustDialog({
   const { uid } = useAuth();
   const form = useForm<AdjustForm>({
     resolver: zodResolver(adjustSchema),
-    values: { qtyDelta: 0, note: "" },
+    defaultValues: { qtyDelta: 0, note: "" },
   });
+
+  // `defaultValues` only seeds the form once, on mount -- this dialog stays
+  // mounted across different products (ProductsPage.tsx renders it once and
+  // toggles `open`/`product`), so without an explicit reset here a stale
+  // qtyDelta/note from a previous product's adjustment stays in the fields
+  // and can be silently resubmitted against the next product opened.
+  useEffect(() => {
+    if (open) {
+      form.reset({ qtyDelta: 0, note: "" });
+    }
+    // form.reset is stable across renders and intentionally omitted from the deps.
+  }, [open, product?.id]);
+
   if (!product) return null;
 
   async function onSubmit(data: AdjustForm) {

@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { purchasesRepo } from "@/data/repositories/purchases";
 import { suppliersRepo } from "@/data/repositories/suppliers";
@@ -24,6 +24,19 @@ export function PurchaseFormDialog({
   const { uid } = useAuth();
   const [supplier, setSupplier] = useState<WithId<SupplierDoc> | null>(null);
   const [lines, setLines] = useState<EditorLine[]>([]);
+
+  // This dialog stays mounted for the whole Purchases session (PurchasesPage.tsx
+  // toggles `open` rather than remounting it), so without an explicit reset
+  // here an abandoned draft (closed via Escape/overlay/[X] without saving)
+  // stays showing indefinitely -- reopening "New purchase" later could
+  // silently re-record stale supplier/line data as a new stock-in purchase.
+  useEffect(() => {
+    if (open) {
+      setSupplier(null);
+      setLines([]);
+    }
+  }, [open]);
+
   const total = lines.reduce((s, l) => s + (Math.round(l.qty * l.unitCostCents) || 0), 0);
   const valid =
     lines.length > 0 && lines.every((l) => l.productId && l.qty > 0 && l.unitCostCents >= 0);

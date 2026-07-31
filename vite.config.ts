@@ -68,6 +68,20 @@ export default defineConfig({
               find: "@/auth/AuthProvider",
               replacement: path.resolve(__dirname, "src/auth-tauri/AuthProvider.tsx"),
             },
+            // LoginPage.tsx and RequireRole.tsx (both real, unmodified feature code)
+            // import useAuth via the RELATIVE specifier "./AuthProvider", not the
+            // aliased "@/auth/AuthProvider" path above -- Vite's alias resolution
+            // matches specifiers as literally written in source, so the entry above
+            // does not intercept this relative form. Safe to alias the literal
+            // relative string too: "./AuthProvider" can only ever be written by a
+            // file physically inside src/auth/ (it's a directory-relative path), and
+            // grep confirms only LoginPage.tsx/RequireRole.tsx do so -- no other
+            // directory in this project can produce this exact specifier, so this
+            // entry cannot accidentally redirect an unrelated import.
+            {
+              find: "./AuthProvider",
+              replacement: path.resolve(__dirname, "src/auth-tauri/AuthProvider.tsx"),
+            },
           ]
         : []),
       { find: "@", replacement: path.resolve(__dirname, "src") },

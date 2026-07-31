@@ -8,6 +8,7 @@ const PRODUCTS_CURSOR_KEY: &str = "products_last_pulled_at";
 const STOCK_MOVEMENTS_CURSOR_KEY: &str = "stock_movements_last_pulled_at";
 const CUSTOMERS_CURSOR_KEY: &str = "customers_last_pulled_at";
 const LEDGER_CURSOR_KEY: &str = "ledger_last_pulled_at";
+const SALES_CURSOR_KEY: &str = "sales_last_pulled_at";
 
 // Inserts the outbox row in the SAME transaction as the caller's table
 // write, so a crash rolls back both or neither -- the concrete correctness
@@ -73,6 +74,7 @@ pub(crate) async fn do_drain_and_push(local: &SqlitePool, remote: &PgPool) -> Re
             ("customers", "balance_delta") => push_balance_delta(remote, &payload).await,
             ("payments", "upsert") => push_payment_upsert(remote, &payload).await,
             ("ledger", "upsert") => push_ledger_upsert(remote, &payload).await,
+            ("sales", "upsert") => push_sale_upsert(remote, &entry.entity_id, &payload).await,
             (table, op) => Err(format!(
                 "do_drain_and_push: unsupported table_name/op combination '{table}'/'{op}'"
             )),
@@ -390,25 +392,42 @@ async fn push_payment_upsert(remote: &PgPool, payload: &serde_json::Value) -> Re
 // (SELECT 1 FROM marked)` would still permanently flip `applied_to_balance`
 // to true even if the outer UPDATE matched zero customer rows, silently and
 // permanently losing that delta. Instead this wraps BOTH the marking UPDATE
-// (payments.applied_to_balance) and the customers UPDATE in CTEs with
-// RETURNING, counts each in Rust, and treats "marked exactly one row this
-// call, but the customers UPDATE affected zero rows" as a loud Err rather
-// than a silent Ok -- exactly mirroring push_stock_delta's
-// marked/updated-count logic (see that function's comments for the full
-// reasoning) with payments/customers/applied_to_balance/balance_cents in
-// place of stock_movements/products/applied_to_stock/stock_qty. Unlike
-// push_stock_delta, there is no legacy-payload fallback here -- paymentId has
-// been required in every balance_delta payload since do_receive_payment's
-// first commit (Task 4), so there is no pre-idempotency-fix payload shape to
-// stay backward-compatible with.
+// and the customers UPDATE in CTEs with RETURNING, counts each in Rust, and
+// treats "marked exactly one row this call, but the customers UPDATE
+// affected zero rows" as a loud Err rather than a silent Ok -- exactly
+// mirroring push_stock_delta's marked/updated-count logic (see that
+// function's comments for the full reasoning) with
+// payments-or-sales/customers/applied_to_balance/balance_cents in place of
+// stock_movements/products/applied_to_stock/stock_qty.
+//
+// Task 5: two possible idempotency marker sources now feed this SAME
+// customers.balance_cents update -- a payment (do_receive_payment, Phase 2b)
+// or a sale (do_commit_sale, Task 3) -- because both commands can leave a
+// customer with an unpaid balance and both enqueue a "customers"/
+// "balance_delta" outbox entry to apply it. Each has its own marker
+// column/table (payments.applied_to_balance / sales.applied_to_balance,
+// see migrations/postgres/0006_customers.sql and 0007_sales.sql) since they
+// are independent one-shot ledgers for independent rows -- a sale and a
+// payment can never share a marker id. Exactly one of paymentId/saleId must
+// be present in the payload; do_receive_payment only ever sets paymentId and
+// do_commit_sale only ever sets saleId (see that function's comments in
+// commands/sales.rs), so a payload carrying both or neither indicates a bug
+// upstream and must fail loudly rather than guess.
 async fn push_balance_delta(remote: &PgPool, payload: &serde_json::Value) -> Result<(), String> {
     let customer_id = payload["customerId"].as_str().ok_or_else(|| "balance_delta payload missing customerId".to_string())?;
     let delta = payload["delta"].as_i64().ok_or_else(|| "balance_delta payload missing delta".to_string())?;
-    let payment_id = payload["paymentId"].as_str().ok_or_else(|| "balance_delta payload missing paymentId".to_string())?;
 
-    let (marked_count, updated_count): (i64, i64) = sqlx::query_as(
+    let (marker_table, marker_id): (&str, &str) = if let Some(payment_id) = payload["paymentId"].as_str() {
+        ("payments", payment_id)
+    } else if let Some(sale_id) = payload["saleId"].as_str() {
+        ("sales", sale_id)
+    } else {
+        return Err("balance_delta payload missing both paymentId and saleId -- exactly one marker source is required".to_string());
+    };
+
+    let sql = format!(
         "WITH marked AS (
-           UPDATE payments SET applied_to_balance = true
+           UPDATE {marker_table} SET applied_to_balance = true
            WHERE id = $1::uuid AND applied_to_balance = false
            RETURNING 1
          ), updated AS (
@@ -416,19 +435,20 @@ async fn push_balance_delta(remote: &PgPool, payload: &serde_json::Value) -> Res
            WHERE id = $3::uuid AND EXISTS (SELECT 1 FROM marked)
            RETURNING 1
          )
-         SELECT (SELECT COUNT(*) FROM marked)::bigint, (SELECT COUNT(*) FROM updated)::bigint",
-    )
-    .bind(payment_id)
-    .bind(delta as i32)
-    .bind(customer_id)
-    .fetch_one(remote)
-    .await
-    .map_err(|e| e.to_string())?;
+         SELECT (SELECT COUNT(*) FROM marked)::bigint, (SELECT COUNT(*) FROM updated)::bigint"
+    );
+    let (marked_count, updated_count): (i64, i64) = sqlx::query_as(&sql)
+        .bind(marker_id)
+        .bind(delta as i32)
+        .bind(customer_id)
+        .fetch_one(remote)
+        .await
+        .map_err(|e| e.to_string())?;
 
     if marked_count == 1 && updated_count == 0 {
         return Err(format!(
-            "push_balance_delta: payment {payment_id} was marked applied but customer {customer_id} was not \
-             found/updated -- delta may be lost, investigate before this payment's marker suppresses any retry"
+            "push_balance_delta: {marker_table} row {marker_id} was marked applied but customer {customer_id} was not \
+             found/updated -- delta may be lost, investigate before this marker suppresses any retry"
         ));
     }
     Ok(())
@@ -463,6 +483,75 @@ async fn push_ledger_upsert(remote: &PgPool, payload: &serde_json::Value) -> Res
     Ok(())
 }
 
+// sale_lines travel nested inside this SAME payload (the "lines" array) and
+// are pushed as one unit -- there is no separate sale_lines outbox entry
+// (see do_commit_sale, Task 3). A sale is created once and never edited
+// after the fact by this codebase, so ON CONFLICT (id) DO NOTHING is
+// appropriate, mirroring push_payment_upsert/push_stock_movement_upsert.
+async fn push_sale_upsert(remote: &PgPool, entity_id: &str, payload: &serde_json::Value) -> Result<(), String> {
+    let invoice_no = payload["invoiceNo"].as_str().ok_or_else(|| "sales payload missing invoiceNo".to_string())?;
+    let sale_type = payload["type"].as_str().ok_or_else(|| "sales payload missing type".to_string())?;
+    let customer_id = payload["customerId"].as_str().ok_or_else(|| "sales payload missing customerId".to_string())?;
+    let customer_name = payload["customerName"].as_str();
+    let invoice_discount_kind = payload["invoiceDiscountKind"].as_str();
+    let invoice_discount_value = payload["invoiceDiscountValue"].as_f64();
+    let subtotal_cents = payload["subtotalCents"].as_i64().ok_or_else(|| "sales payload missing subtotalCents".to_string())?;
+    let line_discount_cents = payload["lineDiscountCents"].as_i64().ok_or_else(|| "sales payload missing lineDiscountCents".to_string())?;
+    let invoice_discount_cents = payload["invoiceDiscountCents"].as_i64().ok_or_else(|| "sales payload missing invoiceDiscountCents".to_string())?;
+    let discount_total_cents = payload["discountTotalCents"].as_i64().ok_or_else(|| "sales payload missing discountTotalCents".to_string())?;
+    let tax_rate_pct = payload["taxRatePct"].as_f64();
+    let tax_cents = payload["taxCents"].as_i64().ok_or_else(|| "sales payload missing taxCents".to_string())?;
+    let grand_total_cents = payload["grandTotalCents"].as_i64().ok_or_else(|| "sales payload missing grandTotalCents".to_string())?;
+    let paid_cents = payload["paidCents"].as_i64().ok_or_else(|| "sales payload missing paidCents".to_string())?;
+    let balance_cents = payload["balanceCents"].as_i64().ok_or_else(|| "sales payload missing balanceCents".to_string())?;
+    let payment_method = payload["paymentMethod"].as_str().ok_or_else(|| "sales payload missing paymentMethod".to_string())?;
+    let status = payload["status"].as_str().ok_or_else(|| "sales payload missing status".to_string())?;
+    let cashier_id = payload["cashierId"].as_str().ok_or_else(|| "sales payload missing cashierId".to_string())?;
+    let date = payload["date"].as_str().ok_or_else(|| "sales payload missing date".to_string())?;
+    let lines = payload["lines"].as_array().ok_or_else(|| "sales payload missing lines".to_string())?;
+
+    sqlx::query(
+        "INSERT INTO sales (id, invoice_no, type, customer_id, customer_name, invoice_discount_kind,
+            invoice_discount_value, subtotal_cents, line_discount_cents, invoice_discount_cents,
+            discount_total_cents, tax_rate_pct, tax_cents, grand_total_cents, paid_cents, balance_cents,
+            payment_method, status, cashier_id, date)
+         VALUES ($1::uuid, $2, $3, $4::uuid, $5, $6, $7, $8, $9, $10, $11, $12, $13, $14, $15, $16, $17, $18, $19::uuid, $20::timestamptz)
+         ON CONFLICT (id) DO NOTHING",
+    )
+    .bind(entity_id).bind(invoice_no).bind(sale_type).bind(customer_id).bind(customer_name)
+    .bind(invoice_discount_kind).bind(invoice_discount_value).bind(subtotal_cents as i32)
+    .bind(line_discount_cents as i32).bind(invoice_discount_cents as i32).bind(discount_total_cents as i32)
+    .bind(tax_rate_pct).bind(tax_cents as i32).bind(grand_total_cents as i32).bind(paid_cents as i32)
+    .bind(balance_cents as i32).bind(payment_method).bind(status).bind(cashier_id).bind(date)
+    .execute(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    for l in lines {
+        let line_id = l["id"].as_str().ok_or_else(|| "sale line missing id".to_string())?;
+        let product_id = l["productId"].as_str().ok_or_else(|| "sale line missing productId".to_string())?;
+        let name = l["name"].as_str().ok_or_else(|| "sale line missing name".to_string())?;
+        let qty = l["qty"].as_f64().ok_or_else(|| "sale line missing qty".to_string())?;
+        let unit_price_cents = l["unitPriceCents"].as_i64().ok_or_else(|| "sale line missing unitPriceCents".to_string())?;
+        let unit_cost_cents = l["unitCostCents"].as_i64().ok_or_else(|| "sale line missing unitCostCents".to_string())?;
+        let discount_kind = l["discountKind"].as_str();
+        let discount_value = l["discountValue"].as_f64();
+
+        sqlx::query(
+            "INSERT INTO sale_lines (id, sale_id, product_id, name, qty, unit_price_cents, unit_cost_cents,
+                                      discount_kind, discount_value)
+             VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6, $7, $8, $9)
+             ON CONFLICT (id) DO NOTHING",
+        )
+        .bind(line_id).bind(entity_id).bind(product_id).bind(name).bind(qty)
+        .bind(unit_price_cents as i32).bind(unit_cost_cents as i32).bind(discount_kind).bind(discount_value)
+        .execute(remote)
+        .await
+        .map_err(|e| e.to_string())?;
+    }
+    Ok(())
+}
+
 // Pulls categories changed since the local cursor and upserts them locally
 // (last-write-wins by updated_at), then advances the cursor.
 //
@@ -492,6 +581,7 @@ pub(crate) async fn do_pull_and_apply(local: &SqlitePool, remote: &PgPool) -> Re
     total_applied += pull_stock_movements(local, remote).await?;
     total_applied += pull_customers(local, remote).await?;
     total_applied += pull_ledger(local, remote).await?;
+    total_applied += pull_sales(local, remote).await?;
     Ok(total_applied)
 }
 
@@ -1003,6 +1093,140 @@ async fn pull_ledger(local: &SqlitePool, remote: &PgPool) -> Result<usize, Strin
 
     sqlx::query("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
         .bind(LEDGER_CURSOR_KEY)
+        .bind(latest.to_rfc3339())
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(applied)
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct SaleLinePullRow {
+    id: String,
+    sale_id: String,
+    product_id: String,
+    name: String,
+    qty: f64,
+    unit_price_cents: i32,
+    unit_cost_cents: i32,
+    discount_kind: Option<String>,
+    discount_value: Option<f64>,
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct SalePullRow {
+    id: String,
+    invoice_no: String,
+    #[sqlx(rename = "type")]
+    sale_type: String,
+    customer_id: Option<String>,
+    customer_name: Option<String>,
+    invoice_discount_kind: Option<String>,
+    invoice_discount_value: Option<f64>,
+    subtotal_cents: i32,
+    line_discount_cents: i32,
+    invoice_discount_cents: i32,
+    discount_total_cents: i32,
+    tax_rate_pct: Option<f64>,
+    tax_cents: i32,
+    grand_total_cents: i32,
+    paid_cents: i32,
+    balance_cents: i32,
+    payment_method: String,
+    status: String,
+    cashier_id: String,
+    date: DateTime<Utc>,
+}
+
+// Sales are append-only and immutable once written (nothing in this codebase
+// ever updates an existing sale, mirroring stock_movements/ledger/payments),
+// so this is insert-if-absent, no last-write-wins, `date` as the cursor
+// field -- same shape as pull_ledger/pull_stock_movements. Lines are pulled
+// alongside their parent sale in the same pass (a sale and its lines are
+// always written/read together, never independently).
+async fn pull_sales(local: &SqlitePool, remote: &PgPool) -> Result<usize, String> {
+    let cursor: Option<(String,)> = sqlx::query_as("SELECT value FROM sync_state WHERE key = ?")
+        .bind(SALES_CURSOR_KEY)
+        .fetch_optional(local)
+        .await
+        .map_err(|e| e.to_string())?;
+    let since: DateTime<Utc> = match cursor {
+        Some((v,)) => DateTime::parse_from_rfc3339(&v).map(|dt| dt.with_timezone(&Utc)).unwrap_or_else(|e| {
+            eprintln!("pull_sales: stored sync cursor {v:?} failed to parse ({e}), falling back to a full resync");
+            epoch_utc()
+        }),
+        None => epoch_utc(),
+    };
+
+    let rows: Vec<SalePullRow> = sqlx::query_as(
+        "SELECT id::text, invoice_no, type, customer_id::text, customer_name, invoice_discount_kind,
+                invoice_discount_value, subtotal_cents, line_discount_cents, invoice_discount_cents,
+                discount_total_cents, tax_rate_pct, tax_cents, grand_total_cents, paid_cents, balance_cents,
+                payment_method, status, cashier_id::text, date
+         FROM sales WHERE date > $1 ORDER BY date",
+    )
+    .bind(since)
+    .fetch_all(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let mut applied = 0usize;
+    let mut latest = since;
+    for row in &rows {
+        if row.date > latest {
+            latest = row.date;
+        }
+
+        let result = sqlx::query(
+            "INSERT INTO sales (id, invoice_no, type, customer_id, customer_name, invoice_discount_kind,
+                invoice_discount_value, subtotal_cents, line_discount_cents, invoice_discount_cents,
+                discount_total_cents, tax_rate_pct, tax_cents, grand_total_cents, paid_cents, balance_cents,
+                payment_method, status, cashier_id, date)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO NOTHING",
+        )
+        .bind(&row.id).bind(&row.invoice_no).bind(&row.sale_type).bind(&row.customer_id).bind(&row.customer_name)
+        .bind(&row.invoice_discount_kind).bind(row.invoice_discount_value).bind(row.subtotal_cents as i64)
+        .bind(row.line_discount_cents as i64).bind(row.invoice_discount_cents as i64)
+        .bind(row.discount_total_cents as i64).bind(row.tax_rate_pct).bind(row.tax_cents as i64)
+        .bind(row.grand_total_cents as i64).bind(row.paid_cents as i64).bind(row.balance_cents as i64)
+        .bind(&row.payment_method).bind(&row.status).bind(&row.cashier_id).bind(row.date.to_rfc3339())
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        if result.rows_affected() == 0 {
+            continue; // already have this sale locally (e.g. it's the device that created it)
+        }
+        applied += 1;
+
+        let lines: Vec<SaleLinePullRow> = sqlx::query_as(
+            "SELECT id::text, sale_id::text, product_id::text, name, qty, unit_price_cents, unit_cost_cents,
+                    discount_kind, discount_value
+             FROM sale_lines WHERE sale_id = $1",
+        )
+        .bind(&row.id)
+        .fetch_all(remote)
+        .await
+        .map_err(|e| e.to_string())?;
+        for l in &lines {
+            sqlx::query(
+                "INSERT INTO sale_lines (id, sale_id, product_id, name, qty, unit_price_cents, unit_cost_cents,
+                                          discount_kind, discount_value)
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
+                 ON CONFLICT(id) DO NOTHING",
+            )
+            .bind(&l.id).bind(&l.sale_id).bind(&l.product_id).bind(&l.name).bind(l.qty)
+            .bind(l.unit_price_cents as i64).bind(l.unit_cost_cents as i64).bind(&l.discount_kind).bind(l.discount_value)
+            .execute(local)
+            .await
+            .map_err(|e| e.to_string())?;
+        }
+    }
+
+    sqlx::query("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .bind(SALES_CURSOR_KEY)
         .bind(latest.to_rfc3339())
         .execute(local)
         .await

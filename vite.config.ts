@@ -72,12 +72,17 @@ export default defineConfig({
             // import useAuth via the RELATIVE specifier "./AuthProvider", not the
             // aliased "@/auth/AuthProvider" path above -- Vite's alias resolution
             // matches specifiers as literally written in source, so the entry above
-            // does not intercept this relative form. Safe to alias the literal
-            // relative string too: "./AuthProvider" can only ever be written by a
-            // file physically inside src/auth/ (it's a directory-relative path), and
-            // grep confirms only LoginPage.tsx/RequireRole.tsx do so -- no other
-            // directory in this project can produce this exact specifier, so this
-            // entry cannot accidentally redirect an unrelated import.
+            // does not intercept this relative form. Aliasing the literal relative
+            // string also redirects OTHER files that happen to write the same
+            // "./AuthProvider" specifier from their own directory (confirmed:
+            // src/auth/AuthProvider.test.tsx and src/auth-tauri/AuthProvider.test.tsx
+            // both do, imported from their own tests, not just LoginPage.tsx/
+            // RequireRole.tsx) -- Vite aliases match specifier text globally, not
+            // per-importing-directory. This is harmless in practice: no npm script
+            // in this project (`test`, `test:watch`, `test:int`, `test:rules`) ever
+            // sets NOVAPOS_TARGET=tauri, so this alias is never active during a
+            // normal test run -- it only applies to the real `dev:tauri`/
+            // `build:tauri` scripts, where no such test files are ever bundled.
             {
               find: "./AuthProvider",
               replacement: path.resolve(__dirname, "src/auth-tauri/AuthProvider.tsx"),

@@ -82,7 +82,10 @@ mod tests {
         let names: Vec<String> = tables.into_iter().map(|(n,)| n).collect();
         assert_eq!(
             names,
-            vec!["categories", "customers", "ledger", "outbox", "payments", "products", "stock_movements", "sync_state"]
+            vec![
+                "categories", "customers", "devices", "ledger", "outbox", "payments",
+                "products", "sale_lines", "sales", "stock_movements", "sync_state",
+            ]
         );
     }
 
@@ -121,7 +124,13 @@ mod tests {
         .unwrap();
 
         let names: Vec<String> = tables.into_iter().map(|(n,)| n).collect();
-        assert_eq!(names, vec!["categories", "customers", "ledger", "payments", "products", "stock_movements", "users"]);
+        assert_eq!(
+            names,
+            vec![
+                "categories", "customers", "devices", "ledger", "payments",
+                "products", "sale_lines", "sales", "stock_movements", "users",
+            ]
+        );
     }
 
     #[tokio::test]
@@ -136,7 +145,10 @@ mod tests {
         let names: Vec<String> = tables.into_iter().map(|(n,)| n).collect();
         assert_eq!(
             names,
-            vec!["categories", "customers", "ledger", "outbox", "payments", "products", "stock_movements", "sync_state"]
+            vec![
+                "categories", "customers", "devices", "ledger", "outbox", "payments",
+                "products", "sale_lines", "sales", "stock_movements", "sync_state",
+            ]
         );
     }
 
@@ -156,7 +168,10 @@ mod tests {
         let names: Vec<String> = tables.into_iter().map(|(n,)| n).collect();
         assert_eq!(
             names,
-            vec!["categories", "customers", "ledger", "payments", "products", "stock_movements", "users"]
+            vec![
+                "categories", "customers", "devices", "ledger", "payments",
+                "products", "sale_lines", "sales", "stock_movements", "users",
+            ]
         );
     }
 }

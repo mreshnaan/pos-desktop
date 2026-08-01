@@ -1,22 +1,49 @@
 import type { UserDoc } from "@/data/schemas";
 import type { Unsubscribe, Watcher, WithId } from "@/data/repositories/helpers";
+import { invoke } from "@tauri-apps/api/core";
 
-// No Users admin UI (src/features/settings/{UserFormDialog,UsersTab}.tsx) or
-// Reports page exists in the Tauri app yet -- the only thing reachable from
-// TauriApp.tsx that touches usersRepo at all is
-// src/features/invoices/InvoiceFiltersBar.tsx's `watchAll` call, which
-// populates the admin-only Cashier filter dropdown. Matching the same
-// "always call back with an empty/default result" convention as
-// repositories-tauri/settings.ts: watchAll calls back with an empty array
-// once and returns a no-op unsubscribe, so the Cashier filter just renders
-// with no options instead of opening a live Firestore listener. watch/get/
-// save/createWithAuth are not implemented: nothing in this build calls
-// them, and a silent no-op would be worse than a real error if that ever
-// changes without updating this file.
+interface UserRustRow {
+  id: string;
+  name: string;
+  role: "admin" | "cashier";
+  active: boolean;
+}
+
+function toDoc(row: UserRustRow): WithId<UserDoc> {
+  return { id: row.id, name: row.name, role: row.role, active: row.active };
+}
+
+// `invoke("list_users")` is a one-shot fetch, not a live subscription like
+// the Firestore version's `onSnapshot`. Mirrors categories.ts's fix for the
+// same gap: keep every registered `watchAll` callback in `listeners`, ready
+// for a future save()/deactivate() (Users-admin phase, not yet built) to
+// call refreshListeners() after its own invoke() succeeds. Nothing calls
+// refreshListeners in this phase -- it exists so the next phase doesn't
+// have to add this same fix again.
+const listeners = new Set<(rows: WithId<UserDoc>[]) => void>();
+
+export function refreshListeners(): void {
+  invoke<UserRustRow[]>("list_users")
+    .then((rows) => {
+      const mapped = rows.map(toDoc);
+      listeners.forEach((cb) => cb(mapped));
+    })
+    .catch((error: unknown) => {
+      console.error("usersRepo: refresh after mutation failed", error);
+    });
+}
+
 export const usersRepo = {
   watchAll(cb: Watcher<UserDoc>): Unsubscribe {
-    cb([]);
-    return () => {};
+    listeners.add(cb);
+    invoke<UserRustRow[]>("list_users")
+      .then((rows) => cb(rows.map(toDoc)))
+      .catch((error: unknown) => {
+        console.error("usersRepo.watchAll: list_users failed", error);
+      });
+    return () => {
+      listeners.delete(cb);
+    };
   },
   watch(_uid: string, _cb: (u: WithId<UserDoc> | null) => void): Unsubscribe {
     throw new Error("usersRepo.watch is not implemented in the Tauri build (no Users admin UI exists yet)");

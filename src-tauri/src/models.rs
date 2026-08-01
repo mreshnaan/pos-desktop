@@ -170,3 +170,36 @@ pub struct Supplier {
     pub active: bool,
     pub updated_at: String,
 }
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Purchase {
+    pub id: String,
+    pub supplier_id: Option<String>,
+    pub supplier_name: Option<String>,
+    pub total_cents: i64,
+    pub date: String,
+    pub created_by: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct PurchaseLine {
+    pub id: String,
+    pub purchase_id: String,
+    pub product_id: String,
+    pub name: String,
+    pub qty: f64,
+    pub unit_cost_cents: i64,
+}
+
+// Not a #[derive(FromRow)] type -- purchase_lines is a separate table,
+// assembled onto its parent Purchase in Rust, not read off one flat SQL row.
+// Mirrors SaleWithLines exactly.
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct PurchaseWithLines {
+    #[serde(flatten)]
+    pub purchase: Purchase,
+    pub lines: Vec<PurchaseLine>,
+}

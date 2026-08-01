@@ -66,6 +66,9 @@ pub fn run() {
             commands::suppliers::create_supplier,
             commands::suppliers::update_supplier,
             commands::suppliers::deactivate_supplier,
+            commands::purchases::list_purchases,
+            commands::purchases::get_purchase,
+            commands::purchases::record_purchase,
             commands::sync::drain_and_push,
             commands::sync::pull_and_apply,
         ])

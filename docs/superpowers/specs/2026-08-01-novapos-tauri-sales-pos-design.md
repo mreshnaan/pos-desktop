@@ -108,3 +108,9 @@ Reused unmodified: `push_stock_delta`, `push_ledger_upsert`. Extended: `push_bal
 - A real, editable Settings page (business/invoicing settings stay hardcoded defaults in Tauri).
 - Suppliers, Purchases.
 - A sign-out control in the Tauri nav (flagged as a gap by the login-router phase's final review, still unaddressed — out of scope for this phase too).
+
+## 9. Known limitation (flagged by this phase's final review, not fixed)
+
+`pull_sales`'s cursor is `sales.date` — a client-set timestamp from the originating device's local clock at commit time, not a server-side insertion timestamp (`sales` has no `created_at`/`updated_at` column). A device that sells offline for an extended period and then drains will insert rows whose `date` is already behind a peer's already-advanced cursor; that peer will never pull those invoices. Money and stock stay correct regardless (both travel as outbox-pushed deltas, not date-cursor pulls) — only the invoice rows themselves go missing on peers.
+
+This is not a regression introduced by this phase: `pull_ledger` and `pull_stock_movements` (both pre-existing, from earlier phases) share the identical `date`-as-cursor design. Fixing it properly means adding a real server-side `pulled_at`/`synced_at timestamptz DEFAULT now()` column and retrofitting all three pull functions, which is a cross-cutting sync-architecture change bigger than this phase's scope — left as a known limitation for a future dedicated task rather than expanding this phase to cover it.

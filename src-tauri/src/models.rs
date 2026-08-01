@@ -120,3 +120,42 @@ pub struct Device {
     pub code: String,
     pub claimed_at: String,
 }
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct CashierSummary {
+    pub cashier_id: String,
+    pub count: i64,
+    pub revenue_cents: i64,
+}
+
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct ProductSummary {
+    pub product_id: String,
+    pub name: String,
+    pub qty: f64,
+    pub revenue_cents: i64,
+}
+
+// Assembled in Rust from three tables (summaries + summary_by_cashier +
+// summary_by_product), not a single FromRow -- mirrors SaleWithLines's own
+// "not derived from one flat SQL row" shape. `byCashier`/`products` are
+// arrays here (not the nested Record<id, ...> maps the TS DailySummaryDoc
+// type uses) -- the TS repo layer (Task 6) converts array -> Record when
+// building the DailySummaryDoc the real mergeSummaries()/DashboardPage.tsx
+// already expect.
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct DailySummary {
+    pub date_key: String,
+    pub sales_count: i64,
+    pub revenue_cents: i64,
+    pub net_cents: i64,
+    pub cost_cents: i64,
+    pub profit_cents: i64,
+    pub discount_cents: i64,
+    pub tax_cents: i64,
+    pub by_cashier: Vec<CashierSummary>,
+    pub products: Vec<ProductSummary>,
+}

@@ -58,6 +58,8 @@ pub fn run() {
             commands::sales::get_sale,
             commands::sales::commit_sale,
             commands::devices::claim_device_code,
+            commands::sales::get_daily_summaries,
+            commands::sales::get_my_sales_total,
             commands::sync::drain_and_push,
             commands::sync::pull_and_apply,
         ])

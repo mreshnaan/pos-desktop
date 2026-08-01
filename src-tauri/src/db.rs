@@ -84,7 +84,8 @@ mod tests {
             names,
             vec![
                 "categories", "customers", "devices", "ledger", "outbox", "payments",
-                "products", "sale_lines", "sales", "stock_movements", "sync_state",
+                "products", "sale_lines", "sales", "stock_movements", "summaries",
+                "summary_by_cashier", "summary_by_product", "sync_state",
             ]
         );
     }
@@ -128,7 +129,8 @@ mod tests {
             names,
             vec![
                 "categories", "customers", "devices", "ledger", "payments",
-                "products", "sale_lines", "sales", "stock_movements", "users",
+                "products", "sale_lines", "sales", "stock_movements", "summaries",
+                "summary_by_cashier", "summary_by_product", "users",
             ]
         );
     }
@@ -147,7 +149,8 @@ mod tests {
             names,
             vec![
                 "categories", "customers", "devices", "ledger", "outbox", "payments",
-                "products", "sale_lines", "sales", "stock_movements", "sync_state",
+                "products", "sale_lines", "sales", "stock_movements", "summaries",
+                "summary_by_cashier", "summary_by_product", "sync_state",
             ]
         );
     }
@@ -170,7 +173,8 @@ mod tests {
             names,
             vec![
                 "categories", "customers", "devices", "ledger", "payments",
-                "products", "sale_lines", "sales", "stock_movements", "users",
+                "products", "sale_lines", "sales", "stock_movements", "summaries",
+                "summary_by_cashier", "summary_by_product", "users",
             ]
         );
     }

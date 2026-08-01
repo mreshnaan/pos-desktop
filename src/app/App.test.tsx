@@ -3,7 +3,7 @@ import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
-import { tauriRoutes } from "./TauriApp";
+import { appRoutes } from "./App";
 import { AuthProvider } from "@/auth/AuthProvider";
 
 const invokeMock = vi.fn();
@@ -25,14 +25,9 @@ const SEEDED_CASHIER = {
 
 function renderAt(initialPath: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
-  const router = createMemoryRouter(tauriRoutes, { initialEntries: [initialPath] });
-  // `tauriRoutes` is just the route tree -- TauriApp.tsx itself is what wraps
-  // <RouterProvider> in <AuthProvider> (see TauriApp.tsx's `TauriApp()`).
-  // Since this test builds its own RouterProvider directly around
-  // `tauriRoutes` (to get a test-controllable `initialEntries`, per the
-  // comment on `tauriRoutes`'s export), it has to reproduce that same
-  // wrapping here, or every route under it sees `useAuth()` with no
-  // Provider above it at all and throws "useAuth outside AuthProvider".
+  const router = createMemoryRouter(appRoutes, { initialEntries: [initialPath] });
+  // appRoutes is just the route tree; App() wraps it in AuthProvider, so this
+  // test must too, or routes see no AuthProvider and throw.
   render(
     <QueryClientProvider client={qc}>
       <AuthProvider>
@@ -43,7 +38,7 @@ function renderAt(initialPath: string) {
   return router;
 }
 
-describe("TauriApp routing", () => {
+describe("App routing", () => {
   // jsdom has no pointer-capture/scrollIntoView APIs; Radix Dialog (opened by
   // the new end-to-end Settings/Users test below) touches them via
   // userEvent's pointer event sequence and its focus trap. See the same

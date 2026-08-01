@@ -81,8 +81,8 @@ describe("CustomersPage", () => {
     // the detail dialog is open. The genuinely reachable path for this same
     // bug is: open Statement tab -> close it -> record a payment -> reopen
     // the Statement tab within react-query's 60s staleTime window (see the
-    // `staleTime: 60_000` default in src/app/router.tsx and
-    // src/app-tauri/TauriApp.tsx) -- with no ["ledger"] invalidation, the
+    // `staleTime: 60_000` default in src/app/App.tsx) -- with no
+    // ["ledger"] invalidation, the
     // reopened tab would silently serve the stale pre-payment cache instead
     // of refetching. That path is covered by the next test below; this test
     // stays as a (less realistic, but still valid) direct regression guard
@@ -114,8 +114,8 @@ describe("CustomersPage", () => {
   // note in the test above): close the Statement tab entirely, record a
   // payment with no ledger query mounted at all, then reopen the Statement
   // tab well within react-query's staleTime window. This QueryClient mirrors
-  // the real app's `staleTime: 60_000` default (src/app/router.tsx,
-  // src/app-tauri/TauriApp.tsx) -- renderPage()'s bare `new QueryClient()`
+  // the real app's `staleTime: 60_000` default (src/app/App.tsx) --
+  // renderPage()'s bare `new QueryClient()`
   // defaults staleTime to 0, which would mask this bug by always refetching
   // on remount regardless of whether invalidate() does its job.
   it("shows fresh ledger data (not a stale cache) when Statement is reopened within staleTime after a payment", async () => {

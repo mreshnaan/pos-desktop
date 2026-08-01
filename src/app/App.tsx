@@ -5,7 +5,7 @@ import { AuthProvider } from "@/auth/AuthProvider";
 import { RequireRole } from "@/auth/RequireRole";
 import LoginPage from "@/auth/LoginPage";
 import { createSyncOrchestrator } from "@/data/repositories/syncOrchestrator";
-import { TauriLayout } from "./TauriLayout";
+import { Layout } from "./Layout";
 import DashboardPage from "@/features/dashboard/DashboardPage";
 import CategoriesPage from "@/features/categories/CategoriesPage";
 import ProductsPage from "@/features/products/ProductsPage";
@@ -17,19 +17,16 @@ import PurchasesPage from "@/features/purchases/PurchasesPage";
 import ReportsPage from "@/features/reports/ReportsPage";
 import SettingsPage from "@/features/settings/SettingsPage";
 
-// Same defaults as the real Firebase web app's QueryClient (src/app/router.tsx).
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 60_000, retry: 1 } },
 });
 
-// Exported (not just used inline below) so tests can build their own
-// `createMemoryRouter(tauriRoutes, { initialEntries: [...] })` with a
-// controlled starting URL -- createHashRouter reads window.location.hash
-// directly, which isn't test-controllable the same way.
-export const tauriRoutes: RouteObject[] = [
+// Exported so tests can build a controlled createMemoryRouter -- createHashRouter
+// reads window.location.hash directly, which isn't test-controllable.
+export const appRoutes: RouteObject[] = [
   { path: "/login", element: <LoginPage /> },
   {
-    element: <TauriLayout />,
+    element: <Layout />,
     children: [
       { index: true, element: <Navigate to="/dashboard" replace /> },
       { path: "/dashboard", element: <DashboardPage /> },
@@ -81,13 +78,9 @@ export const tauriRoutes: RouteObject[] = [
   },
 ];
 
-const router = createHashRouter(tauriRoutes);
+const router = createHashRouter(appRoutes);
 
-// The sync loop starts on app launch regardless of auth state (matching the
-// prior TauriApp.tsx's exact timing -- its useEffect lived in the
-// unconditionally-rendered LoginGate, not behind the login check), so data
-// is already syncing by the time a user does sign in, rather than waiting
-// an extra cycle after login.
+// Sync starts on launch, not after login, so data is already syncing by sign-in.
 function SyncLifecycle() {
   useEffect(() => {
     const orchestrator = createSyncOrchestrator();
@@ -97,7 +90,7 @@ function SyncLifecycle() {
   return null;
 }
 
-export function TauriApp() {
+export function App() {
   return (
     <QueryClientProvider client={queryClient}>
       <AuthProvider>

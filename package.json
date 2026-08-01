@@ -11,7 +11,7 @@
     "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:tauri": "cross-env NOVAPOS_TARGET=tauri vitest run src/app-tauri",
+    "test:tauri": "cross-env NOVAPOS_TARGET=tauri vitest run src/app",
     "test:int": "firebase emulators:exec --only auth,firestore \"cross-env FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 vitest run src/data/repositories/sales.int.test.ts\"",
     "test:rules": "firebase emulators:exec --only firestore \"vitest run tests/rules --environment node\"",
     "lint": "oxlint",

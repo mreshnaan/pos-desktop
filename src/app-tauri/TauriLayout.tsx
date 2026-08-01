@@ -1,6 +1,6 @@
 import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { RequireAuth } from "@/auth/RequireRole";
-import { useAuth } from "@/auth-tauri/AuthProvider";
+import { useAuth } from "@/auth/AuthProvider";
 
 // adminOnly values copied verbatim from src/app/nav.ts (the real Firebase
 // app's own nav list) for every path that exists in both.

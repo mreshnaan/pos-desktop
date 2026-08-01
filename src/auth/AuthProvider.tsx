@@ -1,13 +1,16 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
-import { onAuthStateChanged, signInWithEmailAndPassword, signOut } from "firebase/auth";
-import { auth } from "@/data/firebase";
-import { usersRepo } from "@/data/repositories/users";
+import { invoke } from "@tauri-apps/api/core";
 import { devicesRepo } from "@/data/repositories/devices";
-import type { UserDoc } from "@/data/schemas";
-import type { WithId } from "@/data/repositories/helpers";
+
+interface CurrentUser {
+  id: string;
+  name: string;
+  role: "admin" | "cashier";
+  active: boolean;
+}
 
 interface AuthCtx {
-  user: WithId<UserDoc> | null;
+  user: CurrentUser | null;
   uid: string | null;
   loading: boolean;
   isAdmin: boolean;
@@ -18,44 +21,47 @@ interface AuthCtx {
 const Ctx = createContext<AuthCtx | null>(null);
 
 export function AuthProvider({ children }: { children: ReactNode }) {
-  const [uid, setUid] = useState<string | null>(null);
-  const [user, setUser] = useState<WithId<UserDoc> | null>(null);
+  const [user, setUser] = useState<CurrentUser | null>(null);
   const [loading, setLoading] = useState(true);
 
-  useEffect(
-    () =>
-      onAuthStateChanged(auth, (u) => {
-        setUid(u?.uid ?? null);
-        if (!u) {
-          setUser(null);
-          setLoading(false);
-        }
-      }),
-    [],
-  );
-
   useEffect(() => {
-    if (!uid) return;
-    const unsub = usersRepo.watch(uid, (u) => {
-      setUser(u && u.active ? u : null);
-      setLoading(false);
-      if (u?.active) void devicesRepo.getDeviceCode(); // ensure device code exists early
+    let cancelled = false;
+    async function restoreSession() {
+      const rememberedId = await invoke<string | null>("get_remembered_user");
+      if (!cancelled) {
+        // Phase 1 scope: a remembered id restores nothing more than "was
+        // logged in before" -- resolving it to full user details requires
+        // a lookup command not yet built. Treat as signed-out until signIn.
+        void rememberedId;
+        setLoading(false);
+      }
+    }
+    restoreSession().catch((error: unknown) => {
+      console.error("AuthProvider: get_remembered_user failed", error);
+      if (!cancelled) setLoading(false);
     });
-    return unsub;
-  }, [uid]);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
 
   const value: AuthCtx = {
     user,
-    uid,
+    uid: user?.id ?? null,
     loading,
     isAdmin: user?.role === "admin",
     async signIn(email, password) {
-      await signInWithEmailAndPassword(auth, email, password);
+      const loggedIn = await invoke<CurrentUser>("login", { email, password });
+      await invoke("remember_user", { userId: loggedIn.id });
+      setUser(loggedIn);
+      if (loggedIn.active) void devicesRepo.getDeviceCode(); // ensure device code exists early
     },
     async signOutUser() {
-      await signOut(auth);
+      await invoke("forget_user");
+      setUser(null);
     },
   };
+
   return <Ctx.Provider value={value}>{children}</Ctx.Provider>;
 }
 

@@ -22,50 +22,7 @@ export default defineConfig({
   plugins: [react()],
   resolve: {
     alias: [
-      ...(isTauriTarget
-        ? [
-            // src/features/products/{ProductsPage,StockAdjustDialog}.tsx (real,
-            // unmodified feature code) import `useAuth` from "@/auth/AuthProvider"
-            // — the Firebase-backed module — for the `isAdmin`/`uid` fields.
-            // TauriApp.tsx only wraps the tree in auth-tauri/AuthProvider's
-            // <AuthProvider>, whose <Ctx.Provider> is a *different* React Context
-            // object than the one `createContext` makes in src/auth/AuthProvider.tsx.
-            // Without redirecting this import too, `useAuth()` would throw
-            // "useAuth outside AuthProvider" the instant ProductsPage renders,
-            // and separately src/auth/AuthProvider.tsx pulls in src/data/firebase.ts
-            // (initializeApp/getAuth), which the Tauri build has no business
-            // loading at all. auth-tauri/AuthProvider.tsx's `useAuth()` return
-            // shape ({ user, uid, loading, isAdmin, signIn, signOutUser }) is a
-            // strict match for every field these two feature files read, so this
-            // is the same "zero changes to feature code" swap as the two
-            // repository aliases above.
-            {
-              find: "@/auth/AuthProvider",
-              replacement: path.resolve(__dirname, "src/auth-tauri/AuthProvider.tsx"),
-            },
-            // LoginPage.tsx and RequireRole.tsx (both real, unmodified feature code)
-            // import useAuth via the RELATIVE specifier "./AuthProvider", not the
-            // aliased "@/auth/AuthProvider" path above -- Vite's alias resolution
-            // matches specifiers as literally written in source, so the entry above
-            // does not intercept this relative form. Aliasing the literal relative
-            // string also redirects OTHER files that happen to write the same
-            // "./AuthProvider" specifier from their own directory (confirmed:
-            // src/auth/AuthProvider.test.tsx and src/auth-tauri/AuthProvider.test.tsx
-            // both do, imported from their own tests, not just LoginPage.tsx/
-            // RequireRole.tsx) -- Vite aliases match specifier text globally, not
-            // per-importing-directory. This is harmless in practice: none of the
-            // plain-suite npm scripts (`test`, `test:watch`, `test:int`,
-            // `test:rules`) ever set NOVAPOS_TARGET=tauri, so this alias is never
-            // active during a normal test run -- it only applies to the real
-            // `dev:tauri`/`build:tauri` scripts, plus the dedicated `test:tauri`
-            // script (src/app-tauri/tauriAlias.test.tsx), which exists specifically
-            // to give this alias real regression coverage.
-            {
-              find: "./AuthProvider",
-              replacement: path.resolve(__dirname, "src/auth-tauri/AuthProvider.tsx"),
-            },
-          ]
-        : []),
+      ...(isTauriTarget ? [] : []),
       { find: "@", replacement: path.resolve(__dirname, "src") },
     ],
   },

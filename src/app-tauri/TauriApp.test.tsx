@@ -4,27 +4,10 @@ import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { tauriRoutes } from "./TauriApp";
-import { AuthProvider } from "@/auth-tauri/AuthProvider";
+import { AuthProvider } from "@/auth/AuthProvider";
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
-// ProductsPage.tsx and ReceivePaymentDialog.tsx (both real, unmodified feature
-// code rendered via CategoriesPage/ProductsPage/CustomersPage below) import
-// `useAuth` from "@/auth/AuthProvider" -- the Firebase-backed module -- for
-// isAdmin/uid. In the real Tauri build this gets redirected to
-// src/auth-tauri/AuthProvider.tsx by vite.config.ts's `NOVAPOS_TARGET=tauri`
-// alias, but that alias is only active for the `dev:tauri`/`build:tauri`
-// scripts -- never for `vitest run` (the plain `test` script never sets that
-// env var) -- so without this mock, mounting /products or /customers here
-// would call the real src/auth/AuthProvider.tsx's useAuth(), which throws
-// "useAuth outside AuthProvider" (this test tree only wraps in
-// auth-tauri/AuthProvider's <AuthProvider>, a different Context object) and,
-// separately, that module also unconditionally calls firebase/app's
-// initializeApp() at import time, which this test has no business loading.
-// Mocking by resolved module id (Vitest, unlike Vite's own alias, matches
-// this way) also covers LoginPage.tsx/RequireRole.tsx's `./AuthProvider`
-// relative import, since it resolves to the same file.
-vi.mock("@/auth/AuthProvider", async () => await import("@/auth-tauri/AuthProvider"));
 
 const SEEDED_USER = {
   id: "11111111-1111-1111-1111-111111111111",

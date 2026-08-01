@@ -2,6 +2,7 @@ import { Outlet, useLocation, useNavigate } from "react-router-dom";
 import { RequireAuth } from "@/auth/RequireRole";
 
 const TAURI_ROUTES = [
+  { path: "/dashboard", label: "Dashboard" },
   { path: "/categories", label: "Categories" },
   { path: "/products", label: "Products" },
   { path: "/customers", label: "Customers" },

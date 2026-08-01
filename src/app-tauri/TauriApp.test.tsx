@@ -16,6 +16,7 @@ vi.mock("@/data/repositories/ledger", async () => await import("@/data/repositor
 vi.mock("@/data/repositories/sales", async () => await import("@/data/repositories-tauri/sales"));
 vi.mock("@/data/repositories/settings", async () => await import("@/data/repositories-tauri/settings"));
 vi.mock("@/data/repositories/users", async () => await import("@/data/repositories-tauri/users"));
+vi.mock("@/data/repositories/summaries", async () => await import("@/data/repositories-tauri/summaries"));
 // ProductsPage.tsx and ReceivePaymentDialog.tsx (both real, unmodified feature
 // code rendered via CategoriesPage/ProductsPage/CustomersPage below) import
 // `useAuth` from "@/auth/AuthProvider" -- the Firebase-backed module -- for
@@ -82,7 +83,7 @@ describe("TauriApp routing", () => {
     expect(screen.getByLabelText("Email")).toBeInTheDocument();
   });
 
-  it("navigates to /categories after a successful login", async () => {
+  it("navigates to /dashboard after a successful login", async () => {
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "get_remembered_user") return Promise.resolve(null);
       if (cmd === "login") {
@@ -90,6 +91,9 @@ describe("TauriApp routing", () => {
       }
       if (cmd === "remember_user") return Promise.resolve(undefined);
       if (cmd === "list_categories") return Promise.resolve([]);
+      if (cmd === "get_daily_summaries") return Promise.resolve([]);
+      if (cmd === "list_products") return Promise.resolve([[], null]);
+      if (cmd === "get_total_dues") return Promise.resolve(0);
       return Promise.resolve(undefined);
     });
 
@@ -99,7 +103,7 @@ describe("TauriApp routing", () => {
     await user.type(screen.getByLabelText("Password"), "admin123");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
-    await waitFor(() => expect(router.state.location.pathname).toBe("/categories"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
   });
 
   it("switches between tabs via real route changes", async () => {
@@ -116,6 +120,8 @@ describe("TauriApp routing", () => {
       if (cmd === "list_categories") return Promise.resolve([]);
       if (cmd === "list_products") return Promise.resolve([[], null]);
       if (cmd === "list_customers") return Promise.resolve([[], null]);
+      if (cmd === "get_daily_summaries") return Promise.resolve([]);
+      if (cmd === "get_total_dues") return Promise.resolve(0);
       return Promise.resolve(undefined);
     });
 
@@ -124,6 +130,9 @@ describe("TauriApp routing", () => {
     await user.type(screen.getByLabelText("Email"), "admin@novapos.test");
     await user.type(screen.getByLabelText("Password"), "admin123");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+
+    await user.click(screen.getByText("Categories"));
     await waitFor(() => expect(router.state.location.pathname).toBe("/categories"));
 
     await user.click(screen.getByText("Products"));
@@ -144,6 +153,8 @@ describe("TauriApp routing", () => {
       if (cmd === "list_products") return Promise.resolve([[], null]);
       if (cmd === "list_customers") return Promise.resolve([[], null]);
       if (cmd === "list_sales") return Promise.resolve([[], null]);
+      if (cmd === "get_daily_summaries") return Promise.resolve([]);
+      if (cmd === "get_total_dues") return Promise.resolve(0);
       return Promise.resolve(undefined);
     });
 
@@ -152,7 +163,7 @@ describe("TauriApp routing", () => {
     await user.type(screen.getByLabelText("Email"), "admin@novapos.test");
     await user.type(screen.getByLabelText("Password"), "admin123");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
-    await waitFor(() => expect(router.state.location.pathname).toBe("/categories"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
 
     await user.click(screen.getByText("POS"));
     await waitFor(() => expect(router.state.location.pathname).toBe("/pos"));
@@ -164,5 +175,28 @@ describe("TauriApp routing", () => {
     // "Invoices", so a plain getByText/findByText("Invoices") matches two
     // elements and throws -- scope to the heading role to disambiguate.
     expect(await screen.findByRole("heading", { name: "Invoices" })).toBeInTheDocument();
+  });
+
+  it("navigates to Dashboard and the index route redirects there", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_remembered_user") return Promise.resolve(null);
+      if (cmd === "login") {
+        return Promise.resolve({ id: SEEDED_USER.id, name: SEEDED_USER.name, role: SEEDED_USER.role, active: true });
+      }
+      if (cmd === "remember_user") return Promise.resolve(undefined);
+      if (cmd === "get_daily_summaries") return Promise.resolve([]);
+      if (cmd === "list_products") return Promise.resolve([[], null]);
+      if (cmd === "get_total_dues") return Promise.resolve(0);
+      return Promise.resolve(undefined);
+    });
+
+    const router = renderAt("/login");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "admin@novapos.test");
+    await user.type(screen.getByLabelText("Password"), "admin123");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+    expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
   });
 });

@@ -5,6 +5,7 @@ import { AuthProvider } from "@/auth-tauri/AuthProvider";
 import LoginPage from "@/auth/LoginPage";
 import { createSyncOrchestrator } from "@/data/repositories-tauri/syncOrchestrator";
 import { TauriLayout } from "./TauriLayout";
+import DashboardPage from "@/features/dashboard/DashboardPage";
 import CategoriesPage from "@/features/categories/CategoriesPage";
 import ProductsPage from "@/features/products/ProductsPage";
 import CustomersPage from "@/features/customers/CustomersPage";
@@ -25,7 +26,8 @@ export const tauriRoutes: RouteObject[] = [
   {
     element: <TauriLayout />,
     children: [
-      { index: true, element: <Navigate to="/categories" replace /> },
+      { index: true, element: <Navigate to="/dashboard" replace /> },
+      { path: "/dashboard", element: <DashboardPage /> },
       { path: "/categories", element: <CategoriesPage /> },
       { path: "/products", element: <ProductsPage /> },
       { path: "/customers", element: <CustomersPage /> },

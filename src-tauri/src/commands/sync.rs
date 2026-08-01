@@ -9,6 +9,7 @@ const STOCK_MOVEMENTS_CURSOR_KEY: &str = "stock_movements_last_pulled_at";
 const CUSTOMERS_CURSOR_KEY: &str = "customers_last_pulled_at";
 const LEDGER_CURSOR_KEY: &str = "ledger_last_pulled_at";
 const SALES_CURSOR_KEY: &str = "sales_last_pulled_at";
+const SUMMARIES_CURSOR_KEY: &str = "summaries_last_pulled_date_key";
 
 // Inserts the outbox row in the SAME transaction as the caller's table
 // write, so a crash rolls back both or neither -- the concrete correctness
@@ -75,6 +76,7 @@ pub(crate) async fn do_drain_and_push(local: &SqlitePool, remote: &PgPool) -> Re
             ("payments", "upsert") => push_payment_upsert(remote, &payload).await,
             ("ledger", "upsert") => push_ledger_upsert(remote, &payload).await,
             ("sales", "upsert") => push_sale_upsert(remote, &entry.entity_id, &payload).await,
+            ("summaries", "summary_delta") => push_summary_delta(remote, &payload).await,
             (table, op) => Err(format!(
                 "do_drain_and_push: unsupported table_name/op combination '{table}'/'{op}'"
             )),
@@ -575,6 +577,93 @@ async fn push_sale_upsert(remote: &PgPool, entity_id: &str, payload: &serde_json
     Ok(())
 }
 
+// Idempotency marker: sales.applied_to_summary (mirrors sales.applied_to_balance's
+// two-CTE mark-then-conditionally-update shape), but here THREE tables get
+// incremented in one push (summaries, summary_by_cashier, one row per product
+// line in summary_by_product) instead of one -- all inside a single Postgres
+// transaction, wrapped in the SAME marking check so a re-delivered outbox
+// entry can't double-apply any of the three.
+async fn push_summary_delta(remote: &PgPool, payload: &serde_json::Value) -> Result<(), String> {
+    let date_key = payload["dateKey"].as_str().ok_or_else(|| "summary_delta payload missing dateKey".to_string())?;
+    let sale_id = payload["saleId"].as_str().ok_or_else(|| "summary_delta payload missing saleId".to_string())?;
+    let sales_count_delta = payload["salesCountDelta"].as_i64().ok_or_else(|| "summary_delta payload missing salesCountDelta".to_string())?;
+    let revenue_cents_delta = payload["revenueCentsDelta"].as_i64().ok_or_else(|| "summary_delta payload missing revenueCentsDelta".to_string())?;
+    let net_cents_delta = payload["netCentsDelta"].as_i64().ok_or_else(|| "summary_delta payload missing netCentsDelta".to_string())?;
+    let cost_cents_delta = payload["costCentsDelta"].as_i64().ok_or_else(|| "summary_delta payload missing costCentsDelta".to_string())?;
+    let profit_cents_delta = payload["profitCentsDelta"].as_i64().ok_or_else(|| "summary_delta payload missing profitCentsDelta".to_string())?;
+    let discount_cents_delta = payload["discountCentsDelta"].as_i64().ok_or_else(|| "summary_delta payload missing discountCentsDelta".to_string())?;
+    let tax_cents_delta = payload["taxCentsDelta"].as_i64().ok_or_else(|| "summary_delta payload missing taxCentsDelta".to_string())?;
+    let cashier_id = payload["cashierId"].as_str().ok_or_else(|| "summary_delta payload missing cashierId".to_string())?;
+    let cashier_count_delta = payload["cashierCountDelta"].as_i64().ok_or_else(|| "summary_delta payload missing cashierCountDelta".to_string())?;
+    let cashier_revenue_cents_delta = payload["cashierRevenueCentsDelta"].as_i64().ok_or_else(|| "summary_delta payload missing cashierRevenueCentsDelta".to_string())?;
+    let products = payload["products"].as_array().ok_or_else(|| "summary_delta payload missing products".to_string())?;
+
+    let (marked_count,): (i64,) = sqlx::query_as(
+        "WITH marked AS (
+           UPDATE sales SET applied_to_summary = true
+           WHERE id = $1::uuid AND applied_to_summary = false
+           RETURNING 1
+         )
+         SELECT (SELECT COUNT(*) FROM marked)::bigint",
+    )
+    .bind(sale_id)
+    .fetch_one(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    if marked_count == 0 {
+        return Ok(()); // already applied -- safe no-op, matches push_stock_delta's legacy-fallback-free redelivery handling
+    }
+
+    let mut tx = remote.begin().await.map_err(|e| e.to_string())?;
+
+    sqlx::query(
+        "INSERT INTO summaries (date_key, sales_count, revenue_cents, net_cents, cost_cents, profit_cents, discount_cents, tax_cents)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
+         ON CONFLICT (date_key) DO UPDATE SET
+           sales_count = summaries.sales_count + excluded.sales_count,
+           revenue_cents = summaries.revenue_cents + excluded.revenue_cents,
+           net_cents = summaries.net_cents + excluded.net_cents,
+           cost_cents = summaries.cost_cents + excluded.cost_cents,
+           profit_cents = summaries.profit_cents + excluded.profit_cents,
+           discount_cents = summaries.discount_cents + excluded.discount_cents,
+           tax_cents = summaries.tax_cents + excluded.tax_cents",
+    )
+    .bind(date_key).bind(sales_count_delta as i32).bind(revenue_cents_delta as i32).bind(net_cents_delta as i32)
+    .bind(cost_cents_delta as i32).bind(profit_cents_delta as i32).bind(discount_cents_delta as i32).bind(tax_cents_delta as i32)
+    .execute(&mut *tx).await.map_err(|e| e.to_string())?;
+
+    sqlx::query(
+        "INSERT INTO summary_by_cashier (date_key, cashier_id, count, revenue_cents)
+         VALUES ($1, $2::uuid, $3, $4)
+         ON CONFLICT (date_key, cashier_id) DO UPDATE SET
+           count = summary_by_cashier.count + excluded.count,
+           revenue_cents = summary_by_cashier.revenue_cents + excluded.revenue_cents",
+    )
+    .bind(date_key).bind(cashier_id).bind(cashier_count_delta as i32).bind(cashier_revenue_cents_delta as i32)
+    .execute(&mut *tx).await.map_err(|e| e.to_string())?;
+
+    for p in products {
+        let product_id = p["productId"].as_str().ok_or_else(|| "summary_delta product missing productId".to_string())?;
+        let name = p["name"].as_str().ok_or_else(|| "summary_delta product missing name".to_string())?;
+        let qty_delta = p["qtyDelta"].as_f64().ok_or_else(|| "summary_delta product missing qtyDelta".to_string())?;
+        let revenue_cents_delta = p["revenueCentsDelta"].as_i64().ok_or_else(|| "summary_delta product missing revenueCentsDelta".to_string())?;
+
+        sqlx::query(
+            "INSERT INTO summary_by_product (date_key, product_id, name, qty, revenue_cents)
+             VALUES ($1, $2::uuid, $3, $4, $5)
+             ON CONFLICT (date_key, product_id) DO UPDATE SET
+               qty = summary_by_product.qty + excluded.qty,
+               revenue_cents = summary_by_product.revenue_cents + excluded.revenue_cents",
+        )
+        .bind(date_key).bind(product_id).bind(name).bind(qty_delta).bind(revenue_cents_delta as i32)
+        .execute(&mut *tx).await.map_err(|e| e.to_string())?;
+    }
+
+    tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 // Pulls categories changed since the local cursor and upserts them locally
 // (last-write-wins by updated_at), then advances the cursor.
 //
@@ -605,6 +694,7 @@ pub(crate) async fn do_pull_and_apply(local: &SqlitePool, remote: &PgPool) -> Re
     total_applied += pull_customers(local, remote).await?;
     total_applied += pull_ledger(local, remote).await?;
     total_applied += pull_sales(local, remote).await?;
+    total_applied += pull_summaries(local, remote).await?;
     Ok(total_applied)
 }
 
@@ -1283,6 +1373,111 @@ async fn pull_sales(local: &SqlitePool, remote: &PgPool) -> Result<usize, String
     Ok(applied)
 }
 
+// UNLIKE every other pull_* in this file, this is not last-write-wins on a
+// per-row updated_at, and not append-only insert-if-absent either --
+// summaries/summary_by_cashier/summary_by_product are mutable AGGREGATES
+// whose current value is already the authoritative total (every write to
+// them is itself an increment, never a plain field edit -- see
+// push_summary_delta). Pulling one just means overwriting the local row with
+// the remote row's current totals verbatim. Cursor is date_key itself (a
+// small, sparse space -- at most one row per calendar day), not a timestamp:
+// today's row is always re-pulled every sync (cheap, matches the real
+// Firestore summaries/{YYMMDD}-doc-per-day design the same way).
+async fn pull_summaries(local: &SqlitePool, remote: &PgPool) -> Result<usize, String> {
+    let cursor: Option<(String,)> = sqlx::query_as("SELECT value FROM sync_state WHERE key = ?")
+        .bind(SUMMARIES_CURSOR_KEY)
+        .fetch_optional(local)
+        .await
+        .map_err(|e| e.to_string())?;
+    let since_key = cursor.map(|(v,)| v).unwrap_or_else(|| "000000".to_string());
+
+    #[derive(sqlx::FromRow)]
+    struct RemoteSummaryRow {
+        date_key: String,
+        sales_count: i32,
+        revenue_cents: i32,
+        net_cents: i32,
+        cost_cents: i32,
+        profit_cents: i32,
+        discount_cents: i32,
+        tax_cents: i32,
+    }
+    let rows: Vec<RemoteSummaryRow> = sqlx::query_as(
+        "SELECT date_key, sales_count, revenue_cents, net_cents, cost_cents, profit_cents, discount_cents, tax_cents
+         FROM summaries WHERE date_key >= $1 ORDER BY date_key",
+    )
+    .bind(&since_key)
+    .fetch_all(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let mut applied = 0usize;
+    let mut latest_key = since_key.clone();
+    for row in &rows {
+        if row.date_key > latest_key {
+            latest_key = row.date_key.clone();
+        }
+
+        sqlx::query(
+            "INSERT INTO summaries (date_key, sales_count, revenue_cents, net_cents, cost_cents, profit_cents, discount_cents, tax_cents)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(date_key) DO UPDATE SET
+               sales_count = excluded.sales_count, revenue_cents = excluded.revenue_cents,
+               net_cents = excluded.net_cents, cost_cents = excluded.cost_cents,
+               profit_cents = excluded.profit_cents, discount_cents = excluded.discount_cents,
+               tax_cents = excluded.tax_cents",
+        )
+        .bind(&row.date_key).bind(row.sales_count as i64).bind(row.revenue_cents as i64).bind(row.net_cents as i64)
+        .bind(row.cost_cents as i64).bind(row.profit_cents as i64).bind(row.discount_cents as i64).bind(row.tax_cents as i64)
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        let cashiers: Vec<(String, i32, i32)> = sqlx::query_as(
+            "SELECT cashier_id::text, count, revenue_cents FROM summary_by_cashier WHERE date_key = $1",
+        )
+        .bind(&row.date_key)
+        .fetch_all(remote)
+        .await
+        .map_err(|e| e.to_string())?;
+        for (cashier_id, count, revenue_cents) in cashiers {
+            sqlx::query(
+                "INSERT INTO summary_by_cashier (date_key, cashier_id, count, revenue_cents) VALUES (?, ?, ?, ?)
+                 ON CONFLICT(date_key, cashier_id) DO UPDATE SET count = excluded.count, revenue_cents = excluded.revenue_cents",
+            )
+            .bind(&row.date_key).bind(&cashier_id).bind(count as i64).bind(revenue_cents as i64)
+            .execute(local).await.map_err(|e| e.to_string())?;
+        }
+
+        let products: Vec<(String, String, f64, i32)> = sqlx::query_as(
+            "SELECT product_id::text, name, qty, revenue_cents FROM summary_by_product WHERE date_key = $1",
+        )
+        .bind(&row.date_key)
+        .fetch_all(remote)
+        .await
+        .map_err(|e| e.to_string())?;
+        for (product_id, name, qty, revenue_cents) in products {
+            sqlx::query(
+                "INSERT INTO summary_by_product (date_key, product_id, name, qty, revenue_cents) VALUES (?, ?, ?, ?, ?)
+                 ON CONFLICT(date_key, product_id) DO UPDATE SET name = excluded.name, qty = excluded.qty, revenue_cents = excluded.revenue_cents",
+            )
+            .bind(&row.date_key).bind(&product_id).bind(&name).bind(qty).bind(revenue_cents as i64)
+            .execute(local).await.map_err(|e| e.to_string())?;
+        }
+
+        applied += 1;
+    }
+
+    sqlx::query("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .bind(SUMMARIES_CURSOR_KEY)
+        .bind(&latest_key)
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(applied)
+}
+
 #[tauri::command]
 pub async fn drain_and_push(local: State<'_, SqlitePool>, remote: State<'_, PgPool>) -> Result<usize, String> {
     do_drain_and_push(local.inner(), remote.inner()).await
@@ -1326,7 +1521,20 @@ mod sync_tests {
         sqlx::query("DELETE FROM categories").execute(pool).await.unwrap();
     }
 
+    // summary_by_product REFERENCES products(id), summary_by_cashier REFERENCES
+    // users(id), and both REFERENCE summaries(date_key) -- Task 4's
+    // push_summary_delta/pull_summaries are the first code to actually write
+    // real rows into these three tables remotely, so any cleanup helper that
+    // deletes products or users must clear these children first (children
+    // deleted before summaries itself, to satisfy summaries' own FK).
+    async fn cleanup_summaries(pool: &PgPool) {
+        sqlx::query("DELETE FROM summary_by_product").execute(pool).await.unwrap();
+        sqlx::query("DELETE FROM summary_by_cashier").execute(pool).await.unwrap();
+        sqlx::query("DELETE FROM summaries").execute(pool).await.unwrap();
+    }
+
     async fn cleanup_products(pool: &PgPool) {
+        cleanup_summaries(pool).await;
         sqlx::query("DELETE FROM stock_movements").execute(pool).await.unwrap();
         sqlx::query("DELETE FROM products").execute(pool).await.unwrap();
     }
@@ -1353,7 +1561,11 @@ mod sync_tests {
         // Self-cleaning: a prior test run that panicked before reaching its own
         // cleanup can leave a stale row behind. Delete any leftover row for this
         // email first so re-runs don't fail on a unique-constraint violation that
-        // masks the real assertion failure.
+        // masks the real assertion failure. cleanup_summaries first: a stale
+        // user can be referenced by a stale summary_by_cashier row (see
+        // cleanup_summaries' comment above), which would otherwise block this
+        // delete with the same kind of FK violation.
+        cleanup_summaries(pool).await;
         sqlx::query("DELETE FROM users WHERE email = $1").bind(email).execute(pool).await.unwrap();
         let (id,): (String,) = sqlx::query_as(
             "INSERT INTO users (email, password_hash, name, role, active) VALUES ($1, 'x', 'Test User', 'admin', true)
@@ -1367,6 +1579,7 @@ mod sync_tests {
     }
 
     async fn cleanup_user(pool: &PgPool, id: &str) {
+        cleanup_summaries(pool).await;
         sqlx::query("DELETE FROM users WHERE id = $1::uuid").bind(id).execute(pool).await.unwrap();
     }
 

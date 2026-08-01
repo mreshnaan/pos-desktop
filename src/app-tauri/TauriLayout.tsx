@@ -14,6 +14,7 @@ const TAURI_ROUTES = [
   { path: "/suppliers", label: "Suppliers", adminOnly: true },
   { path: "/purchases", label: "Purchases", adminOnly: true },
   { path: "/reports", label: "Reports", adminOnly: true },
+  { path: "/settings", label: "Settings", adminOnly: true },
 ] as const;
 
 // Minimal, Tauri-only nav -- NOT a reuse of the real app's Layout.tsx/nav.ts,

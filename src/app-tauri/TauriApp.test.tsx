@@ -266,6 +266,7 @@ describe("TauriApp routing", () => {
     expect(screen.queryByText("Categories")).not.toBeInTheDocument();
     expect(screen.queryByText("Suppliers")).not.toBeInTheDocument();
     expect(screen.queryByText("Purchases")).not.toBeInTheDocument();
+    expect(screen.queryByText("Settings")).not.toBeInTheDocument();
 
     // Direct navigation (e.g. a stale bookmark) must still be blocked by
     // RequireRole at the route level, not just hidden from the nav.
@@ -299,5 +300,33 @@ describe("TauriApp routing", () => {
     await user.click(screen.getByText("Reports"));
     await waitFor(() => expect(router.state.location.pathname).toBe("/reports"));
     expect(await screen.findByRole("heading", { name: "Reports" })).toBeInTheDocument();
+  });
+
+  it("navigates to Settings via a real route change", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_remembered_user") return Promise.resolve(null);
+      if (cmd === "login") {
+        return Promise.resolve({ id: SEEDED_USER.id, name: SEEDED_USER.name, role: SEEDED_USER.role, active: true });
+      }
+      if (cmd === "remember_user") return Promise.resolve(undefined);
+      if (cmd === "get_daily_summaries") return Promise.resolve([]);
+      if (cmd === "list_products") return Promise.resolve([[], null]);
+      if (cmd === "get_total_dues") return Promise.resolve(0);
+      if (cmd === "get_business_settings") return Promise.resolve(null);
+      if (cmd === "get_invoicing_settings") return Promise.resolve(null);
+      if (cmd === "list_users") return Promise.resolve([]);
+      return Promise.resolve(undefined);
+    });
+
+    const router = renderAt("/login");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "admin@novapos.test");
+    await user.type(screen.getByLabelText("Password"), "admin123");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+
+    await user.click(screen.getByText("Settings"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings"));
+    expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
   });
 });

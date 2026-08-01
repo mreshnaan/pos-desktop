@@ -15,6 +15,7 @@ import InvoicesPage from "@/features/invoices/InvoicesPage";
 import SuppliersPage from "@/features/suppliers/SuppliersPage";
 import PurchasesPage from "@/features/purchases/PurchasesPage";
 import ReportsPage from "@/features/reports/ReportsPage";
+import SettingsPage from "@/features/settings/SettingsPage";
 
 // Same defaults as the real Firebase web app's QueryClient (src/app/router.tsx).
 const queryClient = new QueryClient({
@@ -65,6 +66,14 @@ export const tauriRoutes: RouteObject[] = [
         element: (
           <RequireRole role="admin">
             <ReportsPage />
+          </RequireRole>
+        ),
+      },
+      {
+        path: "/settings",
+        element: (
+          <RequireRole role="admin">
+            <SettingsPage />
           </RequireRole>
         ),
       },

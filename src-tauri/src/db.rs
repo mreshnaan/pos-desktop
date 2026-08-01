@@ -86,7 +86,7 @@ mod tests {
                 "categories", "customers", "devices", "ledger", "outbox", "payments",
                 "products", "purchase_lines", "purchases", "sale_lines", "sales",
                 "stock_movements", "summaries", "summary_by_cashier", "summary_by_product",
-                "suppliers", "sync_state",
+                "suppliers", "sync_state", "users",
             ]
         );
     }
@@ -153,7 +153,7 @@ mod tests {
                 "categories", "customers", "devices", "ledger", "outbox", "payments",
                 "products", "purchase_lines", "purchases", "sale_lines", "sales",
                 "stock_movements", "summaries", "summary_by_cashier", "summary_by_product",
-                "suppliers", "sync_state",
+                "suppliers", "sync_state", "users",
             ]
         );
     }

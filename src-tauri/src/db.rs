@@ -84,8 +84,9 @@ mod tests {
             names,
             vec![
                 "categories", "customers", "devices", "ledger", "outbox", "payments",
-                "products", "sale_lines", "sales", "stock_movements", "summaries",
-                "summary_by_cashier", "summary_by_product", "sync_state",
+                "products", "purchase_lines", "purchases", "sale_lines", "sales",
+                "stock_movements", "summaries", "summary_by_cashier", "summary_by_product",
+                "suppliers", "sync_state",
             ]
         );
     }
@@ -129,8 +130,9 @@ mod tests {
             names,
             vec![
                 "categories", "customers", "devices", "ledger", "payments",
-                "products", "sale_lines", "sales", "stock_movements", "summaries",
-                "summary_by_cashier", "summary_by_product", "users",
+                "products", "purchase_lines", "purchases", "sale_lines", "sales",
+                "stock_movements", "summaries", "summary_by_cashier", "summary_by_product",
+                "suppliers", "users",
             ]
         );
     }
@@ -149,8 +151,9 @@ mod tests {
             names,
             vec![
                 "categories", "customers", "devices", "ledger", "outbox", "payments",
-                "products", "sale_lines", "sales", "stock_movements", "summaries",
-                "summary_by_cashier", "summary_by_product", "sync_state",
+                "products", "purchase_lines", "purchases", "sale_lines", "sales",
+                "stock_movements", "summaries", "summary_by_cashier", "summary_by_product",
+                "suppliers", "sync_state",
             ]
         );
     }
@@ -173,8 +176,9 @@ mod tests {
             names,
             vec![
                 "categories", "customers", "devices", "ledger", "payments",
-                "products", "sale_lines", "sales", "stock_movements", "summaries",
-                "summary_by_cashier", "summary_by_product", "users",
+                "products", "purchase_lines", "purchases", "sale_lines", "sales",
+                "stock_movements", "summaries", "summary_by_cashier", "summary_by_product",
+                "suppliers", "users",
             ]
         );
     }

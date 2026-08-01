@@ -159,3 +159,14 @@ pub struct DailySummary {
     pub by_cashier: Vec<CashierSummary>,
     pub products: Vec<ProductSummary>,
 }
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Supplier {
+    pub id: String,
+    pub name: String,
+    pub phone: Option<String>,
+    pub address: Option<String>,
+    pub active: bool,
+    pub updated_at: String,
+}

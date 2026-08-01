@@ -60,6 +60,12 @@ pub fn run() {
             commands::devices::claim_device_code,
             commands::sales::get_daily_summaries,
             commands::sales::get_my_sales_total,
+            commands::suppliers::list_suppliers,
+            commands::suppliers::search_suppliers_by_name,
+            commands::suppliers::get_supplier,
+            commands::suppliers::create_supplier,
+            commands::suppliers::update_supplier,
+            commands::suppliers::deactivate_supplier,
             commands::sync::drain_and_push,
             commands::sync::pull_and_apply,
         ])

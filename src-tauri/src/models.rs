@@ -203,3 +203,12 @@ pub struct PurchaseWithLines {
     pub purchase: Purchase,
     pub lines: Vec<PurchaseLine>,
 }
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct User {
+    pub id: String,
+    pub name: String,
+    pub role: String,
+    pub active: bool,
+}

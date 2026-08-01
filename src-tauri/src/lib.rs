@@ -69,6 +69,7 @@ pub fn run() {
             commands::purchases::list_purchases,
             commands::purchases::get_purchase,
             commands::purchases::record_purchase,
+            commands::users::list_users,
             commands::sync::drain_and_push,
             commands::sync::pull_and_apply,
         ])

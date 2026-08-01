@@ -1,4 +1,4 @@
-import { describe, it, expect, vi, beforeEach } from "vitest";
+import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
 import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { createMemoryRouter, RouterProvider } from "react-router-dom";
@@ -72,6 +72,16 @@ function renderAt(initialPath: string) {
 }
 
 describe("TauriApp routing", () => {
+  // jsdom has no pointer-capture/scrollIntoView APIs; Radix Dialog (opened by
+  // the new end-to-end Settings/Users test below) touches them via
+  // userEvent's pointer event sequence and its focus trap. See the same
+  // polyfill in ProductFormDialog.test.tsx.
+  beforeAll(() => {
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.releasePointerCapture ??= () => {};
+    Element.prototype.scrollIntoView ??= () => {};
+  });
+
   beforeEach(() => {
     invokeMock.mockReset();
     invokeMock.mockImplementation((cmd: string) => {
@@ -328,5 +338,57 @@ describe("TauriApp routing", () => {
     await user.click(screen.getByText("Settings"));
     await waitFor(() => expect(router.state.location.pathname).toBe("/settings"));
     expect(await screen.findByRole("heading", { name: "Settings" })).toBeInTheDocument();
+  });
+
+  it("creates a new user via the Settings page and the new user appears in the list", async () => {
+    let listUsersCallCount = 0;
+    invokeMock.mockImplementation((cmd: string, args?: Record<string, unknown>) => {
+      if (cmd === "get_remembered_user") return Promise.resolve(null);
+      if (cmd === "login") {
+        return Promise.resolve({ id: SEEDED_USER.id, name: SEEDED_USER.name, role: SEEDED_USER.role, active: true });
+      }
+      if (cmd === "remember_user") return Promise.resolve(undefined);
+      if (cmd === "get_daily_summaries") return Promise.resolve([]);
+      if (cmd === "list_products") return Promise.resolve([[], null]);
+      if (cmd === "get_total_dues") return Promise.resolve(0);
+      if (cmd === "get_business_settings") return Promise.resolve(null);
+      if (cmd === "get_invoicing_settings") return Promise.resolve(null);
+      if (cmd === "list_users") {
+        listUsersCallCount += 1;
+        if (listUsersCallCount === 1) return Promise.resolve([]);
+        return Promise.resolve([{ id: "new-cashier-id", name: "New Cashier", role: "cashier", active: true }]);
+      }
+      if (cmd === "create_user") {
+        expect(args).toEqual({
+          email: "cashier2@novapos.test",
+          password: "cashier123",
+          name: "New Cashier",
+          role: "cashier",
+          active: true,
+        });
+        return Promise.resolve({ id: "new-cashier-id", name: "New Cashier", role: "cashier", active: true });
+      }
+      return Promise.resolve(undefined);
+    });
+
+    const router = renderAt("/login");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "admin@novapos.test");
+    await user.type(screen.getByLabelText("Password"), "admin123");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+
+    await user.click(screen.getByText("Settings"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/settings"));
+
+    await user.click(screen.getByRole("tab", { name: "Users" }));
+    await user.click(screen.getByRole("button", { name: "New user" }));
+
+    await user.type(screen.getByLabelText("Name"), "New Cashier");
+    await user.type(screen.getByLabelText("Email"), "cashier2@novapos.test");
+    await user.type(screen.getByLabelText("Password"), "cashier123");
+    await user.click(screen.getByRole("button", { name: "Create user" }));
+
+    await waitFor(() => expect(screen.getByText("New Cashier")).toBeInTheDocument());
   });
 });

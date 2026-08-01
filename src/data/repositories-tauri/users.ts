@@ -22,7 +22,8 @@ function toDoc(row: UserRustRow): WithId<UserDoc> {
 // have to add this same fix again.
 const listeners = new Set<(rows: WithId<UserDoc>[]) => void>();
 
-export function refreshListeners(): void {
+// @ts-expect-error TS6133: unused until a future Users-admin save()/deactivate() calls it
+function refreshListeners(): void {
   invoke<UserRustRow[]>("list_users")
     .then((rows) => {
       const mapped = rows.map(toDoc);

@@ -1,4 +1,4 @@
-import type { UserDoc } from "@/data/schemas";
+import { userSchema, type UserDoc } from "@/data/schemas";
 import type { Unsubscribe, Watcher, WithId } from "@/data/repositories/helpers";
 import { invoke } from "@tauri-apps/api/core";
 
@@ -13,16 +13,12 @@ function toDoc(row: UserRustRow): WithId<UserDoc> {
   return { id: row.id, name: row.name, role: row.role, active: row.active };
 }
 
-// `invoke("list_users")` is a one-shot fetch, not a live subscription like
-// the Firestore version's `onSnapshot`. Mirrors categories.ts's fix for the
-// same gap: keep every registered `watchAll` callback in `listeners`, ready
-// for a future save()/deactivate() (Users-admin phase, not yet built) to
-// call refreshListeners() after its own invoke() succeeds. Nothing calls
-// refreshListeners in this phase -- it exists so the next phase doesn't
-// have to add this same fix again.
 const listeners = new Set<(rows: WithId<UserDoc>[]) => void>();
 
-// @ts-expect-error TS6133: unused until a future Users-admin save()/deactivate() calls it
+// Genuinely used now by save()/createWithAuth() below -- this function has
+// existed since the Reports phase but was dormant (no caller) until this
+// phase, guarded there by a self-cleaning @ts-expect-error that is no longer
+// needed now that a real caller exists.
 function refreshListeners(): void {
   invoke<UserRustRow[]>("list_users")
     .then((rows) => {
@@ -52,10 +48,25 @@ export const usersRepo = {
   async get(_uid: string): Promise<WithId<UserDoc> | null> {
     throw new Error("usersRepo.get is not implemented in the Tauri build (no Users admin UI exists yet)");
   },
-  async save(_uid: string, _data: UserDoc): Promise<void> {
-    throw new Error("usersRepo.save is not implemented in the Tauri build (no Users admin UI exists yet)");
+  async save(uid: string, data: UserDoc): Promise<void> {
+    const clean = userSchema.parse(data);
+    await invoke<UserRustRow>("update_user", {
+      id: uid,
+      name: clean.name,
+      role: clean.role,
+      active: clean.active,
+    });
+    refreshListeners();
   },
-  async createWithAuth(_email: string, _password: string, _data: UserDoc): Promise<void> {
-    throw new Error("usersRepo.createWithAuth is not implemented in the Tauri build (no Users admin UI exists yet)");
+  async createWithAuth(email: string, password: string, data: UserDoc): Promise<void> {
+    const clean = userSchema.parse(data);
+    await invoke<UserRustRow>("create_user", {
+      email,
+      password,
+      name: clean.name,
+      role: clean.role,
+      active: clean.active,
+    });
+    refreshListeners();
   },
 };

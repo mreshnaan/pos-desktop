@@ -323,10 +323,8 @@ const ROUTES = [
   { path: "/settings", label: "Settings", adminOnly: true },
 ] as const;
 
-// Admin-only entries are filtered out for non-admin users. Route-level
-// enforcement (RequireRole, in App.tsx) is what actually blocks direct
-// navigation to a hidden path -- this filter only controls what's visibly
-// clickable.
+// Hides admin-only buttons for non-admins; RequireRole (App.tsx) is what
+// actually blocks direct navigation.
 function Nav() {
   const location = useLocation();
   const navigate = useNavigate();
@@ -388,10 +386,8 @@ const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 60_000, retry: 1 } },
 });
 
-// Exported (not just used inline below) so tests can build their own
-// `createMemoryRouter(appRoutes, { initialEntries: [...] })` with a
-// controlled starting URL -- createHashRouter reads window.location.hash
-// directly, which isn't test-controllable the same way.
+// Exported so tests can build a controlled createMemoryRouter -- createHashRouter
+// reads window.location.hash directly, which isn't test-controllable.
 export const appRoutes: RouteObject[] = [
   { path: "/login", element: <LoginPage /> },
   {
@@ -449,9 +445,7 @@ export const appRoutes: RouteObject[] = [
 
 const router = createHashRouter(appRoutes);
 
-// The sync loop starts on app launch regardless of auth state, so data is
-// already syncing by the time a user does sign in, rather than waiting an
-// extra cycle after login.
+// Sync starts on launch, not after login, so data is already syncing by sign-in.
 function SyncLifecycle() {
   useEffect(() => {
     const orchestrator = createSyncOrchestrator();
@@ -531,13 +525,8 @@ const SEEDED_CASHIER = {
 function renderAt(initialPath: string) {
   const qc = new QueryClient({ defaultOptions: { queries: { retry: false } } });
   const router = createMemoryRouter(appRoutes, { initialEntries: [initialPath] });
-  // `appRoutes` is just the route tree -- App.tsx itself is what wraps
-  // <RouterProvider> in <AuthProvider> (see App.tsx's `App()`). Since this
-  // test builds its own RouterProvider directly around `appRoutes` (to get
-  // a test-controllable `initialEntries`, per the comment on `appRoutes`'s
-  // export), it has to reproduce that same wrapping here, or every route
-  // under it sees `useAuth()` with no Provider above it at all and throws
-  // "useAuth outside AuthProvider".
+  // appRoutes is just the route tree; App() wraps it in AuthProvider, so this
+  // test must too, or routes see no AuthProvider and throw.
   render(
     <QueryClientProvider client={qc}>
       <AuthProvider>

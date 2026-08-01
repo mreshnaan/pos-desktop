@@ -2,14 +2,8 @@ import { invoke } from "@tauri-apps/api/core";
 import type { PurchaseDoc } from "@/data/schemas";
 import type { Cursor, Page, WithId } from "./helpers";
 
-// PurchaseLineInput/PurchaseFilters used to be imported from the Firebase
-// repositories/purchases.ts (same field shapes, kept in sync by hand) since
-// several feature files (PurchasesPage.tsx, PurchaseLinesEditor.tsx,
-// PurchaseFiltersBar.tsx) import these types from the unaliased
-// "@/data/repositories/purchases" path. Now that this file *is* that path
-// (after the repositories-tauri -> repositories rename), the types are
-// defined and exported directly here instead of importing them from a
-// Firebase module that no longer exists.
+// Defined here (not imported) -- several feature files import these types
+// from this exact path.
 export interface PurchaseLineInput {
   productId: string;
   name: string;

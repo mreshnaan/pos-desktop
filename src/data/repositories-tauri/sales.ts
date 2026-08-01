@@ -186,4 +186,17 @@ export const salesRepo = {
     const row = await invoke<SaleRustRow | null>("get_sale", { id });
     return row ? toDoc(row) : null;
   },
+
+  async getMySalesTotal(
+    cashierUid: string,
+    dateFrom: string,
+    dateTo: string,
+  ): Promise<{ count: number; revenueCents: number }> {
+    const [count, revenueCents] = await invoke<[number, number]>("get_my_sales_total", {
+      cashierId: cashierUid,
+      dateFrom,
+      dateTo,
+    });
+    return { count, revenueCents };
+  },
 };

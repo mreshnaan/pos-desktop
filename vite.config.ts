@@ -83,6 +83,14 @@ export default defineConfig({
               find: "@/data/repositories/users",
               replacement: path.resolve(__dirname, "src/data/repositories-tauri/users.ts"),
             },
+            // src/features/dashboard/DashboardPage.tsx (real, unmodified feature code)
+            // imports summariesRepo from this Firestore-backed path for its admin
+            // "today" stat cards -- same "zero changes to feature code" swap as every
+            // alias above, redirecting to the Tauri/SQLite-backed summaries repo instead.
+            {
+              find: "@/data/repositories/summaries",
+              replacement: path.resolve(__dirname, "src/data/repositories-tauri/summaries.ts"),
+            },
             // src/features/products/{ProductsPage,StockAdjustDialog}.tsx (real,
             // unmodified feature code) import `useAuth` from "@/auth/AuthProvider"
             // — the Firebase-backed module — for the `isAdmin`/`uid` fields.

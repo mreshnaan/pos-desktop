@@ -1,10 +1,24 @@
 use crate::commands::sync::enqueue_outbox_tx;
 use crate::models::{Sale, SaleLine, SaleWithLines};
+use chrono::Datelike;
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::SqlitePool;
 use std::collections::HashMap;
 use tauri::State;
+
+// Mirrors src/domain/invoiceNumber.ts's dateKey() exactly: YYMMDD from LOCAL
+// device time, not UTC. summaries.date_key is a calendar-day bucket meant to
+// match DashboardPage.tsx's own `dateKey(new Date())` (local-time `Date`
+// getters) -- every other date/updated_at field in this codebase is
+// deliberately UTC (absolute instants), but a day-bucket key needs local-day
+// semantics or "today" could silently land in the wrong bucket near a local
+// midnight. pub(crate) so sync.rs's pull_summaries cursor logic (Task 4) can
+// reuse the exact same format when comparing against pulled date_keys.
+pub(crate) fn today_local_date_key() -> String {
+    let now = chrono::Local::now();
+    format!("{:02}{:02}{:02}", now.year() % 100, now.month(), now.day())
+}
 
 #[derive(Debug, Deserialize, Default)]
 #[serde(rename_all = "camelCase")]
@@ -398,6 +412,73 @@ pub(crate) async fn do_commit_sale(pool: &SqlitePool, input: CommitSaleInput) ->
     });
     enqueue_outbox_tx(&mut tx, "ledger", "upsert", &ledger_id, &ledger_payload).await.map_err(|e| e.to_string())?;
 
+    // Summary aggregate: every sale affects the day's totals regardless of
+    // payment status (unlike balance_cents, which only increments for an
+    // unpaid portion) -- matches the real commitSale's unconditional summary
+    // write exactly (src/data/repositories/sales.ts).
+    let date_key = today_local_date_key();
+    let net_cents = input.subtotal_cents - input.discount_total_cents;
+    let cost_cents: i64 = input.lines.iter().map(|l| (l.qty * l.unit_cost_cents as f64).round() as i64).sum();
+    let profit_cents = net_cents - cost_cents;
+
+    sqlx::query(
+        "INSERT INTO summaries (date_key, sales_count, revenue_cents, net_cents, cost_cents, profit_cents, discount_cents, tax_cents)
+         VALUES (?, 1, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(date_key) DO UPDATE SET
+           sales_count = sales_count + excluded.sales_count,
+           revenue_cents = revenue_cents + excluded.revenue_cents,
+           net_cents = net_cents + excluded.net_cents,
+           cost_cents = cost_cents + excluded.cost_cents,
+           profit_cents = profit_cents + excluded.profit_cents,
+           discount_cents = discount_cents + excluded.discount_cents,
+           tax_cents = tax_cents + excluded.tax_cents",
+    )
+    .bind(&date_key).bind(input.grand_total_cents).bind(net_cents).bind(cost_cents).bind(profit_cents)
+    .bind(input.discount_total_cents).bind(input.tax_cents)
+    .execute(&mut *tx).await.map_err(|e| e.to_string())?;
+
+    sqlx::query(
+        "INSERT INTO summary_by_cashier (date_key, cashier_id, count, revenue_cents)
+         VALUES (?, ?, 1, ?)
+         ON CONFLICT(date_key, cashier_id) DO UPDATE SET
+           count = count + excluded.count,
+           revenue_cents = revenue_cents + excluded.revenue_cents",
+    )
+    .bind(&date_key).bind(&input.cashier_id).bind(input.grand_total_cents)
+    .execute(&mut *tx).await.map_err(|e| e.to_string())?;
+
+    let mut product_deltas_json: Vec<serde_json::Value> = Vec::new();
+    for l in &input.lines {
+        let line_revenue_cents = (l.qty * l.unit_price_cents as f64).round() as i64;
+        sqlx::query(
+            "INSERT INTO summary_by_product (date_key, product_id, name, qty, revenue_cents)
+             VALUES (?, ?, ?, ?, ?)
+             ON CONFLICT(date_key, product_id) DO UPDATE SET
+               qty = qty + excluded.qty,
+               revenue_cents = revenue_cents + excluded.revenue_cents",
+        )
+        .bind(&date_key).bind(&l.product_id).bind(&l.name).bind(l.qty).bind(line_revenue_cents)
+        .execute(&mut *tx).await.map_err(|e| e.to_string())?;
+
+        product_deltas_json.push(json!({
+            "productId": l.product_id, "name": l.name, "qtyDelta": l.qty, "revenueCentsDelta": line_revenue_cents,
+        }));
+    }
+
+    // Enqueued LAST -- nothing depends on the summary existing remotely, and
+    // the marker (sales.applied_to_summary) only needs THIS sale's own row,
+    // which was already enqueued first at the top of this function.
+    let summary_delta_payload = json!({
+        "dateKey": date_key, "saleId": id,
+        "salesCountDelta": 1, "revenueCentsDelta": input.grand_total_cents, "netCentsDelta": net_cents,
+        "costCentsDelta": cost_cents, "profitCentsDelta": profit_cents,
+        "discountCentsDelta": input.discount_total_cents, "taxCentsDelta": input.tax_cents,
+        "cashierId": input.cashier_id, "cashierCountDelta": 1, "cashierRevenueCentsDelta": input.grand_total_cents,
+        "products": product_deltas_json,
+    });
+    enqueue_outbox_tx(&mut tx, "summaries", "summary_delta", &date_key, &summary_delta_payload)
+        .await.map_err(|e| e.to_string())?;
+
     tx.commit().await.map_err(|e| e.to_string())?;
 
     do_get_sale(pool, id).await?.ok_or_else(|| "sale vanished immediately after insert".to_string())
@@ -779,9 +860,10 @@ mod tests {
         // stock_movements/upsert + products/stock_delta (the product is
         // created with a nonzero 100.0 opening stock, which do_create_product
         // enqueues as its own movement+delta pair -- not just a single
-        // upsert). Then this commit_sale's own 5: sales/upsert,
+        // upsert). Then this commit_sale's own 6: sales/upsert,
         // stock_movements/upsert, products/stock_delta, customers/balance_delta,
-        // ledger/upsert.
+        // ledger/upsert, summaries/summary_delta (enqueued last -- see the
+        // comment above the summary aggregate block in do_commit_sale).
         let ops: Vec<(String, String)> = sqlx::query_as("SELECT table_name, op FROM outbox ORDER BY id")
             .fetch_all(&pool)
             .await
@@ -795,7 +877,134 @@ mod tests {
                 ("products".to_string(), "stock_delta".to_string()),
                 ("customers".to_string(), "balance_delta".to_string()),
                 ("ledger".to_string(), "upsert".to_string()),
+                ("summaries".to_string(), "summary_delta".to_string()),
             ],
         );
+    }
+
+    #[tokio::test]
+    async fn commit_sale_increments_todays_summary() {
+        let pool = setup_test_db().await;
+        let (customer_id, product_id) = setup_customer_and_product(&pool).await;
+
+        do_commit_sale(&pool, CommitSaleInput {
+            invoice_no: "INV-SUM-1".to_string(), sale_type: "retail".to_string(),
+            customer_id: Some(customer_id), customer_name: Some("Test Customer".to_string()),
+            lines: vec![line(&product_id, 2.0)],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 1000, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 1000,
+            paid_cents: 1000, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+            cashier_id: "user-1".to_string(),
+        }).await.unwrap();
+
+        let today_key = crate::commands::sales::today_local_date_key();
+        let (sales_count, revenue_cents, net_cents, cost_cents, profit_cents): (i64, i64, i64, i64, i64) =
+            sqlx::query_as(
+                "SELECT sales_count, revenue_cents, net_cents, cost_cents, profit_cents FROM summaries WHERE date_key = ?",
+            )
+            .bind(&today_key)
+            .fetch_one(&pool)
+            .await
+            .unwrap();
+
+        assert_eq!(sales_count, 1);
+        assert_eq!(revenue_cents, 1000);
+        assert_eq!(net_cents, 1000, "no discounts/tax on this sale, so net == subtotal");
+        assert_eq!(cost_cents, 600, "2 units * 300 unit_cost_cents (line() helper's default)");
+        assert_eq!(profit_cents, 400, "1000 net - 600 cost");
+    }
+
+    #[tokio::test]
+    async fn commit_sale_two_sales_same_day_accumulate() {
+        let pool = setup_test_db().await;
+        let (customer_id, product_id) = setup_customer_and_product(&pool).await;
+
+        for invoice_no in ["INV-SUM-A", "INV-SUM-B"] {
+            do_commit_sale(&pool, CommitSaleInput {
+                invoice_no: invoice_no.to_string(), sale_type: "retail".to_string(),
+                customer_id: Some(customer_id.clone()), customer_name: Some("Test Customer".to_string()),
+                lines: vec![line(&product_id, 1.0)],
+                invoice_discount_kind: None, invoice_discount_value: None,
+                subtotal_cents: 500, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+                tax_rate_pct: None, tax_cents: 0, grand_total_cents: 500,
+                paid_cents: 500, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+                cashier_id: "user-1".to_string(),
+            }).await.unwrap();
+        }
+
+        let today_key = crate::commands::sales::today_local_date_key();
+        let (sales_count, revenue_cents): (i64, i64) =
+            sqlx::query_as("SELECT sales_count, revenue_cents FROM summaries WHERE date_key = ?")
+                .bind(&today_key)
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(sales_count, 2);
+        assert_eq!(revenue_cents, 1000);
+    }
+
+    #[tokio::test]
+    async fn commit_sale_updates_per_cashier_and_per_product_summaries() {
+        let pool = setup_test_db().await;
+        let (customer_id, product_id) = setup_customer_and_product(&pool).await;
+
+        do_commit_sale(&pool, CommitSaleInput {
+            invoice_no: "INV-SUM-C".to_string(), sale_type: "retail".to_string(),
+            customer_id: Some(customer_id), customer_name: Some("Test Customer".to_string()),
+            lines: vec![line(&product_id, 3.0)],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 1500, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 1500,
+            paid_cents: 1500, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+            cashier_id: "cashier-xyz".to_string(),
+        }).await.unwrap();
+
+        let today_key = crate::commands::sales::today_local_date_key();
+        let (cashier_count, cashier_revenue): (i64, i64) = sqlx::query_as(
+            "SELECT count, revenue_cents FROM summary_by_cashier WHERE date_key = ? AND cashier_id = ?",
+        )
+        .bind(&today_key)
+        .bind("cashier-xyz")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(cashier_count, 1);
+        assert_eq!(cashier_revenue, 1500);
+
+        let (product_qty, product_revenue): (f64, i64) = sqlx::query_as(
+            "SELECT qty, revenue_cents FROM summary_by_product WHERE date_key = ? AND product_id = ?",
+        )
+        .bind(&today_key)
+        .bind(&product_id)
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+        assert_eq!(product_qty, 3.0);
+        assert_eq!(product_revenue, 1500);
+    }
+
+    #[tokio::test]
+    async fn commit_sale_enqueues_a_summary_delta_outbox_entry() {
+        let pool = setup_test_db().await;
+        let (customer_id, product_id) = setup_customer_and_product(&pool).await;
+
+        do_commit_sale(&pool, CommitSaleInput {
+            invoice_no: "INV-SUM-D".to_string(), sale_type: "retail".to_string(),
+            customer_id: Some(customer_id), customer_name: Some("Test Customer".to_string()),
+            lines: vec![line(&product_id, 1.0)],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 500, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 500,
+            paid_cents: 500, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+            cashier_id: "user-1".to_string(),
+        }).await.unwrap();
+
+        let (count,): (i64,) =
+            sqlx::query_as("SELECT COUNT(*) FROM outbox WHERE table_name = 'summaries' AND op = 'summary_delta'")
+                .fetch_one(&pool)
+                .await
+                .unwrap();
+        assert_eq!(count, 1);
     }
 }

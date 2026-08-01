@@ -212,3 +212,23 @@ pub struct User {
     pub role: String,
     pub active: bool,
 }
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct BusinessSettings {
+    pub name: String,
+    pub address: Option<String>,
+    pub phone: Option<String>,
+    pub logo_data_url: Option<String>,
+    pub footer_note: Option<String>,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct InvoicingSettings {
+    pub template: String,
+    pub prefix: String,
+    pub tax_enabled: bool,
+    pub tax_rate_pct: f64,
+    pub currency: String,
+}

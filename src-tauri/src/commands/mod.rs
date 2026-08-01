@@ -4,6 +4,7 @@ pub mod devices;
 pub mod products;
 pub mod purchases;
 pub mod sales;
+pub mod settings;
 pub mod suppliers;
 pub mod sync;
 pub mod users;

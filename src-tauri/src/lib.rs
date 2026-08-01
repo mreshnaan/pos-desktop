@@ -70,6 +70,10 @@ pub fn run() {
             commands::purchases::get_purchase,
             commands::purchases::record_purchase,
             commands::users::list_users,
+            commands::settings::get_business_settings,
+            commands::settings::save_business_settings,
+            commands::settings::get_invoicing_settings,
+            commands::settings::save_invoicing_settings,
             commands::sync::drain_and_push,
             commands::sync::pull_and_apply,
         ])

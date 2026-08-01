@@ -8,6 +8,8 @@ import { TauriLayout } from "./TauriLayout";
 import CategoriesPage from "@/features/categories/CategoriesPage";
 import ProductsPage from "@/features/products/ProductsPage";
 import CustomersPage from "@/features/customers/CustomersPage";
+import PosPage from "@/features/pos/PosPage";
+import InvoicesPage from "@/features/invoices/InvoicesPage";
 
 // Same defaults as the real Firebase web app's QueryClient (src/app/router.tsx).
 const queryClient = new QueryClient({
@@ -27,6 +29,8 @@ export const tauriRoutes: RouteObject[] = [
       { path: "/categories", element: <CategoriesPage /> },
       { path: "/products", element: <ProductsPage /> },
       { path: "/customers", element: <CustomersPage /> },
+      { path: "/pos", element: <PosPage /> },
+      { path: "/invoices", element: <InvoicesPage /> },
     ],
   },
 ];

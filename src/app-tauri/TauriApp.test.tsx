@@ -13,6 +13,8 @@ vi.mock("@/data/repositories/products", async () => await import("@/data/reposit
 vi.mock("@/data/repositories/customers", async () => await import("@/data/repositories-tauri/customers"));
 vi.mock("@/data/repositories/payments", async () => await import("@/data/repositories-tauri/payments"));
 vi.mock("@/data/repositories/ledger", async () => await import("@/data/repositories-tauri/ledger"));
+vi.mock("@/data/repositories/sales", async () => await import("@/data/repositories-tauri/sales"));
+vi.mock("@/data/repositories/settings", async () => await import("@/data/repositories-tauri/settings"));
 // ProductsPage.tsx and ReceivePaymentDialog.tsx (both real, unmodified feature
 // code rendered via CategoriesPage/ProductsPage/CustomersPage below) import
 // `useAuth` from "@/auth/AuthProvider" -- the Firebase-backed module -- for
@@ -128,5 +130,38 @@ describe("TauriApp routing", () => {
 
     await user.click(screen.getByText("Customers"));
     await waitFor(() => expect(router.state.location.pathname).toBe("/customers"));
+  });
+
+  it("navigates to POS and Invoices via real route changes", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_remembered_user") return Promise.resolve(null);
+      if (cmd === "login") {
+        return Promise.resolve({ id: SEEDED_USER.id, name: SEEDED_USER.name, role: SEEDED_USER.role, active: true });
+      }
+      if (cmd === "remember_user") return Promise.resolve(undefined);
+      if (cmd === "list_categories") return Promise.resolve([]);
+      if (cmd === "list_products") return Promise.resolve([[], null]);
+      if (cmd === "list_customers") return Promise.resolve([[], null]);
+      if (cmd === "list_sales") return Promise.resolve([[], null]);
+      return Promise.resolve(undefined);
+    });
+
+    const router = renderAt("/login");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "admin@novapos.test");
+    await user.type(screen.getByLabelText("Password"), "admin123");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/categories"));
+
+    await user.click(screen.getByText("POS"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/pos"));
+    expect(screen.getByPlaceholderText("Scan barcode or type product name… (F2)")).toBeInTheDocument();
+
+    await user.click(screen.getByText("Invoices"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/invoices"));
+    // The nav button and InvoicesPage's <h1> both render the literal text
+    // "Invoices", so a plain getByText/findByText("Invoices") matches two
+    // elements and throws -- scope to the heading role to disambiguate.
+    expect(await screen.findByRole("heading", { name: "Invoices" })).toBeInTheDocument();
   });
 });

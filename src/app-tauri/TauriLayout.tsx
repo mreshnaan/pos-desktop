@@ -5,6 +5,8 @@ const TAURI_ROUTES = [
   { path: "/categories", label: "Categories" },
   { path: "/products", label: "Products" },
   { path: "/customers", label: "Customers" },
+  { path: "/pos", label: "POS" },
+  { path: "/invoices", label: "Invoices" },
 ] as const;
 
 // Minimal, Tauri-only nav -- NOT a reuse of the real app's Layout.tsx/nav.ts,

@@ -108,4 +108,14 @@ async fn main() {
     println!("Seeded admin@novapos.test (see docs/plan for the dev password)");
     println!("Seeded category {SEED_CATEGORY_NAME:?} and product {SEED_PRODUCT_NAME:?} ({SEED_PRODUCT_SKU})");
     println!("Seeded customer {SEED_CUSTOMER_NAME:?} with balance {SEED_CUSTOMER_BALANCE_CENTS} cents");
+
+    // Sales/POS phase manual verification needs a claimed device code so
+    // PosPage's invoice numbering doesn't fall back to "X" on a fresh seed --
+    // mirrors do_claim_device_code's own "first unclaimed letter wins" logic,
+    // but seeded directly since this binary never goes through the Tauri IPC layer.
+    sqlx::query("INSERT INTO devices (code) VALUES ('A') ON CONFLICT (code) DO NOTHING")
+        .execute(&pool)
+        .await
+        .expect("insert seed device code");
+    println!("Seeded device code \"A\"");
 }

@@ -17,6 +17,8 @@ vi.mock("@/data/repositories/sales", async () => await import("@/data/repositori
 vi.mock("@/data/repositories/settings", async () => await import("@/data/repositories-tauri/settings"));
 vi.mock("@/data/repositories/users", async () => await import("@/data/repositories-tauri/users"));
 vi.mock("@/data/repositories/summaries", async () => await import("@/data/repositories-tauri/summaries"));
+vi.mock("@/data/repositories/suppliers", async () => await import("@/data/repositories-tauri/suppliers"));
+vi.mock("@/data/repositories/purchases", async () => await import("@/data/repositories-tauri/purchases"));
 // ProductsPage.tsx and ReceivePaymentDialog.tsx (both real, unmodified feature
 // code rendered via CategoriesPage/ProductsPage/CustomersPage below) import
 // `useAuth` from "@/auth/AuthProvider" -- the Firebase-backed module -- for
@@ -198,5 +200,36 @@ describe("TauriApp routing", () => {
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
     expect(await screen.findByRole("heading", { name: "Dashboard" })).toBeInTheDocument();
+  });
+
+  it("navigates to Suppliers and Purchases via real route changes", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_remembered_user") return Promise.resolve(null);
+      if (cmd === "login") {
+        return Promise.resolve({ id: SEEDED_USER.id, name: SEEDED_USER.name, role: SEEDED_USER.role, active: true });
+      }
+      if (cmd === "remember_user") return Promise.resolve(undefined);
+      if (cmd === "get_daily_summaries") return Promise.resolve([]);
+      if (cmd === "list_products") return Promise.resolve([[], null]);
+      if (cmd === "get_total_dues") return Promise.resolve(0);
+      if (cmd === "list_suppliers") return Promise.resolve([[], null]);
+      if (cmd === "list_purchases") return Promise.resolve([[], null]);
+      return Promise.resolve(undefined);
+    });
+
+    const router = renderAt("/login");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Email"), "admin@novapos.test");
+    await user.type(screen.getByLabelText("Password"), "admin123");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+
+    await user.click(screen.getByText("Suppliers"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/suppliers"));
+    expect(await screen.findByRole("heading", { name: "Suppliers" })).toBeInTheDocument();
+
+    await user.click(screen.getByText("Purchases"));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/purchases"));
+    expect(await screen.findByRole("heading", { name: "Purchases" })).toBeInTheDocument();
   });
 });

@@ -66,6 +66,23 @@ export default defineConfig({
               find: "@/data/repositories/settings",
               replacement: path.resolve(__dirname, "src/data/repositories-tauri/settings.ts"),
             },
+            // src/features/invoices/InvoicesPage.tsx (real, unmodified feature
+            // code, wired into the Tauri app by Task 8) renders
+            // InvoiceFiltersBar.tsx, which imports `usersRepo` from
+            // "@/data/repositories/users" -- the Firestore-backed version --
+            // same "zero changes to feature code" swap as the aliases above.
+            // Without this alias, that chain (InvoicesPage.tsx ->
+            // InvoiceFiltersBar.tsx -> @/data/repositories/users) pulls in
+            // src/data/firebase.ts, which calls initializeApp/getAuth/
+            // initializeFirestore at MODULE LOAD TIME -- meaning the real
+            // Firebase SDK would initialize at Tauri app boot, on every route,
+            // not just when a user visits /invoices, exactly what this whole
+            // aliasing system (see the @/auth/AuthProvider comment below)
+            // exists to prevent.
+            {
+              find: "@/data/repositories/users",
+              replacement: path.resolve(__dirname, "src/data/repositories-tauri/users.ts"),
+            },
             // src/features/products/{ProductsPage,StockAdjustDialog}.tsx (real,
             // unmodified feature code) import `useAuth` from "@/auth/AuthProvider"
             // — the Firebase-backed module — for the `isAdmin`/`uid` fields.

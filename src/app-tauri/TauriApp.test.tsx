@@ -15,6 +15,7 @@ vi.mock("@/data/repositories/payments", async () => await import("@/data/reposit
 vi.mock("@/data/repositories/ledger", async () => await import("@/data/repositories-tauri/ledger"));
 vi.mock("@/data/repositories/sales", async () => await import("@/data/repositories-tauri/sales"));
 vi.mock("@/data/repositories/settings", async () => await import("@/data/repositories-tauri/settings"));
+vi.mock("@/data/repositories/users", async () => await import("@/data/repositories-tauri/users"));
 // ProductsPage.tsx and ReceivePaymentDialog.tsx (both real, unmodified feature
 // code rendered via CategoriesPage/ProductsPage/CustomersPage below) import
 // `useAuth` from "@/auth/AuthProvider" -- the Firebase-backed module -- for

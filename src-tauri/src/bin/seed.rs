@@ -109,13 +109,18 @@ async fn main() {
     println!("Seeded category {SEED_CATEGORY_NAME:?} and product {SEED_PRODUCT_NAME:?} ({SEED_PRODUCT_SKU})");
     println!("Seeded customer {SEED_CUSTOMER_NAME:?} with balance {SEED_CUSTOMER_BALANCE_CENTS} cents");
 
-    // Sales/POS phase manual verification needs a claimed device code so
-    // PosPage's invoice numbering doesn't fall back to "X" on a fresh seed --
-    // mirrors do_claim_device_code's own "first unclaimed letter wins" logic,
-    // but seeded directly since this binary never goes through the Tauri IPC layer.
-    sqlx::query("INSERT INTO devices (code) VALUES ('A') ON CONFLICT (code) DO NOTHING")
-        .execute(&pool)
-        .await
-        .expect("insert seed device code");
-    println!("Seeded device code \"A\"");
+    // Deliberately NOT seeding a `devices` row here: an earlier version of
+    // this block inserted device code 'A' directly into Postgres, with a
+    // comment claiming it was needed so PosPage's invoice numbering wouldn't
+    // fall back to "X" on a fresh seed. That's not what nextInvoiceNo()
+    // actually reads -- it falls back to "X" only when
+    // localStorage.getItem("novapos.deviceCode") is unset, and that's set by
+    // devicesRepo.getDeviceCode() at login (via the claim_device_code
+    // command), never by this seed script, which never touches local
+    // SQLite or localStorage. The block's only real effect was to burn
+    // letter "A" from do_claim_device_code's shared 26-letter pool (see
+    // src-tauri/src/commands/devices.rs), so the first real device to log
+    // in would get "B" instead of "A" -- no benefit, just a confusing
+    // surprise for anyone inspecting the devices table after a fresh seed.
+    // A real device claims its own code the first time a user logs in.
 }

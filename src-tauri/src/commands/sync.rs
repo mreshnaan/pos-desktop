@@ -577,12 +577,26 @@ async fn push_sale_upsert(remote: &PgPool, entity_id: &str, payload: &serde_json
     Ok(())
 }
 
-// Idempotency marker: sales.applied_to_summary (mirrors sales.applied_to_balance's
-// two-CTE mark-then-conditionally-update shape), but here THREE tables get
-// incremented in one push (summaries, summary_by_cashier, one row per product
-// line in summary_by_product) instead of one -- all inside a single Postgres
-// transaction, wrapped in the SAME marking check so a re-delivered outbox
-// entry can't double-apply any of the three.
+// Idempotency marker: sales.applied_to_summary. UNLIKE push_stock_delta/
+// push_balance_delta's single-statement `WITH marked AS (...), updated AS
+// (...)` CTE (which can atomically prove "marked but not updated" inside one
+// statement because there's exactly one thing being updated), this function
+// has THREE separate tables to increment (summaries, summary_by_cashier, one
+// row per product line in summary_by_product) -- too many statements to
+// express as one CTE cleanly. Instead it opens a Postgres transaction FIRST,
+// does the marking UPDATE inside that same transaction, and only proceeds to
+// the three increments (also inside that transaction) if the marker actually
+// flipped. If anything fails anywhere in between -- the marking UPDATE, any
+// of the three increments, or the final commit -- the WHOLE transaction rolls
+// back, including the marker itself. This is the fix for the final-review
+// Important finding: the previous version ran the marking UPDATE directly
+// against `remote` (auto-committing immediately as its own standalone
+// transaction) and only opened `remote.begin()` afterward for the three
+// increments -- so a crash/error between those two steps left the marker
+// durably `true` in Postgres with NONE of the three increments applied, and a
+// retry would then see `marked_count == 0` and silently no-op forever,
+// permanently losing that sale's contribution to the day's totals. See
+// push_summary_delta_rolls_back_the_marker_when_an_increment_fails below.
 async fn push_summary_delta(remote: &PgPool, payload: &serde_json::Value) -> Result<(), String> {
     let date_key = payload["dateKey"].as_str().ok_or_else(|| "summary_delta payload missing dateKey".to_string())?;
     let sale_id = payload["saleId"].as_str().ok_or_else(|| "summary_delta payload missing saleId".to_string())?;
@@ -598,6 +612,8 @@ async fn push_summary_delta(remote: &PgPool, payload: &serde_json::Value) -> Res
     let cashier_revenue_cents_delta = payload["cashierRevenueCentsDelta"].as_i64().ok_or_else(|| "summary_delta payload missing cashierRevenueCentsDelta".to_string())?;
     let products = payload["products"].as_array().ok_or_else(|| "summary_delta payload missing products".to_string())?;
 
+    let mut tx = remote.begin().await.map_err(|e| e.to_string())?;
+
     let (marked_count,): (i64,) = sqlx::query_as(
         "WITH marked AS (
            UPDATE sales SET applied_to_summary = true
@@ -607,15 +623,14 @@ async fn push_summary_delta(remote: &PgPool, payload: &serde_json::Value) -> Res
          SELECT (SELECT COUNT(*) FROM marked)::bigint",
     )
     .bind(sale_id)
-    .fetch_one(remote)
+    .fetch_one(&mut *tx)
     .await
     .map_err(|e| e.to_string())?;
 
     if marked_count == 0 {
-        return Ok(()); // already applied -- safe no-op, matches push_stock_delta's legacy-fallback-free redelivery handling
+        tx.rollback().await.map_err(|e| e.to_string())?;
+        return Ok(()); // already applied -- safe no-op, marker check ran in the same tx we're now discarding
     }
-
-    let mut tx = remote.begin().await.map_err(|e| e.to_string())?;
 
     sqlx::query(
         "INSERT INTO summaries (date_key, sales_count, revenue_cents, net_cents, cost_cents, profit_cents, discount_cents, tax_cents)
@@ -1418,6 +1433,42 @@ async fn pull_summaries(local: &SqlitePool, remote: &PgPool) -> Result<usize, St
             latest_key = row.date_key.clone();
         }
 
+        // Cashier/product breakdowns are fetched from remote BEFORE the local
+        // transaction opens -- same reasoning as pull_sales's lines fetch:
+        // remote is a separate pool/connection from local, so there is
+        // nothing to gain by delaying these reads, and it keeps the local
+        // transaction as short as possible.
+        let cashiers: Vec<(String, i32, i32)> = sqlx::query_as(
+            "SELECT cashier_id::text, count, revenue_cents FROM summary_by_cashier WHERE date_key = $1",
+        )
+        .bind(&row.date_key)
+        .fetch_all(remote)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        let products: Vec<(String, String, f64, i32)> = sqlx::query_as(
+            "SELECT product_id::text, name, qty, revenue_cents FROM summary_by_product WHERE date_key = $1",
+        )
+        .bind(&row.date_key)
+        .fetch_all(remote)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        // Fix for the final-review Important finding: the `summaries` row
+        // insert, the `summary_by_cashier` inserts, and the
+        // `summary_by_product` inserts for this one day used to be three
+        // separate, un-transacted (autocommitting) statements against
+        // `local`. A crash or error partway through could leave a day's
+        // summaries row locally with only some (or none) of its breakdown
+        // rows written, violating this plan's Global Constraint that every
+        // local write touching more than one table happens inside one
+        // sqlx::Transaction. Wrapping all of this row's local writes in one
+        // SQLite transaction (mirroring pull_sales's per-sale
+        // `local.begin()` / `.execute(&mut *tx)` / `tx.commit()` pattern
+        // exactly) guarantees a day's summary is only ever locally visible
+        // together with all of its breakdown rows.
+        let mut tx = local.begin().await.map_err(|e| e.to_string())?;
+
         sqlx::query(
             "INSERT INTO summaries (date_key, sales_count, revenue_cents, net_cents, cost_cents, profit_cents, discount_cents, tax_cents)
              VALUES (?, ?, ?, ?, ?, ?, ?, ?)
@@ -1429,43 +1480,46 @@ async fn pull_summaries(local: &SqlitePool, remote: &PgPool) -> Result<usize, St
         )
         .bind(&row.date_key).bind(row.sales_count as i64).bind(row.revenue_cents as i64).bind(row.net_cents as i64)
         .bind(row.cost_cents as i64).bind(row.profit_cents as i64).bind(row.discount_cents as i64).bind(row.tax_cents as i64)
-        .execute(local)
+        .execute(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
 
-        let cashiers: Vec<(String, i32, i32)> = sqlx::query_as(
-            "SELECT cashier_id::text, count, revenue_cents FROM summary_by_cashier WHERE date_key = $1",
-        )
-        .bind(&row.date_key)
-        .fetch_all(remote)
-        .await
-        .map_err(|e| e.to_string())?;
         for (cashier_id, count, revenue_cents) in cashiers {
             sqlx::query(
                 "INSERT INTO summary_by_cashier (date_key, cashier_id, count, revenue_cents) VALUES (?, ?, ?, ?)
                  ON CONFLICT(date_key, cashier_id) DO UPDATE SET count = excluded.count, revenue_cents = excluded.revenue_cents",
             )
             .bind(&row.date_key).bind(&cashier_id).bind(count as i64).bind(revenue_cents as i64)
-            .execute(local).await.map_err(|e| e.to_string())?;
+            .execute(&mut *tx).await.map_err(|e| e.to_string())?;
         }
 
-        let products: Vec<(String, String, f64, i32)> = sqlx::query_as(
-            "SELECT product_id::text, name, qty, revenue_cents FROM summary_by_product WHERE date_key = $1",
-        )
-        .bind(&row.date_key)
-        .fetch_all(remote)
-        .await
-        .map_err(|e| e.to_string())?;
         for (product_id, name, qty, revenue_cents) in products {
             sqlx::query(
                 "INSERT INTO summary_by_product (date_key, product_id, name, qty, revenue_cents) VALUES (?, ?, ?, ?, ?)
                  ON CONFLICT(date_key, product_id) DO UPDATE SET name = excluded.name, qty = excluded.qty, revenue_cents = excluded.revenue_cents",
             )
             .bind(&row.date_key).bind(&product_id).bind(&name).bind(qty).bind(revenue_cents as i64)
-            .execute(local).await.map_err(|e| e.to_string())?;
+            .execute(&mut *tx).await.map_err(|e| e.to_string())?;
         }
 
+        tx.commit().await.map_err(|e| e.to_string())?;
+
         applied += 1;
+    }
+
+    // Clamp the cursor to never advance past today's local date key (Minor
+    // finding from the final review): without this, one device's briefly
+    // skewed clock could write a future-dated `date_key` row remotely, and
+    // every OTHER device's cursor would then jump straight past it on their
+    // next pull (since the cursor is just "max date_key seen"), permanently
+    // stranding that day's real data on those other devices -- they would
+    // never again pull anything with a date_key <= the skewed one. Clamping
+    // means a future-dated row still gets pulled and applied (it's still
+    // >= since_key), but the cursor written back never exceeds what THIS
+    // device considers "today", so no legitimate day gets skipped.
+    let today_key = crate::commands::sales::today_local_date_key();
+    if latest_key > today_key {
+        latest_key = today_key;
     }
 
     sqlx::query("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
@@ -2899,6 +2953,125 @@ mod sync_tests {
                 .unwrap();
         assert_eq!(remote_sales_count, 1);
         assert_eq!(remote_revenue, 400);
+
+        cleanup_summaries(&remote).await;
+        cleanup_sales(&remote).await;
+        cleanup_customers(&remote).await;
+        cleanup_products(&remote).await;
+        cleanup_user(&remote, &user_id).await;
+    }
+
+    // Regression test for the final-review Important finding: push_summary_delta
+    // used to run its idempotency-marking UPDATE directly against `remote`
+    // (auto-committing immediately, BEFORE `remote.begin()` was even called
+    // for the three increments), so a failure in any of the three increments
+    // left `sales.applied_to_summary` durably `true` in Postgres with none of
+    // the increments actually applied -- and a retry would then see
+    // `marked_count == 0` and silently no-op forever, permanently losing that
+    // sale's contribution. This pushes a real sale row to Postgres (so the
+    // marker UPDATE has a matching row to mark), then calls push_summary_delta
+    // directly with a payload whose cashierId is a random uuid that was never
+    // inserted into `users` -- summary_by_cashier.cashier_id REFERENCES
+    // users(id) (migrations/postgres/0008_summaries.sql), so that INSERT fails
+    // on its FK constraint, aborting whatever transaction it runs in. Against
+    // the OLD code this test fails: the marker commits as its own standalone
+    // transaction regardless, so `applied_to_summary` ends up `true` even
+    // though the push overall returned Err. Against the FIXED code (marker
+    // check moved inside the SAME transaction as the three increments) this
+    // test passes: the whole transaction -- marker included -- rolls back
+    // together with the failed FK insert.
+    #[tokio::test]
+    async fn push_summary_delta_rolls_back_the_marker_when_an_increment_fails() {
+        let _guard = categories_test_lock().lock().await;
+        let local = setup_test_db().await;
+        let remote = test_remote_pool().await;
+        cleanup_summaries(&remote).await;
+        cleanup_sales(&remote).await;
+        cleanup_customers(&remote).await;
+        cleanup_products(&remote).await;
+        let user_id = insert_test_user(&remote, "summary-atomicity@example.com").await;
+
+        let category = do_create_category(&local, "Summary Atomicity Category".to_string(), 1).await.unwrap();
+        let customer = crate::commands::customers::do_create_customer(
+            &local, "Summary Atomicity Customer".to_string(), "0770000000".to_string(), None, None,
+            "retail".to_string(), None,
+        ).await.unwrap();
+        let product = crate::commands::products::do_create_product(
+            &local, "Summary Atomicity Product".to_string(), "SKU-SUM-ATOMIC".to_string(), category.id.clone(), "pcs".to_string(),
+            100, 200, 150, 5.0, 50.0, user_id.clone(),
+        ).await.unwrap();
+        do_drain_and_push(&local, &remote).await.unwrap();
+
+        let sale = crate::commands::sales::do_commit_sale(&local, crate::commands::sales::CommitSaleInput {
+            invoice_no: "INV-SUM-ATOMIC".to_string(), sale_type: "retail".to_string(),
+            customer_id: Some(customer.id.clone()), customer_name: Some("Summary Atomicity Customer".to_string()),
+            lines: vec![crate::commands::sales::CommitSaleLine {
+                product_id: product.id.clone(), name: "Summary Atomicity Product".to_string(), qty: 1.0,
+                unit_price_cents: 200, unit_cost_cents: 100, discount_kind: None, discount_value: None,
+            }],
+            invoice_discount_kind: None, invoice_discount_value: None,
+            subtotal_cents: 200, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 200,
+            paid_cents: 200, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+            cashier_id: user_id.clone(),
+        }).await.unwrap();
+
+        // Push ONLY the sale itself to Postgres -- deliberately NOT via
+        // do_drain_and_push, which would also push the (correctly-populated)
+        // real summary_delta entry do_commit_sale enqueued and mark
+        // applied_to_summary = true via the legitimate path, leaving nothing
+        // for this test to exercise.
+        let (sale_entity_id, sale_payload_json): (String, String) = sqlx::query_as(
+            "SELECT entity_id, payload_json FROM outbox WHERE table_name = 'sales' AND op = 'upsert'",
+        )
+        .fetch_one(&local)
+        .await
+        .unwrap();
+        let sale_payload: serde_json::Value = serde_json::from_str(&sale_payload_json).unwrap();
+        push_sale_upsert(&remote, &sale_entity_id, &sale_payload).await.unwrap();
+
+        let (applied_before,): (bool,) = sqlx::query_as("SELECT applied_to_summary FROM sales WHERE id = $1::uuid")
+            .bind(&sale.sale.id)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert!(!applied_before, "sanity check: the marker must start false before push_summary_delta ever runs");
+
+        let bogus_cashier_id = uuid::Uuid::new_v4().to_string();
+        let bogus_payload = serde_json::json!({
+            "dateKey": crate::commands::sales::today_local_date_key(), "saleId": sale.sale.id,
+            "salesCountDelta": 1, "revenueCentsDelta": 200, "netCentsDelta": 200,
+            "costCentsDelta": 100, "profitCentsDelta": 100, "discountCentsDelta": 0, "taxCentsDelta": 0,
+            "cashierId": bogus_cashier_id, "cashierCountDelta": 1, "cashierRevenueCentsDelta": 200,
+            "products": [],
+        });
+
+        let result = push_summary_delta(&remote, &bogus_payload).await;
+        assert!(
+            result.is_err(),
+            "push_summary_delta must fail loudly when summary_by_cashier's FK on a non-existent cashierId is violated"
+        );
+
+        let (applied_after,): (bool,) = sqlx::query_as("SELECT applied_to_summary FROM sales WHERE id = $1::uuid")
+            .bind(&sale.sale.id)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert!(
+            !applied_after,
+            "the marker must roll back together with the failed FK insert, not get stuck true while the \
+             increments never actually applied -- this is the exact bug the atomicity fix closes"
+        );
+
+        let (summary_row_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM summaries WHERE date_key = $1")
+            .bind(crate::commands::sales::today_local_date_key())
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(
+            summary_row_count, 0,
+            "the summaries row insert (which succeeds before the summary_by_cashier FK failure) must also roll back"
+        );
 
         cleanup_summaries(&remote).await;
         cleanup_sales(&remote).await;

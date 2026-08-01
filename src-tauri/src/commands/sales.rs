@@ -13,8 +13,12 @@ use tauri::State;
 // getters) -- every other date/updated_at field in this codebase is
 // deliberately UTC (absolute instants), but a day-bucket key needs local-day
 // semantics or "today" could silently land in the wrong bucket near a local
-// midnight. pub(crate) so sync.rs's pull_summaries cursor logic (Task 4) can
-// reuse the exact same format when comparing against pulled date_keys.
+// midnight. pub(crate) so sync.rs's pull_summaries can call this directly to
+// clamp its cursor advancement to never exceed "today" (per this device's own
+// clock) -- guarding against a peer device's briefly-skewed clock writing a
+// future-dated date_key that would otherwise make every other device's
+// cursor jump past it, permanently stranding that day's data on those other
+// devices. See pull_summaries's cursor-clamp comment in sync.rs.
 pub(crate) fn today_local_date_key() -> String {
     let now = chrono::Local::now();
     format!("{:02}{:02}{:02}", now.year() % 100, now.month(), now.day())

@@ -19,10 +19,34 @@ import { invoke } from "@tauri-apps/api/core";
 const businessListeners = new Set<(s: BusinessSettings) => void>();
 const invoicingListeners = new Set<(s: InvoicingSettings) => void>();
 
+// Rust's `BusinessSettings` struct has four `Option<String>` fields with no
+// `skip_serializing_if`, so serde always sends them as explicit JSON `null`
+// (never omitted). `businessSettingsSchema` types them as `z.string().optional()`,
+// which accepts `string | undefined` but NOT `null` -- so a raw row fed into
+// BusinessTab.tsx's zodResolver would silently fail validation on every field
+// after the first save. Mirrors customers.ts's CustomerRustRow/toDoc pattern.
+interface BusinessSettingsRustRow {
+  name: string;
+  address: string | null;
+  phone: string | null;
+  logoDataUrl: string | null;
+  footerNote: string | null;
+}
+
+function toBusiness(row: BusinessSettingsRustRow): BusinessSettings {
+  return {
+    name: row.name,
+    address: row.address ?? undefined,
+    phone: row.phone ?? undefined,
+    logoDataUrl: row.logoDataUrl ?? undefined,
+    footerNote: row.footerNote ?? undefined,
+  };
+}
+
 function refreshBusinessListeners(): void {
-  invoke<BusinessSettings | null>("get_business_settings")
+  invoke<BusinessSettingsRustRow | null>("get_business_settings")
     .then((row) => {
-      const value = row ?? DEFAULT_BUSINESS;
+      const value = row ? toBusiness(row) : DEFAULT_BUSINESS;
       businessListeners.forEach((cb) => cb(value));
     })
     .catch((error: unknown) => {
@@ -44,8 +68,8 @@ function refreshInvoicingListeners(): void {
 export const settingsRepo = {
   watchBusiness(cb: (s: BusinessSettings) => void): Unsubscribe {
     businessListeners.add(cb);
-    invoke<BusinessSettings | null>("get_business_settings")
-      .then((row) => cb(row ?? DEFAULT_BUSINESS))
+    invoke<BusinessSettingsRustRow | null>("get_business_settings")
+      .then((row) => cb(row ? toBusiness(row) : DEFAULT_BUSINESS))
       .catch((error: unknown) => {
         console.error("settingsRepo.watchBusiness: get_business_settings failed", error);
       });

@@ -4,14 +4,14 @@ const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
 
 import { settingsRepo } from "./settings";
-import { DEFAULT_BUSINESS, DEFAULT_INVOICING } from "@/data/schemas";
+import { DEFAULT_BUSINESS, DEFAULT_INVOICING, businessSettingsSchema } from "@/data/schemas";
 
 describe("settingsRepo (Tauri-backed)", () => {
   beforeEach(() => {
     invokeMock.mockReset();
   });
 
-  it("watchBusiness calls get_business_settings and invokes the callback with the saved row", async () => {
+  it("watchBusiness calls get_business_settings and invokes the callback with the saved row, mapping Rust's null fields to undefined", async () => {
     invokeMock.mockResolvedValue({ name: "My Shop", address: "123 Main St", phone: null, logoDataUrl: null, footerNote: null });
     const cb = vi.fn();
 
@@ -20,7 +20,28 @@ describe("settingsRepo (Tauri-backed)", () => {
     await Promise.resolve();
 
     expect(invokeMock).toHaveBeenCalledWith("get_business_settings");
-    expect(cb).toHaveBeenCalledWith({ name: "My Shop", address: "123 Main St", phone: null, logoDataUrl: null, footerNote: null });
+    expect(cb).toHaveBeenCalledWith({ name: "My Shop", address: "123 Main St", phone: undefined, logoDataUrl: undefined, footerNote: undefined });
+  });
+
+  it("watchBusiness maps a fully null-laden row (post-save refetch shape) so it re-validates against businessSettingsSchema", async () => {
+    // This is the exact shape Rust sends back after a save that left every
+    // optional field untouched: the top-level row is NOT null (a row exists),
+    // but every Option<String> field serializes to explicit JSON `null`.
+    // Before the fix, this null-laden object was passed straight to the
+    // callback, and businessSettingsSchema (z.string().optional(), which
+    // rejects `null`) would fail validation in BusinessTab.tsx's zodResolver
+    // on every field after `name` -- making subsequent Saves a silent no-op.
+    invokeMock.mockResolvedValue({ name: "My Shop", address: null, phone: null, logoDataUrl: null, footerNote: null });
+    const cb = vi.fn();
+
+    settingsRepo.watchBusiness(cb);
+    await Promise.resolve();
+    await Promise.resolve();
+
+    expect(cb).toHaveBeenCalledTimes(1);
+    const received = cb.mock.calls[0][0];
+    const result = businessSettingsSchema.safeParse(received);
+    expect(result.success).toBe(true);
   });
 
   it("watchBusiness falls back to DEFAULT_BUSINESS when nothing has been saved yet", async () => {
@@ -60,7 +81,7 @@ describe("settingsRepo (Tauri-backed)", () => {
     await Promise.resolve();
 
     expect(cb).toHaveBeenCalledTimes(2);
-    expect(cb).toHaveBeenLastCalledWith({ name: "Renamed Shop", address: null, phone: null, logoDataUrl: null, footerNote: null });
+    expect(cb).toHaveBeenLastCalledWith({ name: "Renamed Shop", address: undefined, phone: undefined, logoDataUrl: undefined, footerNote: undefined });
     unsubscribe();
   });
 

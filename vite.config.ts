@@ -91,6 +91,14 @@ export default defineConfig({
               find: "@/data/repositories/summaries",
               replacement: path.resolve(__dirname, "src/data/repositories-tauri/summaries.ts"),
             },
+            {
+              find: "@/data/repositories/suppliers",
+              replacement: path.resolve(__dirname, "src/data/repositories-tauri/suppliers.ts"),
+            },
+            {
+              find: "@/data/repositories/purchases",
+              replacement: path.resolve(__dirname, "src/data/repositories-tauri/purchases.ts"),
+            },
             // src/features/products/{ProductsPage,StockAdjustDialog}.tsx (real,
             // unmodified feature code) import `useAuth` from "@/auth/AuthProvider"
             // — the Firebase-backed module — for the `isAdmin`/`uid` fields.

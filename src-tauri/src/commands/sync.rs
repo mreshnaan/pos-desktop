@@ -13,6 +13,8 @@ const SUMMARIES_CURSOR_KEY: &str = "summaries_last_pulled_date_key";
 const SUPPLIERS_CURSOR_KEY: &str = "suppliers_last_pulled_at";
 const PURCHASES_CURSOR_KEY: &str = "purchases_last_pulled_at";
 const USERS_CURSOR_KEY: &str = "users_last_pulled_at";
+const BUSINESS_SETTINGS_CURSOR_KEY: &str = "business_settings_last_pulled_at";
+const INVOICING_SETTINGS_CURSOR_KEY: &str = "invoicing_settings_last_pulled_at";
 
 // Inserts the outbox row in the SAME transaction as the caller's table
 // write, so a crash rolls back both or neither -- the concrete correctness
@@ -82,6 +84,8 @@ pub(crate) async fn do_drain_and_push(local: &SqlitePool, remote: &PgPool) -> Re
             ("summaries", "summary_delta") => push_summary_delta(remote, &payload).await,
             ("suppliers", "upsert") => push_supplier_upsert(remote, &entry.entity_id, &payload).await,
             ("purchases", "upsert") => push_purchase_upsert(remote, &entry.entity_id, &payload).await,
+            ("business_settings", "upsert") => push_business_settings_upsert(remote, &entry.entity_id, &payload).await,
+            ("invoicing_settings", "upsert") => push_invoicing_settings_upsert(remote, &entry.entity_id, &payload).await,
             (table, op) => Err(format!(
                 "do_drain_and_push: unsupported table_name/op combination '{table}'/'{op}'"
             )),
@@ -407,6 +411,62 @@ async fn push_purchase_upsert(remote: &PgPool, entity_id: &str, payload: &serde_
     }
 
     tx.commit().await.map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+async fn push_business_settings_upsert(remote: &PgPool, entity_id: &str, payload: &serde_json::Value) -> Result<(), String> {
+    let name = payload["name"].as_str().ok_or_else(|| "business_settings payload missing name".to_string())?;
+    let address = payload["address"].as_str();
+    let phone = payload["phone"].as_str();
+    let logo_data_url = payload["logoDataUrl"].as_str();
+    let footer_note = payload["footerNote"].as_str();
+    let updated_at = payload["updatedAt"].as_str().ok_or_else(|| "business_settings payload missing updatedAt".to_string())?;
+
+    sqlx::query(
+        "INSERT INTO business_settings (id, name, address, phone, logo_data_url, footer_note, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz)
+         ON CONFLICT (id) DO UPDATE SET name = excluded.name, address = excluded.address,
+           phone = excluded.phone, logo_data_url = excluded.logo_data_url,
+           footer_note = excluded.footer_note, updated_at = excluded.updated_at",
+    )
+    .bind(entity_id)
+    .bind(name)
+    .bind(address)
+    .bind(phone)
+    .bind(logo_data_url)
+    .bind(footer_note)
+    .bind(updated_at)
+    .execute(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+async fn push_invoicing_settings_upsert(remote: &PgPool, entity_id: &str, payload: &serde_json::Value) -> Result<(), String> {
+    let template = payload["template"].as_str().ok_or_else(|| "invoicing_settings payload missing template".to_string())?;
+    let prefix = payload["prefix"].as_str().ok_or_else(|| "invoicing_settings payload missing prefix".to_string())?;
+    let tax_enabled = payload["taxEnabled"].as_bool().ok_or_else(|| "invoicing_settings payload missing taxEnabled".to_string())?;
+    let tax_rate_pct = payload["taxRatePct"].as_f64().ok_or_else(|| "invoicing_settings payload missing taxRatePct".to_string())?;
+    let currency = payload["currency"].as_str().ok_or_else(|| "invoicing_settings payload missing currency".to_string())?;
+    let updated_at = payload["updatedAt"].as_str().ok_or_else(|| "invoicing_settings payload missing updatedAt".to_string())?;
+
+    sqlx::query(
+        "INSERT INTO invoicing_settings (id, template, prefix, tax_enabled, tax_rate_pct, currency, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz)
+         ON CONFLICT (id) DO UPDATE SET template = excluded.template, prefix = excluded.prefix,
+           tax_enabled = excluded.tax_enabled, tax_rate_pct = excluded.tax_rate_pct,
+           currency = excluded.currency, updated_at = excluded.updated_at",
+    )
+    .bind(entity_id)
+    .bind(template)
+    .bind(prefix)
+    .bind(tax_enabled)
+    .bind(tax_rate_pct)
+    .bind(currency)
+    .bind(updated_at)
+    .execute(remote)
+    .await
+    .map_err(|e| e.to_string())?;
     Ok(())
 }
 
@@ -788,6 +848,8 @@ pub(crate) async fn do_pull_and_apply(local: &SqlitePool, remote: &PgPool) -> Re
     total_applied += pull_suppliers(local, remote).await?;
     total_applied += pull_purchases(local, remote).await?;
     total_applied += pull_users(local, remote).await?;
+    total_applied += pull_business_settings(local, remote).await?;
+    total_applied += pull_invoicing_settings(local, remote).await?;
     Ok(total_applied)
 }
 
@@ -1808,6 +1870,186 @@ async fn pull_users(local: &SqlitePool, remote: &PgPool) -> Result<usize, String
 }
 
 #[derive(Debug, sqlx::FromRow)]
+struct BusinessSettingsPullRow {
+    name: String,
+    address: Option<String>,
+    phone: Option<String>,
+    logo_data_url: Option<String>,
+    footer_note: Option<String>,
+    updated_at: DateTime<Utc>,
+}
+
+async fn pull_business_settings(local: &SqlitePool, remote: &PgPool) -> Result<usize, String> {
+    let cursor: Option<(String,)> = sqlx::query_as("SELECT value FROM sync_state WHERE key = ?")
+        .bind(BUSINESS_SETTINGS_CURSOR_KEY)
+        .fetch_optional(local)
+        .await
+        .map_err(|e| e.to_string())?;
+    let since: DateTime<Utc> = match cursor {
+        Some((v,)) => DateTime::parse_from_rfc3339(&v).map(|dt| dt.with_timezone(&Utc)).unwrap_or_else(|e| {
+            eprintln!("pull_business_settings: stored sync cursor {v:?} failed to parse ({e}), falling back to a full resync");
+            epoch_utc()
+        }),
+        None => epoch_utc(),
+    };
+
+    let rows: Vec<BusinessSettingsPullRow> = sqlx::query_as(
+        "SELECT name, address, phone, logo_data_url, footer_note, updated_at
+         FROM business_settings WHERE id = 'business' AND updated_at > $1 ORDER BY updated_at",
+    )
+    .bind(since)
+    .fetch_all(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let mut applied = 0usize;
+    let mut latest = since;
+    for row in &rows {
+        if row.updated_at > latest {
+            latest = row.updated_at;
+        }
+
+        let existing: Option<(String,)> = sqlx::query_as("SELECT updated_at FROM business_settings WHERE id = 'business'")
+            .fetch_optional(local)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let is_newer = match existing {
+            None => true,
+            Some((existing_str,)) => match DateTime::parse_from_rfc3339(&existing_str) {
+                Ok(dt) => row.updated_at > dt.with_timezone(&Utc),
+                Err(e) => {
+                    eprintln!(
+                        "pull_business_settings: local row has unparseable updated_at {existing_str:?} ({e}), letting the remote row win to self-heal"
+                    );
+                    true
+                }
+            },
+        };
+        if !is_newer {
+            continue;
+        }
+
+        sqlx::query(
+            "INSERT INTO business_settings (id, name, address, phone, logo_data_url, footer_note, updated_at) VALUES ('business', ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET name = excluded.name, address = excluded.address,
+               phone = excluded.phone, logo_data_url = excluded.logo_data_url,
+               footer_note = excluded.footer_note, updated_at = excluded.updated_at",
+        )
+        .bind(&row.name)
+        .bind(&row.address)
+        .bind(&row.phone)
+        .bind(&row.logo_data_url)
+        .bind(&row.footer_note)
+        .bind(row.updated_at.to_rfc3339())
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        applied += 1;
+    }
+
+    sqlx::query("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .bind(BUSINESS_SETTINGS_CURSOR_KEY)
+        .bind(latest.to_rfc3339())
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(applied)
+}
+
+#[derive(Debug, sqlx::FromRow)]
+struct InvoicingSettingsPullRow {
+    template: String,
+    prefix: String,
+    tax_enabled: bool,
+    tax_rate_pct: f64,
+    currency: String,
+    updated_at: DateTime<Utc>,
+}
+
+async fn pull_invoicing_settings(local: &SqlitePool, remote: &PgPool) -> Result<usize, String> {
+    let cursor: Option<(String,)> = sqlx::query_as("SELECT value FROM sync_state WHERE key = ?")
+        .bind(INVOICING_SETTINGS_CURSOR_KEY)
+        .fetch_optional(local)
+        .await
+        .map_err(|e| e.to_string())?;
+    let since: DateTime<Utc> = match cursor {
+        Some((v,)) => DateTime::parse_from_rfc3339(&v).map(|dt| dt.with_timezone(&Utc)).unwrap_or_else(|e| {
+            eprintln!("pull_invoicing_settings: stored sync cursor {v:?} failed to parse ({e}), falling back to a full resync");
+            epoch_utc()
+        }),
+        None => epoch_utc(),
+    };
+
+    let rows: Vec<InvoicingSettingsPullRow> = sqlx::query_as(
+        "SELECT template, prefix, tax_enabled, tax_rate_pct, currency, updated_at
+         FROM invoicing_settings WHERE id = 'invoicing' AND updated_at > $1 ORDER BY updated_at",
+    )
+    .bind(since)
+    .fetch_all(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    let mut applied = 0usize;
+    let mut latest = since;
+    for row in &rows {
+        if row.updated_at > latest {
+            latest = row.updated_at;
+        }
+
+        let existing: Option<(String,)> = sqlx::query_as("SELECT updated_at FROM invoicing_settings WHERE id = 'invoicing'")
+            .fetch_optional(local)
+            .await
+            .map_err(|e| e.to_string())?;
+
+        let is_newer = match existing {
+            None => true,
+            Some((existing_str,)) => match DateTime::parse_from_rfc3339(&existing_str) {
+                Ok(dt) => row.updated_at > dt.with_timezone(&Utc),
+                Err(e) => {
+                    eprintln!(
+                        "pull_invoicing_settings: local row has unparseable updated_at {existing_str:?} ({e}), letting the remote row win to self-heal"
+                    );
+                    true
+                }
+            },
+        };
+        if !is_newer {
+            continue;
+        }
+
+        sqlx::query(
+            "INSERT INTO invoicing_settings (id, template, prefix, tax_enabled, tax_rate_pct, currency, updated_at) VALUES ('invoicing', ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET template = excluded.template, prefix = excluded.prefix,
+               tax_enabled = excluded.tax_enabled, tax_rate_pct = excluded.tax_rate_pct,
+               currency = excluded.currency, updated_at = excluded.updated_at",
+        )
+        .bind(&row.template)
+        .bind(&row.prefix)
+        .bind(row.tax_enabled)
+        .bind(row.tax_rate_pct)
+        .bind(&row.currency)
+        .bind(row.updated_at.to_rfc3339())
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+
+        applied += 1;
+    }
+
+    sqlx::query("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .bind(INVOICING_SETTINGS_CURSOR_KEY)
+        .bind(latest.to_rfc3339())
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+
+    Ok(applied)
+}
+
+#[derive(Debug, sqlx::FromRow)]
 struct PurchaseLinePullRow {
     id: String,
     purchase_id: String,
@@ -2047,6 +2289,14 @@ mod sync_tests {
     async fn cleanup_user(pool: &PgPool, id: &str) {
         cleanup_summaries(pool).await;
         sqlx::query("DELETE FROM users WHERE id = $1::uuid").bind(id).execute(pool).await.unwrap();
+    }
+
+    async fn cleanup_business_settings(pool: &PgPool) {
+        sqlx::query("DELETE FROM business_settings").execute(pool).await.unwrap();
+    }
+
+    async fn cleanup_invoicing_settings(pool: &PgPool) {
+        sqlx::query("DELETE FROM invoicing_settings").execute(pool).await.unwrap();
     }
 
     #[tokio::test]
@@ -4112,5 +4362,99 @@ mod sync_tests {
         cleanup_products(&remote).await;
         cleanup_suppliers(&remote).await;
         cleanup_user(&remote, &user_id).await;
+    }
+
+    #[tokio::test]
+    async fn drain_and_push_sends_pending_business_settings_to_postgres_and_clears_the_outbox() {
+        let local = setup_test_db().await;
+        let remote = test_remote_pool().await;
+        cleanup_business_settings(&remote).await;
+        crate::commands::settings::do_save_business_settings(
+            &local, "Acme Shop".to_string(), None, None, None, None,
+        )
+        .await
+        .unwrap();
+
+        let pushed = do_drain_and_push(&local, &remote).await.unwrap();
+
+        assert_eq!(pushed, 1);
+        let (remote_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM business_settings WHERE name = 'Acme Shop'")
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(remote_count, 1);
+
+        cleanup_business_settings(&remote).await;
+    }
+
+    #[tokio::test]
+    async fn pull_and_apply_brings_a_remote_only_business_settings_row_into_local_sqlite() {
+        let _guard = categories_test_lock().lock().await;
+        let local = setup_test_db().await;
+        let remote = test_remote_pool().await;
+        cleanup_business_settings(&remote).await;
+
+        sqlx::query("INSERT INTO business_settings (id, name, address) VALUES ('business', 'Remote Only Shop', '5 Remote Ave')")
+            .execute(&remote)
+            .await
+            .unwrap();
+
+        let applied = do_pull_and_apply(&local, &remote).await.unwrap();
+
+        assert!(applied >= 1);
+        let (name,): (String,) = sqlx::query_as("SELECT name FROM business_settings WHERE id = 'business'")
+            .fetch_one(&local)
+            .await
+            .unwrap();
+        assert_eq!(name, "Remote Only Shop");
+
+        cleanup_business_settings(&remote).await;
+    }
+
+    #[tokio::test]
+    async fn drain_and_push_sends_pending_invoicing_settings_to_postgres_and_clears_the_outbox() {
+        let local = setup_test_db().await;
+        let remote = test_remote_pool().await;
+        cleanup_invoicing_settings(&remote).await;
+        crate::commands::settings::do_save_invoicing_settings(
+            &local, "modern".to_string(), "SHOP".to_string(), true, 15.0, "LKR".to_string(),
+        )
+        .await
+        .unwrap();
+
+        let pushed = do_drain_and_push(&local, &remote).await.unwrap();
+
+        assert_eq!(pushed, 1);
+        let (prefix,): (String,) = sqlx::query_as("SELECT prefix FROM invoicing_settings WHERE id = 'invoicing'")
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(prefix, "SHOP");
+
+        cleanup_invoicing_settings(&remote).await;
+    }
+
+    #[tokio::test]
+    async fn pull_and_apply_brings_a_remote_only_invoicing_settings_row_into_local_sqlite() {
+        let _guard = categories_test_lock().lock().await;
+        let local = setup_test_db().await;
+        let remote = test_remote_pool().await;
+        cleanup_invoicing_settings(&remote).await;
+
+        sqlx::query("INSERT INTO invoicing_settings (id, template, prefix, tax_enabled, tax_rate_pct, currency) VALUES ('invoicing', 'classic', 'REMOTE', true, 8.5, 'LKR')")
+            .execute(&remote)
+            .await
+            .unwrap();
+
+        let applied = do_pull_and_apply(&local, &remote).await.unwrap();
+
+        assert!(applied >= 1);
+        let (prefix,): (String,) = sqlx::query_as("SELECT prefix FROM invoicing_settings WHERE id = 'invoicing'")
+            .fetch_one(&local)
+            .await
+            .unwrap();
+        assert_eq!(prefix, "REMOTE");
+
+        cleanup_invoicing_settings(&remote).await;
     }
 }

@@ -41,12 +41,14 @@ export const purchasesRepo = {
    */
   async record(input: {
     supplierId?: string;
+    supplierName?: string;
     lines: PurchaseLineInput[];
     by: string;
   }): Promise<string> {
     const totalCents = input.lines.reduce((s, l) => s + Math.round(l.qty * l.unitCostCents), 0);
     const purchase = parse(purchaseSchema, {
       supplierId: input.supplierId,
+      supplierName: input.supplierName,
       lines: input.lines,
       totalCents,
       date: nowIso(),

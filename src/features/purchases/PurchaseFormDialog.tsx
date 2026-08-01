@@ -45,6 +45,7 @@ export function PurchaseFormDialog({
     try {
       await purchasesRepo.record({
         supplierId: supplier?.id,
+        supplierName: supplier?.name,
         lines: lines.map(({ product: _p, ...line }) => line),
         by: uid!,
       });

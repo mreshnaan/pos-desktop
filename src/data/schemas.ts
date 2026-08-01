@@ -66,6 +66,7 @@ export const purchaseLineSchema = z.object({
 
 export const purchaseSchema = z.object({
   supplierId: z.string().optional(),
+  supplierName: z.string().optional(),
   lines: z.array(purchaseLineSchema).min(1),
   totalCents: cents,
   date: isoDate,

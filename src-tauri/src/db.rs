@@ -83,10 +83,10 @@ mod tests {
         assert_eq!(
             names,
             vec![
-                "categories", "customers", "devices", "ledger", "outbox", "payments",
-                "products", "purchase_lines", "purchases", "sale_lines", "sales",
-                "stock_movements", "summaries", "summary_by_cashier", "summary_by_product",
-                "suppliers", "sync_state", "users",
+                "business_settings", "categories", "customers", "devices", "invoicing_settings",
+                "ledger", "outbox", "payments", "products", "purchase_lines", "purchases",
+                "sale_lines", "sales", "stock_movements", "summaries", "summary_by_cashier",
+                "summary_by_product", "suppliers", "sync_state", "users",
             ]
         );
     }
@@ -129,9 +129,9 @@ mod tests {
         assert_eq!(
             names,
             vec![
-                "categories", "customers", "devices", "ledger", "payments",
-                "products", "purchase_lines", "purchases", "sale_lines", "sales",
-                "stock_movements", "summaries", "summary_by_cashier", "summary_by_product",
+                "business_settings", "categories", "customers", "devices", "invoicing_settings",
+                "ledger", "payments", "products", "purchase_lines", "purchases", "sale_lines",
+                "sales", "stock_movements", "summaries", "summary_by_cashier", "summary_by_product",
                 "suppliers", "users",
             ]
         );
@@ -150,10 +150,10 @@ mod tests {
         assert_eq!(
             names,
             vec![
-                "categories", "customers", "devices", "ledger", "outbox", "payments",
-                "products", "purchase_lines", "purchases", "sale_lines", "sales",
-                "stock_movements", "summaries", "summary_by_cashier", "summary_by_product",
-                "suppliers", "sync_state", "users",
+                "business_settings", "categories", "customers", "devices", "invoicing_settings",
+                "ledger", "outbox", "payments", "products", "purchase_lines", "purchases",
+                "sale_lines", "sales", "stock_movements", "summaries", "summary_by_cashier",
+                "summary_by_product", "suppliers", "sync_state", "users",
             ]
         );
     }
@@ -175,9 +175,9 @@ mod tests {
         assert_eq!(
             names,
             vec![
-                "categories", "customers", "devices", "ledger", "payments",
-                "products", "purchase_lines", "purchases", "sale_lines", "sales",
-                "stock_movements", "summaries", "summary_by_cashier", "summary_by_product",
+                "business_settings", "categories", "customers", "devices", "invoicing_settings",
+                "ledger", "payments", "products", "purchase_lines", "purchases", "sale_lines",
+                "sales", "stock_movements", "summaries", "summary_by_cashier", "summary_by_product",
                 "suppliers", "users",
             ]
         );

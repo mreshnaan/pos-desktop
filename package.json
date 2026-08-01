@@ -5,24 +5,11 @@
   "type": "module",
   "scripts": {
     "dev": "vite",
-    "dev:tauri": "cross-env NOVAPOS_TARGET=tauri vite",
     "build": "tsc -b && vite build",
-    "build:tauri": "tsc -b && cross-env NOVAPOS_TARGET=tauri vite build",
-    "preview": "vite preview",
     "test": "vitest run",
     "test:watch": "vitest",
-    "test:tauri": "cross-env NOVAPOS_TARGET=tauri vitest run src/app",
-    "test:int": "firebase emulators:exec --only auth,firestore \"cross-env FIRESTORE_EMULATOR_HOST=127.0.0.1:8080 vitest run src/data/repositories/sales.int.test.ts\"",
-    "test:rules": "firebase emulators:exec --only firestore \"vitest run tests/rules --environment node\"",
     "lint": "oxlint",
     "format": "prettier --write .",
-    "emulators": "firebase emulators:start --only auth,firestore",
-    "dev:emu": "concurrently -k \"npm:emulators\" \"npm:dev\"",
-    "seed": "node scripts/seed.mjs",
-    "dev:e2e": "concurrently -k \"firebase emulators:start --only auth,firestore\" \"wait-on tcp:8080 tcp:9099 && node scripts/seed.mjs && vite --port 5173\"",
-    "e2e": "playwright test",
-    "e2e:ui": "playwright test --ui",
-    "deploy": "npm run build && firebase deploy --only hosting,firestore",
     "tauri": "tauri",
     "desktop:dev": "tauri dev",
     "desktop:build": "tauri build"
@@ -43,7 +30,6 @@
     "class-variance-authority": "^0.7.1",
     "clsx": "^2.1.1",
     "cmdk": "^1.1.1",
-    "firebase": "^12.16.0",
     "lucide-react": "^1.25.0",
     "pdfmake": "^0.3.11",
     "react": "^19.2.7",
@@ -56,8 +42,6 @@
     "zustand": "^5.0.14"
   },
   "devDependencies": {
-    "@firebase/rules-unit-testing": "^5.0.1",
-    "@playwright/test": "^1.61.1",
     "@tauri-apps/cli": "^2.11.4",
     "@testing-library/jest-dom": "^6.9.1",
     "@testing-library/react": "^16.3.2",
@@ -68,9 +52,6 @@
     "@types/react-dom": "^19.2.3",
     "@vitejs/plugin-react": "^6.0.3",
     "autoprefixer": "^10.5.4",
-    "concurrently": "^9.2.4",
-    "cross-env": "^10.1.0",
-    "firebase-tools": "^15.24.0",
     "jsdom": "^29.1.1",
     "oxlint": "^1.71.0",
     "postcss": "^8.5.20",
@@ -79,7 +60,6 @@
     "tailwindcss-animate": "^1.0.7",
     "typescript": "~6.0.2",
     "vite": "^8.1.1",
-    "vitest": "^4.1.10",
-    "wait-on": "^9.0.10"
+    "vitest": "^4.1.10"
   }
 }

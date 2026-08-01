@@ -1,23 +1,18 @@
-import { getDocs } from "firebase/firestore";
-import { collection, db, doc, setDoc, serverTimestamp } from "./helpers";
+import { invoke } from "@tauri-apps/api/core";
 
-const LETTERS = "ABCDEFGHIJKLMNOPQRSTUVWXYZ";
 const KEY = "novapos.deviceCode";
-const col = collection(db, "devices");
 
+// Mirrors the real (Firestore-backed) devicesRepo.getDeviceCode()'s exact
+// contract: cache-first via localStorage, claim once via the backend
+// (do_claim_device_code, Rust) on a cache miss. sales.ts's nextInvoiceNo
+// reads localStorage.getItem("novapos.deviceCode") directly (not through
+// this repo) at invoice-number-generation time -- this function's whole job
+// is making sure that key is populated before the first sale is committed.
 export const devicesRepo = {
   async getDeviceCode(): Promise<string> {
     const cached = localStorage.getItem(KEY);
     if (cached) return cached;
-    let code = LETTERS[Math.floor(Math.random() * LETTERS.length)];
-    try {
-      const snap = await getDocs(col);
-      const used = new Set(snap.docs.map((d) => d.id));
-      code = [...LETTERS].find((l) => !used.has(l)) ?? code;
-      await setDoc(doc(col, code), { claimedAt: serverTimestamp() });
-    } catch {
-      // offline on first run: keep the random letter; collision odds are tiny
-    }
+    const code = await invoke<string>("claim_device_code");
     localStorage.setItem(KEY, code);
     return code;
   },

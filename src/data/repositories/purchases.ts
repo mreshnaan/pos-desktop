@@ -1,31 +1,15 @@
-import { getDoc, increment, writeBatch } from "firebase/firestore";
-import { weightedAverageCost } from "@/domain/costing";
-import {
-  purchaseSchema,
-  stockMovementSchema,
-  type ProductDoc,
-  type PurchaseDoc,
-} from "@/data/schemas";
-import type { QueryConstraint } from "firebase/firestore";
-import {
-  collection,
-  db,
-  doc,
-  fetchPage,
-  nowIso,
-  orderBy,
-  parse,
-  stamp,
-  serverTimestamp,
-  where,
-  type Cursor,
-  type Page,
-} from "./helpers";
+import { invoke } from "@tauri-apps/api/core";
+import type { PurchaseDoc } from "@/data/schemas";
+import type { Cursor, Page, WithId } from "./helpers";
 
-const col = collection(db, "purchases");
-const products = collection(db, "products");
-const movements = collection(db, "stockMovements");
-
+// PurchaseLineInput/PurchaseFilters used to be imported from the Firebase
+// repositories/purchases.ts (same field shapes, kept in sync by hand) since
+// several feature files (PurchasesPage.tsx, PurchaseLinesEditor.tsx,
+// PurchaseFiltersBar.tsx) import these types from the unaliased
+// "@/data/repositories/purchases" path. Now that this file *is* that path
+// (after the repositories-tauri -> repositories rename), the types are
+// defined and exported directly here instead of importing them from a
+// Firebase module that no longer exists.
 export interface PurchaseLineInput {
   productId: string;
   name: string;
@@ -33,88 +17,52 @@ export interface PurchaseLineInput {
   unitCostCents: number;
 }
 
-export const purchasesRepo = {
-  /**
-   * Weighted-average cost needs each line's current qty+cost — read the few
-   * affected product docs directly (cache-first getDoc; purchases are an
-   * online/admin flow, so the read-then-batch race is acceptable).
-   */
-  async record(input: {
-    supplierId?: string;
-    supplierName?: string;
-    lines: PurchaseLineInput[];
-    by: string;
-  }): Promise<string> {
-    const totalCents = input.lines.reduce((s, l) => s + Math.round(l.qty * l.unitCostCents), 0);
-    const purchase = parse(purchaseSchema, {
-      supplierId: input.supplierId,
-      supplierName: input.supplierName,
-      lines: input.lines,
-      totalCents,
-      date: nowIso(),
-      createdBy: input.by,
-    });
-    const currentDocs = await Promise.all(
-      input.lines.map(async (l) => ({ line: l, snap: await getDoc(doc(products, l.productId)) })),
-    );
-    const batch = writeBatch(db);
-    const pRef = doc(col);
-    batch.set(pRef, stamp(purchase, true));
-    for (const { line, snap } of currentDocs) {
-      if (!snap.exists()) throw new Error(`Unknown product ${line.productId}`);
-      const current = snap.data() as ProductDoc;
-      const newCost = weightedAverageCost(
-        current.stockQty,
-        current.costPriceCents,
-        line.qty,
-        line.unitCostCents,
-      );
-      // Weighted-average cost changes AND stock increases in the same write, so the value delta
-      // isn't just qty*cost of the new stock — it's the full new total minus the doc's current total.
-      // Math.round each side: qty may be fractional for weight-based units, cents must stay int.
-      const newStockValueCents = Math.round((current.stockQty + line.qty) * newCost);
-      const oldStockValueCents = Math.round(current.stockQty * current.costPriceCents);
-      const deltaStockValueCents = newStockValueCents - oldStockValueCents;
-      batch.update(doc(products, line.productId), {
-        stockQty: increment(line.qty),
-        costPriceCents: newCost,
-        stockValueCents: increment(deltaStockValueCents),
-        updatedAt: serverTimestamp(),
-      });
-      batch.set(
-        doc(movements),
-        stamp(
-          parse(stockMovementSchema, {
-            productId: line.productId,
-            kind: "purchase",
-            qtyDelta: line.qty,
-            refId: pRef.id,
-            date: nowIso(),
-            by: input.by,
-          }),
-          true,
-        ),
-      );
-    }
-    await batch.commit();
-    return pRef.id;
-  },
-  listPage(
-    filters: PurchaseFilters = {},
-    after?: Cursor,
-    pageSize = 25,
-  ): Promise<Page<PurchaseDoc>> {
-    const cs: QueryConstraint[] = [];
-    if (filters.supplierId) cs.push(where("supplierId", "==", filters.supplierId));
-    if (filters.dateFrom) cs.push(where("date", ">=", filters.dateFrom));
-    if (filters.dateTo) cs.push(where("date", "<=", filters.dateTo));
-    cs.push(orderBy("date", "desc"));
-    return fetchPage<PurchaseDoc>(col, cs, after, pageSize);
-  },
-};
-
 export interface PurchaseFilters {
   supplierId?: string;
   dateFrom?: string; // ISO
   dateTo?: string; // ISO
 }
+
+interface PurchaseRustRow {
+  id: string;
+  supplierId: string | null;
+  supplierName: string | null;
+  totalCents: number;
+  date: string;
+  createdBy: string;
+  lines: { productId: string; name: string; qty: number; unitCostCents: number }[];
+}
+
+function toDoc(row: PurchaseRustRow): WithId<PurchaseDoc> {
+  return {
+    id: row.id,
+    supplierId: row.supplierId ?? undefined,
+    supplierName: row.supplierName ?? undefined,
+    lines: row.lines,
+    totalCents: row.totalCents,
+    date: row.date,
+    createdBy: row.createdBy,
+  };
+}
+
+export const purchasesRepo = {
+  async record(input: { supplierId?: string; supplierName?: string; lines: PurchaseLineInput[]; by: string }): Promise<string> {
+    const row = await invoke<PurchaseRustRow>("record_purchase", {
+      input: {
+        supplierId: input.supplierId ?? null,
+        supplierName: input.supplierName ?? null,
+        lines: input.lines.map((l) => ({ productId: l.productId, name: l.name, qty: l.qty, unitCostCents: l.unitCostCents })),
+        createdBy: input.by,
+      },
+    });
+    return row.id;
+  },
+  async listPage(filters: PurchaseFilters = {}, after?: Cursor, pageSize = 25): Promise<Page<PurchaseDoc>> {
+    const [rows, cursor] = await invoke<[PurchaseRustRow[], unknown]>("list_purchases", {
+      filters: { supplierId: filters.supplierId, dateFrom: filters.dateFrom, dateTo: filters.dateTo },
+      after,
+      pageSize,
+    });
+    return { rows: rows.map(toDoc), cursor };
+  },
+};

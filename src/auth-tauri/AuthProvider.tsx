@@ -1,6 +1,6 @@
 import { createContext, useContext, useEffect, useState, type ReactNode } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { devicesRepo } from "@/data/repositories-tauri/devices";
+import { devicesRepo } from "@/data/repositories/devices";
 
 interface CurrentUser {
   id: string;

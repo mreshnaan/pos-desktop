@@ -8,17 +8,6 @@ import { AuthProvider } from "@/auth-tauri/AuthProvider";
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
-vi.mock("@/data/repositories/categories", async () => await import("@/data/repositories-tauri/categories"));
-vi.mock("@/data/repositories/products", async () => await import("@/data/repositories-tauri/products"));
-vi.mock("@/data/repositories/customers", async () => await import("@/data/repositories-tauri/customers"));
-vi.mock("@/data/repositories/payments", async () => await import("@/data/repositories-tauri/payments"));
-vi.mock("@/data/repositories/ledger", async () => await import("@/data/repositories-tauri/ledger"));
-vi.mock("@/data/repositories/sales", async () => await import("@/data/repositories-tauri/sales"));
-vi.mock("@/data/repositories/settings", async () => await import("@/data/repositories-tauri/settings"));
-vi.mock("@/data/repositories/users", async () => await import("@/data/repositories-tauri/users"));
-vi.mock("@/data/repositories/summaries", async () => await import("@/data/repositories-tauri/summaries"));
-vi.mock("@/data/repositories/suppliers", async () => await import("@/data/repositories-tauri/suppliers"));
-vi.mock("@/data/repositories/purchases", async () => await import("@/data/repositories-tauri/purchases"));
 // ProductsPage.tsx and ReceivePaymentDialog.tsx (both real, unmodified feature
 // code rendered via CategoriesPage/ProductsPage/CustomersPage below) import
 // `useAuth` from "@/auth/AuthProvider" -- the Firebase-backed module -- for

@@ -1,11 +1,14 @@
-import { increment, writeBatch } from "firebase/firestore";
-import { ledgerSchema, paymentSchema } from "@/data/schemas";
-import { collection, db, doc, nowIso, parse, stamp, serverTimestamp } from "./helpers";
-
-const col = collection(db, "payments");
-const customers = collection(db, "customers");
+import { invoke } from "@tauri-apps/api/core";
 
 export const paymentsRepo = {
+  // `input.saleId` is accepted here, matching the real (Firestore-backed)
+  // paymentsRepo.receive's signature exactly, but it is deliberately NOT
+  // forwarded to receive_payment below: the Rust command has no sale_id
+  // parameter in this phase (nothing calls receive() with a saleId until
+  // Sales/POS exists in a later phase). Forwarding an unused field would
+  // require a Rust parameter with no current caller; omitting it keeps this
+  // phase's implementation honest about what it actually does while still
+  // accepting the same TS input shape real feature code may eventually pass.
   async receive(input: {
     customerId: string;
     amountCents: number;
@@ -13,36 +16,11 @@ export const paymentsRepo = {
     by: string;
     saleId?: string;
   }): Promise<void> {
-    const payment = parse(paymentSchema, {
+    await invoke<void>("receive_payment", {
       customerId: input.customerId,
-      saleId: input.saleId,
       amountCents: input.amountCents,
       method: input.method,
-      date: nowIso(),
       receivedBy: input.by,
     });
-    const batch = writeBatch(db);
-    const pRef = doc(col);
-    batch.set(pRef, stamp(payment, true));
-    batch.update(doc(customers, input.customerId), {
-      balanceCents: increment(-input.amountCents),
-      updatedAt: serverTimestamp(),
-    });
-    // Write-time ledger entry — statements never merge collections client-side
-    batch.set(
-      doc(collection(db, "ledger")),
-      stamp(
-        parse(ledgerSchema, {
-          customerId: input.customerId,
-          kind: "payment",
-          refId: pRef.id,
-          label: `Payment (${input.method})`,
-          amountCents: -input.amountCents,
-          date: payment.date,
-        }),
-        true,
-      ),
-    );
-    await batch.commit();
   },
 };

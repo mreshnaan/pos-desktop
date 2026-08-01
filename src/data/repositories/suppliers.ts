@@ -1,39 +1,48 @@
+import { invoke } from "@tauri-apps/api/core";
 import { supplierSchema, type SupplierDoc } from "@/data/schemas";
-import {
-  collection,
-  db,
-  doc,
-  fetchPage,
-  orderBy,
-  parse,
-  prefixSearch,
-  setDoc,
-  stamp,
-  updateDoc,
-  where,
-  serverTimestamp,
-  type Cursor,
-  type Page,
-  type WithId,
-} from "./helpers";
+import type { Cursor, Page, WithId } from "./helpers";
 
-const col = collection(db, "suppliers");
-const ACTIVE = [where("active", "==", true)];
+interface SupplierRustRow {
+  id: string;
+  name: string;
+  phone: string | null;
+  address: string | null;
+  active: boolean;
+  updatedAt: string;
+}
+
+function toDoc(row: SupplierRustRow): WithId<SupplierDoc> {
+  return {
+    id: row.id,
+    name: row.name,
+    nameLower: row.name.toLowerCase(),
+    phone: row.phone ?? undefined,
+    address: row.address ?? undefined,
+    active: row.active,
+  };
+}
 
 export const suppliersRepo = {
-  listPage(after?: Cursor, pageSize = 25): Promise<Page<SupplierDoc>> {
-    return fetchPage<SupplierDoc>(col, [...ACTIVE, orderBy("nameLower")], after, pageSize);
+  async listPage(after?: Cursor, pageSize = 25): Promise<Page<SupplierDoc>> {
+    const [rows, cursor] = await invoke<[SupplierRustRow[], unknown]>("list_suppliers", { after, pageSize });
+    return { rows: rows.map(toDoc), cursor };
   },
-  searchByName(prefix: string, max = 10): Promise<WithId<SupplierDoc>[]> {
-    return prefixSearch<SupplierDoc>(col, "nameLower", prefix.toLowerCase(), max, ACTIVE);
+  async searchByName(prefix: string, max = 10): Promise<WithId<SupplierDoc>[]> {
+    const rows = await invoke<SupplierRustRow[]>("search_suppliers_by_name", { prefix, max });
+    return rows.map(toDoc);
   },
   async save(id: string | null, data: SupplierDoc): Promise<string> {
-    const clean = parse(supplierSchema, { ...data, nameLower: data.name.toLowerCase() });
-    const ref = id ? doc(col, id) : doc(col);
-    await setDoc(ref, stamp(clean, !id), { merge: true });
-    return ref.id;
+    const clean = supplierSchema.parse({ ...data, nameLower: data.name.toLowerCase() });
+    if (id) {
+      const row = await invoke<SupplierRustRow>("update_supplier", {
+        id, name: clean.name, phone: clean.phone, address: clean.address, active: clean.active,
+      });
+      return row.id;
+    }
+    const row = await invoke<SupplierRustRow>("create_supplier", { name: clean.name, phone: clean.phone, address: clean.address });
+    return row.id;
   },
   async deactivate(id: string): Promise<void> {
-    await updateDoc(doc(col, id), { active: false, updatedAt: serverTimestamp() });
+    await invoke<void>("deactivate_supplier", { id });
   },
 };

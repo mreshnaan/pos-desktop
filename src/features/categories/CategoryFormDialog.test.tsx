@@ -8,7 +8,6 @@ import type { WithId } from "@/data/repositories/helpers";
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock("@/data/repositories/categories", async () => await import("@/data/repositories-tauri/categories"));
 
 // Mirrors CategoriesPage.tsx's real usage: the dialog is mounted once and
 // reused across "new category" openings by toggling `open`/`editing`, never

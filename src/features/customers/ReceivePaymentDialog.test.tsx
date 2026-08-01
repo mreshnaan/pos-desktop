@@ -6,7 +6,6 @@ import { ReceivePaymentDialog } from "./ReceivePaymentDialog";
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock("@/data/repositories/payments", async () => await import("@/data/repositories-tauri/payments"));
 vi.mock("@/auth/AuthProvider", () => ({
   useAuth: () => ({ uid: "11111111-1111-1111-1111-111111111111" }),
 }));

@@ -4,7 +4,7 @@ import { createHashRouter, Navigate, RouterProvider, type RouteObject } from "re
 import { AuthProvider } from "@/auth-tauri/AuthProvider";
 import { RequireRole } from "@/auth/RequireRole";
 import LoginPage from "@/auth/LoginPage";
-import { createSyncOrchestrator } from "@/data/repositories-tauri/syncOrchestrator";
+import { createSyncOrchestrator } from "@/data/repositories/syncOrchestrator";
 import { TauriLayout } from "./TauriLayout";
 import DashboardPage from "@/features/dashboard/DashboardPage";
 import CategoriesPage from "@/features/categories/CategoriesPage";

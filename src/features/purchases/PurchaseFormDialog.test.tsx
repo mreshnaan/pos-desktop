@@ -26,8 +26,6 @@ vi.mock("@/auth/AuthProvider", () => ({
 // stub them directly instead of importing the real Firestore-backed modules.
 vi.mock("@/data/repositories/suppliers", () => ({ suppliersRepo: { searchByName: vi.fn() } }));
 vi.mock("@/data/repositories/purchases", () => ({ purchasesRepo: { record: vi.fn() } }));
-// Products IS built in Tauri, so route it the same way other dialog tests do.
-vi.mock("@/data/repositories/products", async () => await import("@/data/repositories-tauri/products"));
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));

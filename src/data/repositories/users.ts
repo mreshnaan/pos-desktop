@@ -1,58 +1,72 @@
-import { initializeApp, deleteApp } from "firebase/app";
-import {
-  connectAuthEmulator,
-  createUserWithEmailAndPassword,
-  getAuth,
-  signOut,
-} from "firebase/auth";
-import { getDoc } from "firebase/firestore";
-import { app } from "@/data/firebase";
 import { userSchema, type UserDoc } from "@/data/schemas";
-import {
-  collection,
-  db,
-  doc,
-  onSnapshot,
-  parse,
-  setDoc,
-  snapshotToRows,
-  stamp,
-  type Unsubscribe,
-  type Watcher,
-  type WithId,
-} from "./helpers";
+import type { Unsubscribe, Watcher, WithId } from "./helpers";
+import { invoke } from "@tauri-apps/api/core";
 
-const col = collection(db, "users");
+interface UserRustRow {
+  id: string;
+  name: string;
+  role: "admin" | "cashier";
+  active: boolean;
+}
+
+function toDoc(row: UserRustRow): WithId<UserDoc> {
+  return { id: row.id, name: row.name, role: row.role, active: row.active };
+}
+
+const listeners = new Set<(rows: WithId<UserDoc>[]) => void>();
+
+// Genuinely used now by save()/createWithAuth() below -- this function has
+// existed since the Reports phase but was dormant (no caller) until this
+// phase, guarded there by a self-cleaning @ts-expect-error that is no longer
+// needed now that a real caller exists.
+function refreshListeners(): void {
+  invoke<UserRustRow[]>("list_users")
+    .then((rows) => {
+      const mapped = rows.map(toDoc);
+      listeners.forEach((cb) => cb(mapped));
+    })
+    .catch((error: unknown) => {
+      console.error("usersRepo: refresh after mutation failed", error);
+    });
+}
 
 export const usersRepo = {
   watchAll(cb: Watcher<UserDoc>): Unsubscribe {
-    return onSnapshot(col, (snap) => cb(snapshotToRows<UserDoc>(snap)));
+    listeners.add(cb);
+    invoke<UserRustRow[]>("list_users")
+      .then((rows) => cb(rows.map(toDoc)))
+      .catch((error: unknown) => {
+        console.error("usersRepo.watchAll: list_users failed", error);
+      });
+    return () => {
+      listeners.delete(cb);
+    };
   },
-  watch(uid: string, cb: (u: WithId<UserDoc> | null) => void): Unsubscribe {
-    return onSnapshot(doc(col, uid), (d) =>
-      cb(d.exists() ? { id: d.id, ...(d.data() as UserDoc) } : null),
-    );
+  watch(_uid: string, _cb: (u: WithId<UserDoc> | null) => void): Unsubscribe {
+    throw new Error("usersRepo.watch is not implemented in the Tauri build (no Users admin UI exists yet)");
   },
-  async get(uid: string): Promise<WithId<UserDoc> | null> {
-    const d = await getDoc(doc(col, uid));
-    return d.exists() ? { id: d.id, ...(d.data() as UserDoc) } : null;
+  async get(_uid: string): Promise<WithId<UserDoc> | null> {
+    throw new Error("usersRepo.get is not implemented in the Tauri build (no Users admin UI exists yet)");
   },
   async save(uid: string, data: UserDoc): Promise<void> {
-    await setDoc(doc(col, uid), stamp(parse(userSchema, data), false), { merge: true });
+    const clean = userSchema.parse(data);
+    await invoke<UserRustRow>("update_user", {
+      id: uid,
+      name: clean.name,
+      role: clean.role,
+      active: clean.active,
+    });
+    refreshListeners();
   },
-  /** Create auth user on a secondary app so the admin's session survives. */
   async createWithAuth(email: string, password: string, data: UserDoc): Promise<void> {
-    const secondary = initializeApp(app.options, "user-mgmt");
-    try {
-      const sAuth = getAuth(secondary);
-      if (import.meta.env.VITE_USE_EMULATORS === "1") {
-        connectAuthEmulator(sAuth, "http://127.0.0.1:9099", { disableWarnings: true });
-      }
-      const cred = await createUserWithEmailAndPassword(sAuth, email, password);
-      await setDoc(doc(col, cred.user.uid), stamp(parse(userSchema, data), true));
-      await signOut(sAuth);
-    } finally {
-      await deleteApp(secondary);
-    }
+    const clean = userSchema.parse(data);
+    await invoke<UserRustRow>("create_user", {
+      email,
+      password,
+      name: clean.name,
+      role: clean.role,
+      active: clean.active,
+    });
+    refreshListeners();
   },
 };

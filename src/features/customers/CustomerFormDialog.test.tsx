@@ -8,7 +8,6 @@ import type { WithId } from "@/data/repositories/helpers";
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock("@/data/repositories/customers", async () => await import("@/data/repositories-tauri/customers"));
 
 const customerA: WithId<CustomerDoc> = {
   id: "aaaaaaaa-0000-0000-0000-000000000001",

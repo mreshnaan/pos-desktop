@@ -6,7 +6,6 @@ import { StockAdjustDialog } from "./StockAdjustDialog";
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock("@/data/repositories/products", async () => await import("@/data/repositories-tauri/products"));
 vi.mock("@/auth/AuthProvider", () => ({
   useAuth: () => ({ uid: "11111111-1111-1111-1111-111111111111" }),
 }));

@@ -19,7 +19,6 @@ beforeAll(() => {
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
 vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
-vi.mock("@/data/repositories/products", async () => await import("@/data/repositories-tauri/products"));
 
 const categoryA: WithId<CategoryDoc> = {
   id: "cccccccc-0000-0000-0000-000000000001",

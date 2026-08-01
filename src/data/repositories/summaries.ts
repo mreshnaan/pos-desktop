@@ -1,20 +1,57 @@
-// summaries.ts — day docs keyed by YYMMDD; a date range reads ≤ range-length small docs
-import { documentId, getDocs } from "firebase/firestore";
+import { invoke } from "@tauri-apps/api/core";
 import type { DailySummaryDoc } from "@/data/schemas";
-import { collection, db, orderBy, query, snapshotToRows, where, type WithId } from "./helpers";
+import type { WithId } from "./helpers";
 
-const col = collection(db, "summaries");
+interface CashierSummaryRow {
+  cashierId: string;
+  count: number;
+  revenueCents: number;
+}
+interface ProductSummaryRow {
+  productId: string;
+  name: string;
+  qty: number;
+  revenueCents: number;
+}
+interface DailySummaryRustRow {
+  dateKey: string;
+  salesCount: number;
+  revenueCents: number;
+  netCents: number;
+  costCents: number;
+  profitCents: number;
+  discountCents: number;
+  taxCents: number;
+  byCashier: CashierSummaryRow[];
+  products: ProductSummaryRow[];
+}
+
+// Rust returns byCashier/products as arrays (no ordering/dedup ambiguity
+// concerns in Rust); the real DailySummaryDoc type expects nested
+// Record<id, {...}> maps (mirroring Firestore's native map-field shape) --
+// converted here, once, at the repo boundary.
+function toDoc(row: DailySummaryRustRow): WithId<DailySummaryDoc> {
+  return {
+    id: row.dateKey,
+    salesCount: row.salesCount,
+    revenueCents: row.revenueCents,
+    netCents: row.netCents,
+    costCents: row.costCents,
+    profitCents: row.profitCents,
+    discountCents: row.discountCents,
+    taxCents: row.taxCents,
+    byCashier: Object.fromEntries(
+      row.byCashier.map((c) => [c.cashierId, { count: c.count, revenueCents: c.revenueCents }]),
+    ),
+    products: Object.fromEntries(
+      row.products.map((p) => [p.productId, { name: p.name, qty: p.qty, revenueCents: p.revenueCents }]),
+    ),
+  };
+}
 
 export const summariesRepo = {
   async getRange(fromKey: string, toKey: string): Promise<WithId<DailySummaryDoc>[]> {
-    const snap = await getDocs(
-      query(
-        col,
-        where(documentId(), ">=", fromKey),
-        where(documentId(), "<=", toKey),
-        orderBy(documentId()),
-      ),
-    );
-    return snapshotToRows<DailySummaryDoc>(snap);
+    const rows = await invoke<DailySummaryRustRow[]>("get_daily_summaries", { fromKey, toKey });
+    return rows.map(toDoc);
   },
 };

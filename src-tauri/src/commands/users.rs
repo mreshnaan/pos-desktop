@@ -63,6 +63,11 @@ pub(crate) async fn do_create_user(
     role: String,
     active: bool,
 ) -> Result<User, String> {
+    let email = email.trim().to_lowercase();
+    if password.len() < 6 {
+        return Err("password must be at least 6 characters".to_string());
+    }
+
     let password_hash = crate::auth::hash_password(&password)?;
 
     let (id,): (String,) = sqlx::query_as(
@@ -81,7 +86,9 @@ pub(crate) async fn do_create_user(
         .await?
         .ok_or_else(|| "user vanished immediately after create".to_string())?;
 
-    upsert_local_user_mirror(local, &row).await?;
+    if let Err(e) = upsert_local_user_mirror(local, &row).await {
+        eprintln!("do_create_user: local mirror write failed ({e}); pull_users will reconcile it on the next sync tick");
+    }
 
     Ok(User { id: row.id, name: row.name, role: row.role, active: row.active })
 }
@@ -111,7 +118,9 @@ pub(crate) async fn do_update_user(
         .await?
         .ok_or_else(|| "user vanished immediately after update".to_string())?;
 
-    upsert_local_user_mirror(local, &row).await?;
+    if let Err(e) = upsert_local_user_mirror(local, &row).await {
+        eprintln!("do_update_user: local mirror write failed ({e}); pull_users will reconcile it on the next sync tick");
+    }
 
     Ok(User { id: row.id, name: row.name, role: row.role, active: row.active })
 }
@@ -335,5 +344,95 @@ mod tests {
         assert!(!local_row.active);
 
         cleanup_test_user(&remote, email).await;
+    }
+
+    #[tokio::test]
+    async fn create_user_rejects_a_password_shorter_than_six_characters() {
+        let remote = test_remote_pool().await;
+        let local = setup_test_db().await;
+        let email = "create-user-short-password-test@example.com";
+        cleanup_test_user(&remote, email).await;
+
+        let result = do_create_user(
+            &remote,
+            &local,
+            email.to_string(),
+            "abc12".to_string(),
+            "Too Short".to_string(),
+            "cashier".to_string(),
+            true,
+        )
+        .await;
+
+        assert!(result.is_err());
+        assert_eq!(result.unwrap_err(), "password must be at least 6 characters");
+
+        let (remote_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users WHERE email = $1")
+            .bind(email)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(remote_count, 0, "no Postgres row should be created for a rejected password");
+
+        let local_users = do_list_users(&local).await.unwrap();
+        assert!(
+            local_users.iter().all(|u| u.name != "Too Short"),
+            "no local mirror row should be created for a rejected password"
+        );
+
+        cleanup_test_user(&remote, email).await;
+    }
+
+    #[tokio::test]
+    async fn create_user_normalizes_email_to_lowercase_and_enforces_case_insensitive_uniqueness() {
+        let remote = test_remote_pool().await;
+        let local = setup_test_db().await;
+        let mixed_case_email = "Case-Test@Example.com";
+        let lowercase_email = "case-test@example.com";
+        cleanup_test_user(&remote, lowercase_email).await;
+
+        let created = do_create_user(
+            &remote,
+            &local,
+            mixed_case_email.to_string(),
+            "a-password".to_string(),
+            "Case Test".to_string(),
+            "cashier".to_string(),
+            true,
+        )
+        .await
+        .unwrap();
+
+        let (remote_email,): (String,) = sqlx::query_as("SELECT email FROM users WHERE id = $1::uuid")
+            .bind(&created.id)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(remote_email, lowercase_email, "the stored email must be lowercased");
+
+        let duplicate_result = do_create_user(
+            &remote,
+            &local,
+            "case-test@EXAMPLE.com".to_string(),
+            "another-password".to_string(),
+            "Case Test Duplicate".to_string(),
+            "cashier".to_string(),
+            true,
+        )
+        .await;
+
+        assert!(
+            duplicate_result.is_err(),
+            "a different-case version of an existing email must be rejected as a duplicate"
+        );
+
+        let (remote_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users WHERE lower(email) = lower($1)")
+            .bind(lowercase_email)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(remote_count, 1, "only one row should exist across all case variants of the email");
+
+        cleanup_test_user(&remote, lowercase_email).await;
     }
 }

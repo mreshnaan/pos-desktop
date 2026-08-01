@@ -44,7 +44,7 @@ fn verify_password(password: &str, hash: &str) -> Result<bool, String> {
 
 pub(crate) async fn do_login(pool: &PgPool, email: &str, password: &str) -> Result<CurrentUser, String> {
     let row: Option<(String, String, String, String, bool)> = sqlx::query_as(
-        "SELECT id::text, password_hash, name, role, active FROM users WHERE email = $1",
+        "SELECT id::text, password_hash, name, role, active FROM users WHERE lower(email) = lower($1)",
     )
     .bind(email)
     .fetch_optional(pool)

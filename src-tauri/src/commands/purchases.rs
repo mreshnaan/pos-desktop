@@ -152,6 +152,9 @@ pub(crate) async fn do_record_purchase(pool: &SqlitePool, input: RecordPurchaseI
     if input.lines.is_empty() {
         return Err("a purchase must have at least one line".to_string());
     }
+    if input.lines.iter().any(|l| l.qty <= 0.0) {
+        return Err("purchase qty must be > 0".to_string());
+    }
     if let Some(supplier_id) = &input.supplier_id {
         crate::commands::suppliers::do_get_supplier(pool, supplier_id.clone())
             .await?
@@ -308,6 +311,35 @@ mod tests {
         assert!(result.is_err());
         let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM purchases").fetch_one(&pool).await.unwrap();
         assert_eq!(count, 0, "rejected before writing");
+    }
+
+    #[tokio::test]
+    async fn record_purchase_rejects_a_non_positive_qty() {
+        let pool = setup_test_db().await;
+        let product = do_create_product(
+            &pool, "Qty Guard Test".to_string(), "SKU-PUR-QTY".to_string(), "cat-1".to_string(), "pcs".to_string(),
+            100, 200, 150, 5.0, 10.0, "user-1".to_string(),
+        ).await.unwrap();
+
+        let zero_qty_result = do_record_purchase(&pool, RecordPurchaseInput {
+            supplier_id: None, supplier_name: None,
+            lines: vec![line(&product.id, 0.0, 100)], created_by: "user-1".to_string(),
+        }).await;
+        assert!(zero_qty_result.is_err(), "a zero-qty purchase line must be rejected");
+
+        let negative_qty_result = do_record_purchase(&pool, RecordPurchaseInput {
+            supplier_id: None, supplier_name: None,
+            lines: vec![line(&product.id, -5.0, 100)], created_by: "user-1".to_string(),
+        }).await;
+        assert!(negative_qty_result.is_err(), "a negative-qty purchase line must be rejected");
+
+        // Confirm neither rejected call left any trace -- product state unchanged,
+        // no purchase row written.
+        let after = crate::commands::products::do_get_product(&pool, product.id).await.unwrap().unwrap();
+        assert_eq!(after.stock_qty, 10.0, "rejected purchases must not mutate stock");
+        assert_eq!(after.cost_price_cents, 100, "rejected purchases must not mutate cost");
+        let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM purchases").fetch_one(&pool).await.unwrap();
+        assert_eq!(count, 0, "rejected purchases must not be written at all");
     }
 
     #[tokio::test]

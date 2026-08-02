@@ -70,3 +70,4 @@ Since this phase removes the `NOVAPOS_TARGET` distinction entirely, `npm run dev
 - Live session revocation for the Tauri `AuthProvider` — accepted gap, separate future phase.
 - Any Tauri-side e2e/browser-automation test suite — not part of this pass.
 - Deleting the two historical design docs about the abandoned Express+Drizzle+Dexie+Postgres attempt — left in place as project history.
+- No React error boundary in the desktop app — `src/app/ErrorBoundary.tsx` was the Firebase web app's only one and was deleted (it had zero references outside the deleted `src/main.tsx`, so removing it isn't a regression against what the Tauri app actually used). A future phase should add one to `src/app/App.tsx`.

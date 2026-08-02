@@ -16,9 +16,8 @@ function toDoc(row: CategoryRustRow): WithId<CategoryDoc> {
   return { id: row.id, name: row.name, sortOrder: row.sortOrder, active: row.active };
 }
 
-// `invoke("list_categories")` is a one-shot fetch, not a live subscription like
-// the Firestore version's `onSnapshot` (which re-fires automatically on every
-// write). Without this, CategoriesPage.tsx -- which calls `watchAll` exactly
+// `invoke("list_categories")` is a one-shot fetch, not a live subscription.
+// Without this, CategoriesPage.tsx -- which calls `watchAll` exactly
 // once on mount and never again -- would silently go stale after every
 // save()/deactivate(), even though the underlying write succeeded. This was
 // caught by real, hands-on manual verification (Task 10), not by Task 8's

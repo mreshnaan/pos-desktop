@@ -40,11 +40,9 @@ function toDoc(row: ProductRustRow): WithId<ProductDoc> {
   return {
     id: row.id,
     name: row.name,
-    // nameLower exists only to support Firestore's case-insensitive prefix
-    // query (see the Firestore repo's prefixSearch on "nameLower") — SQLite
-    // has no such column (search_products_by_name uses LIKE ... COLLATE
-    // NOCASE directly on `name`), so it's derived here rather than read off
-    // the wire, the same deterministic derivation save() uses below.
+    // nameLower isn't used by the SQL search (search_products_by_name uses
+    // LIKE ... COLLATE NOCASE on `name` directly) -- derived here for schema
+    // consistency, the same deterministic derivation save() uses below.
     nameLower: row.name.toLowerCase(),
     sku: row.sku,
     categoryId: row.categoryId,
@@ -98,13 +96,8 @@ export const productsRepo = {
     return rows.map(toDoc);
   },
 
-  // Not in the task brief's method list, but present on the Firestore repo and
-  // consumed by src/features/reports/ReportsPage.tsx via the same
-  // "@/data/repositories/products" import path this file will later be
-  // aliased to for Tauri builds — omitting it would silently break that page.
-  // Implementation is identical to the Firestore version: a generic
-  // page-by-page walk built purely on top of listPage, so it needs no new
-  // Tauri command.
+  // Built purely on listPage (no dedicated Rust command); consumed by
+  // src/features/reports/ReportsPage.tsx.
   /** Admin-only full walk for stock valuation, page by page (never one giant read). */
   async iterateAll(perPage = 100): Promise<WithId<ProductDoc>[]> {
     const all: WithId<ProductDoc>[] = [];
@@ -131,19 +124,16 @@ export const productsRepo = {
     // `currency` falls back to CURRENCY_LKR here because it is a client-only
     // literal never round-tripped through Rust/Postgres — a caller passing a
     // plain object that omits it (as the UI's own RHF form state may, since
-    // the field never appears as an input) must still pass schema validation
-    // the same way the Firestore-backed repo's callers do.
+    // the field never appears as an input) must still pass schema validation.
     const clean = productSchema.parse({
       ...data,
       currency: data.currency ?? CURRENCY_LKR,
       nameLower: data.name.toLowerCase(),
       // Math.round: stockQty may be fractional for weight-based units ("kg");
-      // cents must stay int. Mirrors the Firestore-based repo's save() exactly
-      // (src/data/repositories/products.ts) -- this value is never sent to
-      // create_product/update_product's invoke() payloads below, it exists
-      // purely to satisfy this Zod gate the same way the real form's resolver
-      // output does (ProductFormDialog.tsx's resolver omits both nameLower
-      // and stockValueCents, so a real caller never supplies either).
+      // cents must stay int. Never sent to create_product/update_product's
+      // invoke() payloads below -- exists purely to satisfy this Zod gate
+      // (ProductFormDialog.tsx's resolver omits both nameLower and
+      // stockValueCents, so a real caller never supplies either).
       stockValueCents: Math.round((data.stockQty ?? 0) * data.costPriceCents),
     });
     if (id) {

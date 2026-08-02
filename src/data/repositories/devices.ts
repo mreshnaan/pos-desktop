@@ -2,8 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 
 const KEY = "novapos.deviceCode";
 
-// Mirrors the real (Firestore-backed) devicesRepo.getDeviceCode()'s exact
-// contract: cache-first via localStorage, claim once via the backend
+// Cache-first via localStorage, claim once via the backend
 // (do_claim_device_code, Rust) on a cache miss. sales.ts's nextInvoiceNo
 // reads localStorage.getItem("novapos.deviceCode") directly (not through
 // this repo) at invoice-number-generation time -- this function's whole job

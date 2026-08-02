@@ -81,12 +81,12 @@ describe("CustomersPage", () => {
     // the detail dialog is open. The genuinely reachable path for this same
     // bug is: open Statement tab -> close it -> record a payment -> reopen
     // the Statement tab within react-query's 60s staleTime window (see the
-    // `staleTime: 60_000` default in src/app/App.tsx) -- with no
-    // ["ledger"] invalidation, the
-    // reopened tab would silently serve the stale pre-payment cache instead
-    // of refetching. That path is covered by the next test below; this test
-    // stays as a (less realistic, but still valid) direct regression guard
-    // for the `invalidateQueries({ queryKey: ["ledger"] })` line itself.
+    // `staleTime: 60_000` default in src/app/App.tsx) -- with no ["ledger"]
+    // invalidation, the reopened tab would silently serve the stale
+    // pre-payment cache instead of refetching. That path is covered by the
+    // next test below; this test stays as a (less realistic, but still
+    // valid) direct regression guard for the
+    // `invalidateQueries({ queryKey: ["ledger"] })` line itself.
     fireEvent.click(screen.getByText("Receive payment"));
     await waitFor(() =>
       expect(document.querySelector('input[inputmode="decimal"]')).not.toBeNull(),

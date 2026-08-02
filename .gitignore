@@ -30,9 +30,6 @@ dist-ssr
 .claude/settings.json
 .claude/settings.local.json
 
-# Playwright
-playwright-report/
-test-results/
 
 # Rust / Tauri
 target/

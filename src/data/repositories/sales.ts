@@ -7,11 +7,6 @@ import type { Cursor, Page, WithId } from "./helpers";
 
 const SEQ_KEY = "novapos.deviceSeq";
 
-// Byte-for-byte the same logic as the real (Firestore-backed) sales.ts's
-// nextInvoiceNo -- it's pure localStorage + domain logic with no Firestore
-// dependency, but it isn't exported from a shared non-Firestore module, so
-// it's duplicated here rather than imported across the Firestore/Tauri
-// boundary this whole architecture keeps separate.
 export function nextInvoiceNo(prefix: string): string {
   const deviceCode = localStorage.getItem("novapos.deviceCode") ?? "X";
   const today = dateKey(new Date());

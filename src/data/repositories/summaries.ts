@@ -27,8 +27,7 @@ interface DailySummaryRustRow {
 }
 
 // Rust returns byCashier/products as arrays (no ordering/dedup ambiguity
-// concerns in Rust); the real DailySummaryDoc type expects nested
-// Record<id, {...}> maps (mirroring Firestore's native map-field shape) --
+// concerns in Rust); DailySummaryDoc expects nested Record<id, {...}> maps --
 // converted here, once, at the repo boundary.
 function toDoc(row: DailySummaryRustRow): WithId<DailySummaryDoc> {
   return {

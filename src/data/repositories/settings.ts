@@ -10,12 +10,11 @@ import type { Unsubscribe } from "./helpers";
 import { invoke } from "@tauri-apps/api/core";
 
 // `invoke("get_business_settings"/"get_invoicing_settings")` is a one-shot
-// fetch, not a live subscription like the Firestore version's `onSnapshot`.
-// BusinessTab.tsx/InvoicingTab.tsx rely on their watch* callback re-firing
-// with fresh data after a successful save (they don't update their own form
-// state locally on submit) -- mirrors categories.ts's listeners/
-// refreshListeners fix for the same gap, actively used here since
-// saveBusiness/saveInvoicing genuinely exist in this file.
+// fetch, not a live subscription. BusinessTab.tsx/InvoicingTab.tsx rely on
+// their watch* callback re-firing with fresh data after a successful save
+// (they don't update their own form state locally on submit) -- mirrors
+// categories.ts's listeners/refreshListeners fix for the same gap, actively
+// used here since saveBusiness/saveInvoicing genuinely exist in this file.
 const businessListeners = new Set<(s: BusinessSettings) => void>();
 const invoicingListeners = new Set<(s: InvoicingSettings) => void>();
 

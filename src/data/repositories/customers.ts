@@ -20,11 +20,9 @@ interface CustomerRustRow {
   updatedAt: string;
 }
 
-// nameLower exists only to support Firestore's case-insensitive prefix query
-// (see the Firestore repo's prefixSearch on "nameLower") -- SQLite has no
-// such column (search_customers_by_name uses LIKE ... COLLATE NOCASE
-// directly on `name`), so it's derived here rather than read off the wire,
-// matching the established Products pattern exactly.
+// nameLower isn't used by the SQL search (search_customers_by_name uses
+// LIKE ... COLLATE NOCASE on `name` directly) -- kept for schema
+// consistency with the Products pattern.
 function toDoc(row: CustomerRustRow): WithId<CustomerDoc> {
   return {
     id: row.id,

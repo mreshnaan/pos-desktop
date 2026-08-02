@@ -105,7 +105,7 @@ async fn main() {
     .await
     .expect("insert seed customer");
 
-    println!("Seeded admin@novapos.test (see docs/plan for the dev password)");
+    println!("Seeded user \"admin\" (see docs/plan for the dev PIN)");
     println!("Seeded category {SEED_CATEGORY_NAME:?} and product {SEED_PRODUCT_NAME:?} ({SEED_PRODUCT_SKU})");
     println!("Seeded customer {SEED_CUSTOMER_NAME:?} with balance {SEED_CUSTOMER_BALANCE_CENTS} cents");
 

@@ -19,7 +19,7 @@ export default function LoginPage() {
     setBusy(true);
     setError("");
     try {
-      await signIn(username, pin);
+      await signIn(username.trim(), pin);
       nav("/");
     } catch {
       setError("Invalid username or PIN");

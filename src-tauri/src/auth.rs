@@ -43,6 +43,7 @@ fn verify_pin(pin: &str, hash: &str) -> Result<bool, String> {
 }
 
 pub(crate) async fn do_login(pool: &PgPool, username: &str, pin: &str) -> Result<CurrentUser, String> {
+    let username = username.trim();
     let row: Option<(String, String, String, String, bool)> = sqlx::query_as(
         "SELECT id::text, pin_hash, name, role, active FROM users WHERE lower(username) = lower($1)",
     )
@@ -182,5 +183,29 @@ mod tests {
         let result = do_login(&pool, "nobody", "0000").await;
 
         assert!(result.is_err());
+    }
+
+    #[tokio::test]
+    async fn do_login_succeeds_when_username_has_leading_or_trailing_whitespace() {
+        let pool = test_pool().await;
+        cleanup_users(&pool).await;
+        let hash = hash_pin("1234").unwrap();
+        sqlx::query(
+            "INSERT INTO users (username, pin_hash, name, role, active) VALUES ($1, $2, $3, $4, $5)",
+        )
+        .bind("admin")
+        .bind(&hash)
+        .bind("Admin")
+        .bind("admin")
+        .bind(true)
+        .execute(&pool)
+        .await
+        .unwrap();
+
+        let user = do_login(&pool, "  admin  ", "1234").await.unwrap();
+
+        assert_eq!(user.name, "Admin");
+        assert_eq!(user.role, "admin");
+        cleanup_users(&pool).await;
     }
 }

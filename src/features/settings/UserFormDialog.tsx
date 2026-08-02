@@ -8,6 +8,7 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PinInput } from "@/components/ui/pin-input";
 import {
   Select,
   SelectContent,
@@ -16,18 +17,18 @@ import {
   SelectValue,
 } from "@/components/ui/select";
 
-// Dialog-only input shape — email/password are account-creation fields, not part of userSchema
-// (the Firestore user doc itself only ever stores name/role/active), so this gets its own
+// Dialog-only input shape — username/PIN are account-creation fields, not part of userSchema
+// (the persisted user doc itself only ever stores name/role/active), so this gets its own
 // one-off local schema (same pattern as StockAdjustDialog/ReceivePaymentDialog).
 const newUserSchema = z.object({
-  email: z.email(),
-  password: z.string().min(6, "At least 6 characters"),
+  username: z.string().min(1, "Required"),
+  pin: z.string().regex(/^\d{4}$/, "PIN must be 4 digits"),
   name: z.string().min(1, "Required"),
   role: z.enum(["admin", "cashier"]),
 });
 type NewUserForm = z.infer<typeof newUserSchema>;
 
-const EMPTY: NewUserForm = { email: "", password: "", name: "", role: "cashier" };
+const EMPTY: NewUserForm = { username: "", pin: "", name: "", role: "cashier" };
 
 export function UserFormDialog({ open, onClose }: { open: boolean; onClose: () => void }) {
   const form = useForm<NewUserForm>({
@@ -39,7 +40,7 @@ export function UserFormDialog({ open, onClose }: { open: boolean; onClose: () =
   // `defaultValues` only seeds the form once, on mount -- this dialog stays
   // mounted across separate "new user" openings (a constant `values` never
   // triggers React Hook Form's deep-equality resync), so without an explicit
-  // reset here a previously-typed (but not submitted) email/password/name
+  // reset here a previously-typed (but not submitted) username/PIN/name
   // stays in the fields indefinitely and could be silently resubmitted.
   useEffect(() => {
     if (open) {
@@ -50,7 +51,7 @@ export function UserFormDialog({ open, onClose }: { open: boolean; onClose: () =
 
   async function onSubmit(data: NewUserForm) {
     try {
-      await usersRepo.createWithAuth(data.email, data.password, {
+      await usersRepo.createWithAuth(data.username, data.pin, {
         name: data.name,
         role: data.role,
         active: true,
@@ -76,14 +77,18 @@ export function UserFormDialog({ open, onClose }: { open: boolean; onClose: () =
             {err.name && <p className="text-sm text-red-600">{err.name.message}</p>}
           </div>
           <div>
-            <Label htmlFor="newUserEmail">Email</Label>
-            <Input id="newUserEmail" type="email" {...form.register("email")} />
-            {err.email && <p className="text-sm text-red-600">{err.email.message}</p>}
+            <Label htmlFor="newUserUsername">Username</Label>
+            <Input id="newUserUsername" {...form.register("username")} />
+            {err.username && <p className="text-sm text-red-600">{err.username.message}</p>}
           </div>
           <div>
-            <Label htmlFor="newUserPassword">Password</Label>
-            <Input id="newUserPassword" type="password" {...form.register("password")} />
-            {err.password && <p className="text-sm text-red-600">{err.password.message}</p>}
+            <Label htmlFor="newUserPin">PIN</Label>
+            <Controller
+              name="pin"
+              control={form.control}
+              render={({ field }) => <PinInput id="newUserPin" value={field.value} onChange={field.onChange} />}
+            />
+            {err.pin && <p className="text-sm text-red-600">{err.pin.message}</p>}
           </div>
           <div>
             <Label>Role</Label>

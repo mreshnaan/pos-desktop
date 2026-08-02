@@ -58,11 +58,11 @@ export const usersRepo = {
     });
     refreshListeners();
   },
-  async createWithAuth(email: string, password: string, data: UserDoc): Promise<void> {
+  async createWithAuth(username: string, pin: string, data: UserDoc): Promise<void> {
     const clean = userSchema.parse(data);
     await invoke<UserRustRow>("create_user", {
-      email,
-      password,
+      username,
+      pin,
       name: clean.name,
       role: clean.role,
       active: clean.active,

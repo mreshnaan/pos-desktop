@@ -105,7 +105,7 @@ describe("usersRepo (Tauri-backed)", () => {
     await Promise.resolve();
     expect(cb).toHaveBeenCalledTimes(1);
 
-    await usersRepo.createWithAuth("new-cashier@example.com", "s3cret-pass", {
+    await usersRepo.createWithAuth("new-cashier", "4821", {
       name: "New Cashier",
       role: "cashier",
       active: true,
@@ -114,8 +114,8 @@ describe("usersRepo (Tauri-backed)", () => {
     await Promise.resolve();
 
     expect(invokeMock).toHaveBeenCalledWith("create_user", {
-      email: "new-cashier@example.com",
-      password: "s3cret-pass",
+      username: "new-cashier",
+      pin: "4821",
       name: "New Cashier",
       role: "cashier",
       active: true,
@@ -127,7 +127,7 @@ describe("usersRepo (Tauri-backed)", () => {
 
   it("createWithAuth() rejects invalid data before calling invoke", async () => {
     await expect(
-      usersRepo.createWithAuth("bad@example.com", "pw", { name: "", role: "cashier", active: true }),
+      usersRepo.createWithAuth("newuser", "1234", { name: "", role: "cashier", active: true }),
     ).rejects.toThrow();
     expect(invokeMock).not.toHaveBeenCalled();
   });

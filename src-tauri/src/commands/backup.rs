@@ -257,10 +257,13 @@ pub(crate) async fn do_restore_backup(
     // Prune old backups only after the file being restored is safely copied
     // out of the backup directory -- pruning before the copy could delete
     // the very file being restored out from under it if the directory holds
-    // more than KEEP_BACKUPS entries (e.g. hand-copied-in backups).
+    // more than KEEP_BACKUPS entries (e.g. hand-copied-in backups). Pruning
+    // is pure housekeeping, so any failure here (e.g. a Windows AV/indexer
+    // lock on some unrelated old file) is logged and swallowed rather than
+    // failing an otherwise-successful restore -- the already-good tmp_path
+    // copy must not be discarded over a prune error.
     if let Err(e) = do_prune_old_backups(dir) {
-        let _ = fs::remove_file(&tmp_path);
-        return Err(RestoreError::PoolClosed(format!("prune failed: {e}")));
+        eprintln!("failed to prune old backups after restore: {e}");
     }
 
     // The backup being restored may still have stale outbox rows in it (e.g.
@@ -615,6 +618,32 @@ mod tests {
             "the just-created pre-restore snapshot must survive pruning, not just any 5 snapshots: {:?}",
             pre_restore_snapshots.iter().map(|b| &b.filename).collect::<Vec<_>>()
         );
+    }
+
+    #[tokio::test]
+    async fn restore_succeeds_even_if_pruning_old_backups_fails() {
+        let live_dir = tempdir().unwrap();
+        let db_path = live_dir.path().join(crate::db::LOCAL_DB_FILENAME);
+        let live_pool = connect_creating(&db_path).await;
+        sqlx::migrate!("./migrations/sqlite").run(&live_pool).await.unwrap();
+
+        let backup_dir = tempdir().unwrap();
+        let backup_pool = setup_test_db().await;
+        let info = do_backup_now(&backup_pool, backup_dir.path()).await.unwrap();
+
+        // Force do_prune_old_backups to fail: create enough regular backups
+        // to exceed KEEP_BACKUPS, with the oldest one (sorted first
+        // alphabetically, since pruning removes oldest-by-filename first)
+        // being a directory rather than a file -- fs::remove_file on a
+        // directory fails, simulating e.g. a Windows AV/indexer lock on some
+        // unrelated old backup file.
+        for i in 0..KEEP_BACKUPS {
+            std::fs::create_dir(backup_dir.path().join(format!("novapos-backup-0000{i:02}-000000.sqlite"))).unwrap();
+        }
+
+        let result = do_restore_backup(live_pool, backup_dir.path(), &db_path, &info.filename).await;
+
+        assert!(result.is_ok(), "a prune failure must not fail an otherwise-successful restore: {result:?}");
     }
 
     #[tokio::test]

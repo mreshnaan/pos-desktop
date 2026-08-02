@@ -160,7 +160,19 @@ pub(crate) async fn do_restore_backup(
 
     // The swapped-in file only takes effect after the app restarts.
     pool.close().await;
-    fs::copy(&backup_path, db_path).map_err(|e| e.to_string())?;
+
+    // Copy to a temp file in the same directory as db_path (same volume, so
+    // the rename below is atomic) rather than copying directly over the live
+    // file -- a mid-copy failure (disk full, permission error, power loss)
+    // would otherwise leave db_path truncated/corrupted with no open pool to
+    // recover from. If the copy fails, db_path is untouched; if it succeeds,
+    // the rename either fully replaces db_path or doesn't happen at all.
+    let tmp_path = db_path.with_extension("tmp");
+    if let Err(e) = fs::copy(&backup_path, &tmp_path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e.to_string());
+    }
+    fs::rename(&tmp_path, db_path).map_err(|e| e.to_string())?;
 
     Ok(())
 }

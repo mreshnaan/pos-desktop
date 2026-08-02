@@ -289,9 +289,21 @@ pub async fn restore_backup(
         .map_err(|e| e.to_string())?
         .join(crate::db::LOCAL_DB_FILENAME);
     // State can't be moved out, but SqlitePool is a cheap Arc handle to clone.
-    do_restore_backup(pool.inner().clone(), &dir, &db_path, &filename).await?;
+    let result = do_restore_backup(pool.inner().clone(), &dir, &db_path, &filename).await;
+    if let Err(e) = &result {
+        eprintln!("restore_backup failed: {e}");
+    }
+    // Restart unconditionally, not just on success. do_restore_backup closes
+    // the local db pool before it ever touches the live file, so a failure
+    // partway through (copy/fsync/rename) leaves the process running with a
+    // closed pool and no way to recover short of a restart anyway -- every
+    // failure path in do_restore_backup happens before the destructive
+    // rename or leaves it a no-op, so db_path itself is always left intact
+    // on error. Restarting is therefore safe either way (intact original db
+    // on failure, new db on success) and avoids stranding the app with a
+    // dead pool and a frontend stuck on the "Restoring..." card.
     restart_app();
-    Ok(()) // unreachable -- restart_app() always exits the process first
+    result // unreachable -- restart_app() always exits the process first
 }
 
 #[tauri::command]

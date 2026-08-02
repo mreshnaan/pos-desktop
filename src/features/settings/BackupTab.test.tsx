@@ -95,12 +95,15 @@ describe("BackupTab", () => {
     // Mirrors a corrupt-backup rejection: do_restore_backup returns
     // RestoreError::Recoverable, restore_backup does NOT call restart_app(),
     // so this rejection actually reaches the frontend (unlike a restart,
-    // which would exit the process before the IPC response arrives).
+    // which would exit the process before the IPC response arrives). A real
+    // Tauri IPC rejection is a plain string, not an Error object -- reject
+    // with one here so this test actually exercises the repo's error
+    // normalization (Fix 2), not a shape Tauri never produces.
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "list_backups") return Promise.resolve([BACKUP_ROW]);
       if (cmd === "get_backup_dir") return Promise.resolve("C:\\backups");
       if (cmd === "get_pending_sync_count") return Promise.resolve(0);
-      if (cmd === "restore_backup") return Promise.reject(new Error("Backup failed integrity check: corrupt"));
+      if (cmd === "restore_backup") return Promise.reject("Backup failed integrity check: corrupt");
       return Promise.resolve(undefined);
     });
 
@@ -108,11 +111,17 @@ describe("BackupTab", () => {
     await openConfirmDialog();
     fireEvent.click(screen.getByRole("button", { name: "Confirm restore" }));
 
-    expect(
-      await screen.findByText(`Restore failed: Backup failed integrity check: corrupt`),
-    ).toBeInTheDocument();
+    const errorText = await screen.findByText(`Restore failed: Backup failed integrity check: corrupt`);
+    // Genuinely visible, not just present in the DOM under an aria-hidden
+    // ancestor (which is what happens if the confirm dialog is still open
+    // on top of it -- see the dialog-closed assertion below).
+    expect(errorText).toBeVisible();
     // The "Restoring…" screen must not still be showing -- the user needs
     // to be able to see and act on the error, not be stuck behind it.
     expect(screen.queryByText("Restoring…")).not.toBeInTheDocument();
+    // The confirm dialog must be closed, not just visually covered by the
+    // error -- otherwise Radix marks the background aria-hidden and the
+    // error text is hidden from assistive tech even though it's in the DOM.
+    expect(screen.queryByText(`Restore from ${BACKUP_ROW.filename}?`)).not.toBeInTheDocument();
   });
 });

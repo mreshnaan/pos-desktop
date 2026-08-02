@@ -3,6 +3,7 @@ pub mod customers;
 pub mod devices;
 pub mod products;
 pub mod purchases;
+pub mod reports;
 pub mod sales;
 pub mod settings;
 pub mod suppliers;

@@ -160,6 +160,23 @@ pub struct DailySummary {
     pub products: Vec<ProductSummary>,
 }
 
+// The backend-computed equivalent of the frontend's old mergeSummaries()
+// reduce over N days of DailySummary rows -- SUM/GROUP BY does the same
+// work in SQL instead of the frontend re-deriving it from raw per-day rows.
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct PeriodSummary {
+    pub sales_count: i64,
+    pub revenue_cents: i64,
+    pub net_cents: i64,
+    pub cost_cents: i64,
+    pub profit_cents: i64,
+    pub discount_cents: i64,
+    pub tax_cents: i64,
+    pub top_products: Vec<ProductSummary>,
+    pub by_cashier: Vec<CashierSummary>,
+}
+
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct Supplier {

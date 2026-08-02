@@ -3,6 +3,7 @@ mod commands;
 mod config;
 mod db;
 mod models;
+mod pagination;
 
 use tauri::Manager;
 

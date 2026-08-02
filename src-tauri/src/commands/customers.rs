@@ -1,5 +1,6 @@
 use crate::commands::sync::enqueue_outbox_tx;
 use crate::models::{Customer, LedgerEntry};
+use crate::pagination::{decode_cursor, encode_cursor};
 use serde::Deserialize;
 use serde_json::json;
 use sqlx::SqlitePool;
@@ -11,21 +12,6 @@ pub struct CustomerFilters {
     #[serde(rename = "type")]
     pub customer_type: Option<String>,
     pub dues_only: Option<bool>,
-}
-
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-struct PageCursor {
-    sort_value: String,
-    id: String,
-}
-
-fn encode_cursor(sort_value: impl ToString, id: &str) -> String {
-    serde_json::to_string(&PageCursor { sort_value: sort_value.to_string(), id: id.to_string() })
-        .expect("PageCursor always serializes")
-}
-
-fn decode_cursor(after: &str) -> Result<PageCursor, String> {
-    serde_json::from_str(after).map_err(|e| format!("invalid pagination cursor: {e}"))
 }
 
 pub(crate) async fn do_list_customers(

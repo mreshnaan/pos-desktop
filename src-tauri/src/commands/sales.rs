@@ -1,5 +1,6 @@
 use crate::commands::sync::enqueue_outbox_tx;
 use crate::models::{CashierSummary, DailySummary, ProductSummary, Sale, SaleLine, SaleWithLines};
+use crate::pagination::{decode_cursor, encode_cursor};
 use chrono::Datelike;
 use serde::Deserialize;
 use serde_json::json;
@@ -32,21 +33,6 @@ pub struct SaleFilters {
     pub cashier_id: Option<String>,
     pub date_from: Option<String>,
     pub date_to: Option<String>,
-}
-
-#[derive(Debug, serde::Serialize, serde::Deserialize)]
-struct PageCursor {
-    sort_value: String,
-    id: String,
-}
-
-fn encode_cursor(sort_value: impl ToString, id: &str) -> String {
-    serde_json::to_string(&PageCursor { sort_value: sort_value.to_string(), id: id.to_string() })
-        .expect("PageCursor always serializes")
-}
-
-fn decode_cursor(after: &str) -> Result<PageCursor, String> {
-    serde_json::from_str(after).map_err(|e| format!("invalid pagination cursor: {e}"))
 }
 
 const SALE_COLUMNS: &str = "id, invoice_no, type, customer_id, customer_name, \

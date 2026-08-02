@@ -1,3 +1,4 @@
+use crate::auth::{require_admin, SessionState};
 use crate::models::User;
 use chrono::{DateTime, Utc};
 use sqlx::{PgPool, SqlitePool};
@@ -11,7 +12,8 @@ pub(crate) async fn do_list_users(pool: &SqlitePool) -> Result<Vec<User>, String
 }
 
 #[tauri::command]
-pub async fn list_users(pool: State<'_, SqlitePool>) -> Result<Vec<User>, String> {
+pub async fn list_users(pool: State<'_, SqlitePool>, session: State<'_, SessionState>) -> Result<Vec<User>, String> {
+    require_admin(session.0.lock().unwrap().as_ref())?;
     do_list_users(pool.inner()).await
 }
 

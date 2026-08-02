@@ -45,6 +45,12 @@ export function BackupTab() {
       // promise does resolve/reject normally -- handled below by falling
       // back out of this "Restoring…" screen once restore.isError is true.
       setRestoredFilename(filename);
+      // Close the confirm dialog now that the restore is actually kicked
+      // off -- otherwise it's still open (Dialog open={confirmFilename !==
+      // null}) on top of the recoverable-error render below, covering the
+      // error text visually and hiding it from assistive tech via Radix's
+      // aria-hidden on the background.
+      setConfirmFilename(null);
     },
   });
 

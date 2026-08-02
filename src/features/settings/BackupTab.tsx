@@ -18,7 +18,12 @@ export function BackupTab() {
 
   const backupsQuery = useQuery({ queryKey: ["backups"], queryFn: () => backupRepo.listBackups() });
   const dirQuery = useQuery({ queryKey: ["backup-dir"], queryFn: () => backupRepo.getBackupDir() });
-  const pendingSyncQuery = useQuery({ queryKey: ["pending-sync-count"], queryFn: () => backupRepo.getPendingSyncCount() });
+  const pendingSyncQuery = useQuery({
+    queryKey: ["pending-sync-count"],
+    queryFn: () => backupRepo.getPendingSyncCount(),
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
 
   const backup = useMutation({
     mutationFn: () => backupRepo.backupNow(),
@@ -27,8 +32,13 @@ export function BackupTab() {
 
   const restore = useMutation({
     mutationFn: (filename: string) => backupRepo.restoreBackup(filename),
-    onSuccess: (_data, filename) => {
-      setConfirmFilename(null);
+    onMutate: (filename) => {
+      // The app restarts automatically once the restore succeeds (see
+      // restore_backup/restart_app in backup.rs) -- the whole process,
+      // including this webview, exits before the command's response can
+      // reach the frontend. Show the "in progress" state as soon as the
+      // restore is requested, not on a promise resolution that will
+      // usually never arrive.
       setRestoredFilename(filename);
     },
   });
@@ -37,13 +47,18 @@ export function BackupTab() {
     return (
       <Card>
         <CardHeader>
-          <CardTitle>Restore complete</CardTitle>
+          <CardTitle>Restoring…</CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-sm text-muted-foreground">
-            Restored from <span className="font-medium text-foreground">{restoredFilename}</span>. Close and
-            reopen NovaPOS for the restored data to take effect.
+            Restoring from <span className="font-medium text-foreground">{restoredFilename}</span>. NovaPOS will
+            restart automatically in a moment.
           </p>
+          {restore.isError && (
+            <p className="mt-2 text-sm text-destructive">
+              Restore failed: {restore.error.message}. NovaPOS was not restarted.
+            </p>
+          )}
         </CardContent>
       </Card>
     );
@@ -96,7 +111,10 @@ export function BackupTab() {
                     variant="outline"
                     size="sm"
                     disabled={backup.isPending || restore.isPending}
-                    onClick={() => setConfirmFilename(backupInfo.filename)}
+                    onClick={() => {
+                      setConfirmFilename(backupInfo.filename);
+                      void pendingSyncQuery.refetch();
+                    }}
                   >
                     Restore
                   </Button>

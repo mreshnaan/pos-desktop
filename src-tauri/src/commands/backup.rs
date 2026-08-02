@@ -3,10 +3,12 @@ use serde::Serialize;
 use sqlx::SqlitePool;
 use std::fs;
 use std::path::{Path, PathBuf};
+use std::process::Command;
 use tauri::{AppHandle, Manager, State};
 use crate::auth::{require_admin, SessionState};
 
 const KEEP_BACKUPS: usize = 30;
+const KEEP_PRE_RESTORE_SNAPSHOTS: usize = 5;
 
 // Functions below take a plain `&Path`/`&SqlitePool` rather than an
 // `AppHandle` so they're testable with `tempfile::tempdir()`; the
@@ -30,6 +32,35 @@ fn quote_sqlite_path(path: &Path) -> String {
     path.display().to_string().replace('\'', "''")
 }
 
+// Spawns a fresh copy of this same executable, then exits the current
+// process -- the swapped-in database file only takes effect on a full
+// restart (a still-open connection pool elsewhere in the process, or the
+// webview's own in-memory state, would otherwise keep referencing the old
+// data). Spawning first and exiting immediately after means the user
+// never sees a stale "please restart" notice they could navigate away
+// from -- the restart just happens.
+fn restart_app() {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = Command::new(exe).spawn();
+    }
+    std::process::exit(0);
+}
+
+// Both "novapos-backup-{timestamp}.sqlite" and "pre-restore-{timestamp}.sqlite"
+// filenames embed the exact creation instant already (see do_backup_now /
+// do_restore_backup's safety-snapshot naming) -- parsing it from the
+// filename is more portable than filesystem metadata.created() (which is
+// unsupported on some platforms/filesystems) and keeps this self-consistent
+// with how do_backup_now already reports created_at via Utc::now().
+fn parse_timestamp_from_filename(filename: &str) -> Option<chrono::DateTime<Utc>> {
+    let stem = filename.strip_suffix(".sqlite")?;
+    let ts_str = stem
+        .strip_prefix("novapos-backup-")
+        .or_else(|| stem.strip_prefix("pre-restore-"))?;
+    let naive = chrono::NaiveDateTime::parse_from_str(ts_str, "%Y%m%d-%H%M%S%.f").ok()?;
+    Some(naive.and_utc())
+}
+
 #[derive(Debug, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "camelCase")]
 pub struct BackupInfo {
@@ -39,16 +70,31 @@ pub struct BackupInfo {
 }
 
 fn do_prune_old_backups(dir: &Path) -> std::io::Result<()> {
-    let mut entries: Vec<_> = fs::read_dir(dir)?
+    let all_sqlite_files: Vec<_> = fs::read_dir(dir)?
         .filter_map(|e| e.ok())
         .filter(|e| e.path().extension().is_some_and(|ext| ext == "sqlite"))
+        .collect();
+
+    let mut regular: Vec<_> = all_sqlite_files
+        .iter()
         .filter(|e| !e.file_name().to_string_lossy().starts_with("pre-restore-"))
         .collect();
-    entries.sort_by_key(|e| e.file_name());
-    while entries.len() > KEEP_BACKUPS {
-        let oldest = entries.remove(0);
+    regular.sort_by_key(|e| e.file_name());
+    while regular.len() > KEEP_BACKUPS {
+        let oldest = regular.remove(0);
         fs::remove_file(oldest.path())?;
     }
+
+    let mut pre_restore: Vec<_> = all_sqlite_files
+        .iter()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("pre-restore-"))
+        .collect();
+    pre_restore.sort_by_key(|e| e.file_name());
+    while pre_restore.len() > KEEP_PRE_RESTORE_SNAPSHOTS {
+        let oldest = pre_restore.remove(0);
+        fs::remove_file(oldest.path())?;
+    }
+
     Ok(())
 }
 
@@ -92,10 +138,8 @@ pub(crate) fn do_list_backups(dir: &Path) -> Result<Vec<BackupInfo>, String> {
         let path = entry.path();
         if path.extension().is_some_and(|ext| ext == "sqlite") {
             let metadata = entry.metadata().map_err(|e| e.to_string())?;
-            let created_at = metadata
-                .created()
-                .ok()
-                .map(|t| chrono::DateTime::<Utc>::from(t).to_rfc3339())
+            let created_at = parse_timestamp_from_filename(&entry.file_name().to_string_lossy())
+                .map(|dt| dt.to_rfc3339())
                 .unwrap_or_default();
             backups.push(BackupInfo {
                 filename: entry.file_name().to_string_lossy().to_string(),
@@ -172,7 +216,37 @@ pub(crate) async fn do_restore_backup(
         let _ = fs::remove_file(&tmp_path);
         return Err(e.to_string());
     }
-    fs::rename(&tmp_path, db_path).map_err(|e| e.to_string())?;
+    // fs::copy doesn't guarantee the copied bytes are flushed to stable
+    // storage -- fs::rename gives ordering (db_path is never partially
+    // written) but not durability. Explicitly sync the temp file's contents
+    // before the rename so a power loss immediately after doesn't risk
+    // losing data that was never actually written to disk.
+    // (Opened with .write(true), not File::open's default read-only mode:
+    // Windows' FlushFileBuffers -- which sync_all() calls under the hood --
+    // requires a handle opened with write access, and fails with "Access is
+    // denied" on a read-only one.)
+    if let Err(e) = fs::OpenOptions::new().write(true).open(&tmp_path).and_then(|f| f.sync_all()) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e.to_string());
+    }
+    // A rename immediately after closing the SQLite pool has been observed
+    // (rarely, non-reproducibly) to fail with a transient Windows "Access is
+    // denied" -- plausibly the OS not having fully released the file handle
+    // in the instant pool.close() returned. Retrying a few times with a
+    // short delay absorbs that class of flake without masking a genuine,
+    // persistent failure (which will still fail after all attempts).
+    let mut rename_result = fs::rename(&tmp_path, db_path);
+    for _ in 0..4 {
+        if rename_result.is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        rename_result = fs::rename(&tmp_path, db_path);
+    }
+    if let Err(e) = rename_result {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e.to_string());
+    }
 
     Ok(())
 }
@@ -192,7 +266,9 @@ pub async fn restore_backup(
         .map_err(|e| e.to_string())?
         .join(crate::db::LOCAL_DB_FILENAME);
     // State can't be moved out, but SqlitePool is a cheap Arc handle to clone.
-    do_restore_backup(pool.inner().clone(), &dir, &db_path, &filename).await
+    do_restore_backup(pool.inner().clone(), &dir, &db_path, &filename).await?;
+    restart_app();
+    Ok(()) // unreachable -- restart_app() always exits the process first
 }
 
 #[tauri::command]
@@ -270,9 +346,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn prune_ignores_pre_restore_safety_snapshots() {
+    async fn prune_keeps_pre_restore_safety_snapshots_separately_from_regular_backups() {
         let pool = setup_test_db().await;
         let dir = tempdir().unwrap();
+        // A pre-restore snapshot with an OLD timestamp -- if pre-restore
+        // pruning shared the same 30-item limit as regular backups, this
+        // would be evicted by the 35 regular backups created below. It must
+        // survive, since its own limit (5) is independent and only enforced
+        // once more than 5 pre-restore snapshots exist.
         std::fs::write(dir.path().join("pre-restore-19990101-000000.sqlite"), "fake").unwrap();
         for _ in 0..35 {
             do_backup_now(&pool, dir.path()).await.unwrap();
@@ -281,6 +362,26 @@ mod tests {
         let backups = do_list_backups(dir.path()).unwrap();
 
         assert!(backups.iter().any(|b| b.filename == "pre-restore-19990101-000000.sqlite"));
+        assert_eq!(
+            backups.iter().filter(|b| b.filename.starts_with("pre-restore-")).count(),
+            1,
+            "only 1 pre-restore snapshot exists in this test, so none should have been pruned yet"
+        );
+    }
+
+    #[tokio::test]
+    async fn prune_keeps_only_the_newest_5_pre_restore_snapshots() {
+        let pool = setup_test_db().await;
+        let dir = tempdir().unwrap();
+        for i in 0..8 {
+            std::fs::write(dir.path().join(format!("pre-restore-1999010{i}-000000.sqlite")), "fake").unwrap();
+        }
+        do_backup_now(&pool, dir.path()).await.unwrap();
+
+        let backups = do_list_backups(dir.path()).unwrap();
+
+        let pre_restore_count = backups.iter().filter(|b| b.filename.starts_with("pre-restore-")).count();
+        assert_eq!(pre_restore_count, KEEP_PRE_RESTORE_SNAPSHOTS);
     }
 
     async fn connect_creating(db_path: &Path) -> SqlitePool {

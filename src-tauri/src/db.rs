@@ -13,6 +13,16 @@ pub async fn init_local_pool(app_handle: &AppHandle) -> Result<SqlitePool, sqlx:
     std::fs::create_dir_all(&data_dir).expect("create app data dir");
 
     let db_path = data_dir.join(LOCAL_DB_FILENAME);
+    // NOTE for anyone adding `.journal_mode(SqliteJournalMode::Wal)` here in
+    // the future: commands/backup.rs's restore flow (do_restore_backup)
+    // renames a backup file directly over this database's path, which is
+    // only safe because SQLite's default rollback-journal mode leaves no
+    // sidecar file after a clean close (pool.close() in do_restore_backup
+    // guarantees a clean close first). WAL mode instead leaves a persistent
+    // `-wal`/`-shm` sidecar that would NOT be replaced by the rename and
+    // would be incorrectly replayed onto the restored database on next open,
+    // corrupting it. If WAL mode is ever adopted, do_restore_backup must
+    // also remove any `-wal`/`-shm` siblings of db_path as part of the swap.
     let options = SqliteConnectOptions::from_str(&format!("sqlite://{}", db_path.display()))?
         .create_if_missing(true)
         .foreign_keys(true);

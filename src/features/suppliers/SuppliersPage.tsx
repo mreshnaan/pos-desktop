@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { suppliersRepo } from "@/data/repositories/suppliers";
+import { SEARCH_RESULT_LIMIT } from "@/data/repositories/constants";
 import type { SupplierDoc } from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,7 @@ export default function SuppliersPage() {
   // …server-side prefix search when the box has text (limited, debounced — never full loads)
   const searched = useQuery({
     queryKey: ["suppliers", "search", search],
-    queryFn: () => suppliersRepo.searchByName(search, 25),
+    queryFn: () => suppliersRepo.searchByName(search, SEARCH_RESULT_LIMIT),
     enabled: search.length > 0,
   });
 

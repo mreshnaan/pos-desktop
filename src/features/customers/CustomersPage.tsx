@@ -1,6 +1,7 @@
 import { useMemo, useState } from "react";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { customersRepo, type CustomerFilters } from "@/data/repositories/customers";
+import { SEARCH_RESULT_LIMIT } from "@/data/repositories/constants";
 import type { CustomerDoc } from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
 import { Button } from "@/components/ui/button";
@@ -31,7 +32,7 @@ export default function CustomersPage() {
   // …server-side prefix search when the box has text (limited, debounced — never full loads)
   const searched = useQuery({
     queryKey: ["customers", "search", search],
-    queryFn: () => customersRepo.searchByName(search, 25),
+    queryFn: () => customersRepo.searchByName(search, SEARCH_RESULT_LIMIT),
     enabled: search.length > 0,
   });
 

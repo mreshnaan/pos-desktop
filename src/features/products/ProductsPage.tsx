@@ -2,6 +2,7 @@ import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { productsRepo, type ProductFilters } from "@/data/repositories/products";
+import { SEARCH_RESULT_LIMIT } from "@/data/repositories/constants";
 import { categoriesRepo } from "@/data/repositories/categories";
 import type { CategoryDoc, ProductDoc } from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
@@ -36,7 +37,7 @@ export default function ProductsPage() {
   // …server-side prefix search when the box has text (limited, debounced — never full loads)
   const searched = useQuery({
     queryKey: ["products", "search", search],
-    queryFn: () => productsRepo.searchByName(search, 25),
+    queryFn: () => productsRepo.searchByName(search, SEARCH_RESULT_LIMIT),
     enabled: search.length > 0,
   });
 

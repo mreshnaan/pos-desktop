@@ -13,7 +13,7 @@
 - Backup/restore operates ONLY on the local `novapos.sqlite` file — no remote Postgres backup, no change to the sync/outbox mechanism itself.
 - All 5 new commands require an admin session server-side (`require_admin`), not just client-side gating — this is a deliberate improvement over the existing `settings.rs` commands' current (client-only) gating, not a regression to match.
 - Restoring must warn (not block) when unpushed outbox entries exist, per the confirmed design.
-- After every task, run the affected test suite and confirm it passes before committing. Backend: `cd src-tauri && cargo build --tests && cargo test`. Frontend: `npx tsc --noEmit && npm test` from the repo root.
+- After every task, run the affected test suite and confirm it passes before committing. Backend: `cd src-tauri && cargo build --tests && cargo test`. Frontend: `npx tsc --noEmit -p tsconfig.app.json && npm test` from the repo root.
 
 ---
 
@@ -665,7 +665,7 @@ export default function SettingsPage() {
 
 - [ ] **Step 4: Run the frontend build and tests**
 
-Run: `npx tsc --noEmit` and `npm test` from the repo root
+Run: `npx tsc --noEmit -p tsconfig.app.json` and `npm test` from the repo root
 Expected: no type errors, all existing tests pass. No new frontend tests are required by this plan (this codebase doesn't have component-level tests for every settings tab — `BusinessTab`/`InvoicingTab` don't have dedicated test files either, matching this convention).
 
 - [ ] **Step 5: Commit**
@@ -1158,7 +1158,7 @@ Wrap the component in a `QueryClientProvider` with a fresh `QueryClient` per tes
 Run: `cd src-tauri && cargo build --tests && cargo test`
 Expected: builds clean, all tests pass, including the 2 replaced/added pruning tests.
 
-Run: `npx tsc --noEmit && npm test` from the repo root
+Run: `npx tsc --noEmit -p tsconfig.app.json && npm test` from the repo root
 Expected: no type errors, all tests pass including the new `BackupTab.test.tsx`.
 
 - [ ] **Step 10: Commit**
@@ -1173,5 +1173,5 @@ git commit -m "fix: address whole-branch review findings for backup/restore"
 ## Final verification
 
 - [ ] Run the full backend suite: `cd src-tauri && cargo build --tests && cargo test`
-- [ ] Run the full frontend suite: `npx tsc --noEmit && npm test && npm run build`
+- [ ] Run the full frontend suite: `npx tsc --noEmit -p tsconfig.app.json && npm test && npm run build`
 - [ ] Manual verification (this codebase's convention leaves `#[tauri::command]` wrappers untested-by-design, so end-to-end confirmation is manual, same as the `server-side-auth-enforcement` plan): sign in as admin, open Settings → Backup, click "Back up now", confirm a file appears in the list; click "Restore" on it, confirm the warning dialog appears (with the pending-sync-count line if applicable, refetched fresh at dialog-open time), confirm restoring, and confirm the app actually restarts automatically rather than requiring a manual close/reopen.

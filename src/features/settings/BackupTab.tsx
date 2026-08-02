@@ -33,12 +33,12 @@ export function BackupTab() {
   const restore = useMutation({
     mutationFn: (filename: string) => backupRepo.restoreBackup(filename),
     onMutate: (filename) => {
-      // The app restarts automatically once the restore succeeds (see
-      // restore_backup/restart_app in backup.rs) -- the whole process,
-      // including this webview, exits before the command's response can
-      // reach the frontend. Show the "in progress" state as soon as the
-      // restore is requested, not on a promise resolution that will
-      // usually never arrive.
+      // The app restarts automatically regardless of whether the restore
+      // succeeds or fails (see restore_backup/restart_app in backup.rs) --
+      // the whole process, including this webview, exits before the
+      // command's response can usually reach the frontend. Show the "in
+      // progress" state as soon as the restore is requested, not on a
+      // promise resolution that will usually never arrive.
       setRestoredFilename(filename);
     },
   });
@@ -56,7 +56,8 @@ export function BackupTab() {
           </p>
           {restore.isError && (
             <p className="mt-2 text-sm text-destructive">
-              Restore failed: {restore.error.message}. NovaPOS was not restarted.
+              Restore failed: {restore.error.message}. Your original data was not modified; NovaPOS will restart
+              shortly.
             </p>
           )}
         </CardContent>
@@ -132,7 +133,7 @@ export function BackupTab() {
             <DialogTitle>Restore from {confirmFilename}?</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            This replaces the current local database with the selected backup. NovaPOS must be closed and reopened
+            This replaces the current local database with the selected backup. NovaPOS will restart automatically
             afterward.
           </p>
           {pendingSyncKnown && pendingSyncCount > 0 && (

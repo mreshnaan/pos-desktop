@@ -1,5 +1,9 @@
 use serde::{Deserialize, Serialize};
 
+/// Keyset-paginated cursor: the last row's sort value + id, JSON-encoded as an
+/// opaque string. Callers never inspect this -- they only round-trip whatever
+/// this repo returns back into the next call, matching `Cursor`'s new `unknown`
+/// type on the TypeScript side.
 #[derive(Debug, Serialize, Deserialize)]
 pub struct PageCursor {
     pub sort_value: String,

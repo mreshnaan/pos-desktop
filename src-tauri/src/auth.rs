@@ -29,44 +29,44 @@ pub struct CurrentUser {
     pub active: bool,
 }
 
-pub fn hash_password(password: &str) -> Result<String, String> {
+pub fn hash_pin(pin: &str) -> Result<String, String> {
     let salt = SaltString::generate(&mut OsRng);
     argon2_instance()
-        .hash_password(password.as_bytes(), &salt)
+        .hash_password(pin.as_bytes(), &salt)
         .map(|h| h.to_string())
         .map_err(|e| e.to_string())
 }
 
-fn verify_password(password: &str, hash: &str) -> Result<bool, String> {
+fn verify_pin(pin: &str, hash: &str) -> Result<bool, String> {
     let parsed = PasswordHash::new(hash).map_err(|e| e.to_string())?;
-    Ok(argon2_instance().verify_password(password.as_bytes(), &parsed).is_ok())
+    Ok(argon2_instance().verify_password(pin.as_bytes(), &parsed).is_ok())
 }
 
-pub(crate) async fn do_login(pool: &PgPool, email: &str, password: &str) -> Result<CurrentUser, String> {
+pub(crate) async fn do_login(pool: &PgPool, username: &str, pin: &str) -> Result<CurrentUser, String> {
     let row: Option<(String, String, String, String, bool)> = sqlx::query_as(
-        "SELECT id::text, password_hash, name, role, active FROM users WHERE lower(email) = lower($1)",
+        "SELECT id::text, pin_hash, name, role, active FROM users WHERE lower(username) = lower($1)",
     )
-    .bind(email)
+    .bind(username)
     .fetch_optional(pool)
     .await
     .map_err(|e| e.to_string())?;
 
-    let Some((id, password_hash, name, role, active)) = row else {
-        return Err("Invalid email or password".to_string());
+    let Some((id, pin_hash, name, role, active)) = row else {
+        return Err("Invalid username or PIN".to_string());
     };
     if !active {
-        return Err("Invalid email or password".to_string());
+        return Err("Invalid username or PIN".to_string());
     }
-    if !verify_password(password, &password_hash)? {
-        return Err("Invalid email or password".to_string());
+    if !verify_pin(pin, &pin_hash)? {
+        return Err("Invalid username or PIN".to_string());
     }
 
     Ok(CurrentUser { id, name, role, active })
 }
 
 #[tauri::command]
-pub async fn login(pool: State<'_, PgPool>, email: String, password: String) -> Result<CurrentUser, String> {
-    do_login(pool.inner(), &email, &password).await
+pub async fn login(pool: State<'_, PgPool>, username: String, pin: String) -> Result<CurrentUser, String> {
+    do_login(pool.inner(), &username, &pin).await
 }
 
 fn keyring_entry() -> Result<Entry, String> {
@@ -116,26 +116,26 @@ mod tests {
     }
 
     #[test]
-    fn hash_password_produces_a_hash_that_verify_password_accepts() {
-        let hash = hash_password("correct horse battery staple").unwrap();
-        assert!(verify_password("correct horse battery staple", &hash).unwrap());
+    fn hash_pin_produces_a_hash_that_verify_pin_accepts() {
+        let hash = hash_pin("4821").unwrap();
+        assert!(verify_pin("4821", &hash).unwrap());
     }
 
     #[test]
-    fn verify_password_rejects_the_wrong_password() {
-        let hash = hash_password("the-real-password").unwrap();
-        assert!(!verify_password("wrong-password", &hash).unwrap());
+    fn verify_pin_rejects_the_wrong_pin() {
+        let hash = hash_pin("4821").unwrap();
+        assert!(!verify_pin("9999", &hash).unwrap());
     }
 
     #[tokio::test]
     async fn do_login_succeeds_for_a_correct_active_user() {
         let pool = test_pool().await;
         cleanup_users(&pool).await;
-        let hash = hash_password("s3cret-pass").unwrap();
+        let hash = hash_pin("4821").unwrap();
         sqlx::query(
-            "INSERT INTO users (email, password_hash, name, role, active) VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO users (username, pin_hash, name, role, active) VALUES ($1, $2, $3, $4, $5)",
         )
-        .bind("admin@example.com")
+        .bind("admin")
         .bind(&hash)
         .bind("Admin")
         .bind("admin")
@@ -144,7 +144,7 @@ mod tests {
         .await
         .unwrap();
 
-        let user = do_login(&pool, "admin@example.com", "s3cret-pass").await.unwrap();
+        let user = do_login(&pool, "admin", "4821").await.unwrap();
 
         assert_eq!(user.name, "Admin");
         assert_eq!(user.role, "admin");
@@ -152,14 +152,14 @@ mod tests {
     }
 
     #[tokio::test]
-    async fn do_login_rejects_a_deactivated_user_even_with_the_correct_password() {
+    async fn do_login_rejects_a_deactivated_user_even_with_the_correct_pin() {
         let pool = test_pool().await;
         cleanup_users(&pool).await;
-        let hash = hash_password("correct-password").unwrap();
+        let hash = hash_pin("7734").unwrap();
         sqlx::query(
-            "INSERT INTO users (email, password_hash, name, role, active) VALUES ($1, $2, $3, $4, $5)",
+            "INSERT INTO users (username, pin_hash, name, role, active) VALUES ($1, $2, $3, $4, $5)",
         )
-        .bind("inactive@example.com")
+        .bind("inactive")
         .bind(&hash)
         .bind("Inactive")
         .bind("cashier")
@@ -168,18 +168,18 @@ mod tests {
         .await
         .unwrap();
 
-        let result = do_login(&pool, "inactive@example.com", "correct-password").await;
+        let result = do_login(&pool, "inactive", "7734").await;
 
         assert!(result.is_err());
         cleanup_users(&pool).await;
     }
 
     #[tokio::test]
-    async fn do_login_rejects_an_unknown_email() {
+    async fn do_login_rejects_an_unknown_username() {
         let pool = test_pool().await;
         cleanup_users(&pool).await;
 
-        let result = do_login(&pool, "nobody@example.com", "anything").await;
+        let result = do_login(&pool, "nobody", "0000").await;
 
         assert!(result.is_err());
     }

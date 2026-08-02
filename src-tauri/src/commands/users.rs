@@ -57,24 +57,24 @@ async fn upsert_local_user_mirror(local: &SqlitePool, row: &UserRow) -> Result<(
 pub(crate) async fn do_create_user(
     remote: &PgPool,
     local: &SqlitePool,
-    email: String,
-    password: String,
+    username: String,
+    pin: String,
     name: String,
     role: String,
     active: bool,
 ) -> Result<User, String> {
-    let email = email.trim().to_lowercase();
-    if password.len() < 6 {
-        return Err("password must be at least 6 characters".to_string());
+    let username = username.trim().to_lowercase();
+    if pin.len() != 4 || !pin.chars().all(|c| c.is_ascii_digit()) {
+        return Err("PIN must be 4 digits".to_string());
     }
 
-    let password_hash = crate::auth::hash_password(&password)?;
+    let pin_hash = crate::auth::hash_pin(&pin)?;
 
     let (id,): (String,) = sqlx::query_as(
-        "INSERT INTO users (email, password_hash, name, role, active) VALUES ($1, $2, $3, $4, $5) RETURNING id::text",
+        "INSERT INTO users (username, pin_hash, name, role, active) VALUES ($1, $2, $3, $4, $5) RETURNING id::text",
     )
-    .bind(&email)
-    .bind(&password_hash)
+    .bind(&username)
+    .bind(&pin_hash)
     .bind(&name)
     .bind(&role)
     .bind(active)
@@ -129,13 +129,13 @@ pub(crate) async fn do_update_user(
 pub async fn create_user(
     remote: State<'_, PgPool>,
     local: State<'_, SqlitePool>,
-    email: String,
-    password: String,
+    username: String,
+    pin: String,
     name: String,
     role: String,
     active: bool,
 ) -> Result<User, String> {
-    do_create_user(remote.inner(), local.inner(), email, password, name, role, active).await
+    do_create_user(remote.inner(), local.inner(), username, pin, name, role, active).await
 }
 
 #[tauri::command]
@@ -196,22 +196,22 @@ mod tests {
         PgPoolOptions::new().max_connections(2).connect(&database_url).await.expect("connect to dev postgres")
     }
 
-    async fn cleanup_test_user(pool: &PgPool, email: &str) {
-        sqlx::query("DELETE FROM users WHERE email = $1").bind(email).execute(pool).await.unwrap();
+    async fn cleanup_test_user(pool: &PgPool, username: &str) {
+        sqlx::query("DELETE FROM users WHERE username = $1").bind(username).execute(pool).await.unwrap();
     }
 
     #[tokio::test]
     async fn create_user_is_retrievable_via_postgres_and_immediately_visible_via_local_list_users() {
         let remote = test_remote_pool().await;
         let local = setup_test_db().await;
-        let email = "create-user-visibility-test@example.com";
-        cleanup_test_user(&remote, email).await;
+        let username = "create-user-visibility-test";
+        cleanup_test_user(&remote, username).await;
 
         let created = do_create_user(
             &remote,
             &local,
-            email.to_string(),
-            "correct-horse-battery".to_string(),
+            username.to_string(),
+            "4821".to_string(),
             "Test Admin".to_string(),
             "admin".to_string(),
             true,
@@ -223,8 +223,8 @@ mod tests {
         assert_eq!(created.role, "admin");
         assert!(created.active);
 
-        let (remote_name,): (String,) = sqlx::query_as("SELECT name FROM users WHERE email = $1")
-            .bind(email)
+        let (remote_name,): (String,) = sqlx::query_as("SELECT name FROM users WHERE username = $1")
+            .bind(username)
             .fetch_one(&remote)
             .await
             .unwrap();
@@ -233,21 +233,21 @@ mod tests {
         let local_users = do_list_users(&local).await.unwrap();
         assert!(local_users.iter().any(|u| u.id == created.id && u.name == "Test Admin"));
 
-        cleanup_test_user(&remote, email).await;
+        cleanup_test_user(&remote, username).await;
     }
 
     #[tokio::test]
-    async fn create_user_rejects_a_duplicate_email_without_corrupting_either_store() {
+    async fn create_user_rejects_a_duplicate_username_without_corrupting_either_store() {
         let remote = test_remote_pool().await;
         let local = setup_test_db().await;
-        let email = "create-user-duplicate-test@example.com";
-        cleanup_test_user(&remote, email).await;
+        let username = "create-user-duplicate-test";
+        cleanup_test_user(&remote, username).await;
 
         do_create_user(
             &remote,
             &local,
-            email.to_string(),
-            "first-password".to_string(),
+            username.to_string(),
+            "1111".to_string(),
             "First".to_string(),
             "cashier".to_string(),
             true,
@@ -258,8 +258,8 @@ mod tests {
         let result = do_create_user(
             &remote,
             &local,
-            email.to_string(),
-            "second-password".to_string(),
+            username.to_string(),
+            "2222".to_string(),
             "Second".to_string(),
             "cashier".to_string(),
             true,
@@ -267,8 +267,8 @@ mod tests {
         .await;
         assert!(result.is_err());
 
-        let (remote_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users WHERE email = $1")
-            .bind(email)
+        let (remote_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users WHERE username = $1")
+            .bind(username)
             .fetch_one(&remote)
             .await
             .unwrap();
@@ -281,7 +281,7 @@ mod tests {
             "the duplicate attempt must not write a stray local mirror row"
         );
 
-        cleanup_test_user(&remote, email).await;
+        cleanup_test_user(&remote, username).await;
     }
 
     #[tokio::test]
@@ -306,14 +306,14 @@ mod tests {
     async fn update_user_changes_role_and_active_in_both_postgres_and_local_mirror() {
         let remote = test_remote_pool().await;
         let local = setup_test_db().await;
-        let email = "update-user-test@example.com";
-        cleanup_test_user(&remote, email).await;
+        let username = "update-user-test";
+        cleanup_test_user(&remote, username).await;
 
         let created = do_create_user(
             &remote,
             &local,
-            email.to_string(),
-            "a-password".to_string(),
+            username.to_string(),
+            "3333".to_string(),
             "Original Name".to_string(),
             "cashier".to_string(),
             true,
@@ -343,59 +343,71 @@ mod tests {
         assert_eq!(local_row.role, "admin");
         assert!(!local_row.active);
 
-        cleanup_test_user(&remote, email).await;
+        cleanup_test_user(&remote, username).await;
     }
 
     #[tokio::test]
-    async fn create_user_rejects_a_password_shorter_than_six_characters() {
+    async fn create_user_rejects_a_pin_that_isnt_4_digits() {
         let remote = test_remote_pool().await;
         let local = setup_test_db().await;
-        let email = "create-user-short-password-test@example.com";
-        cleanup_test_user(&remote, email).await;
+        let username = "create-user-bad-pin-test";
+        cleanup_test_user(&remote, username).await;
 
-        let result = do_create_user(
+        let too_short = do_create_user(
             &remote,
             &local,
-            email.to_string(),
-            "abc12".to_string(),
+            username.to_string(),
+            "12".to_string(),
             "Too Short".to_string(),
             "cashier".to_string(),
             true,
         )
         .await;
+        assert!(too_short.is_err());
+        assert_eq!(too_short.unwrap_err(), "PIN must be 4 digits");
 
-        assert!(result.is_err());
-        assert_eq!(result.unwrap_err(), "password must be at least 6 characters");
+        let non_numeric = do_create_user(
+            &remote,
+            &local,
+            username.to_string(),
+            "12ab".to_string(),
+            "Not Numeric".to_string(),
+            "cashier".to_string(),
+            true,
+        )
+        .await;
+        assert!(non_numeric.is_err());
+        assert_eq!(non_numeric.unwrap_err(), "PIN must be 4 digits");
 
-        let (remote_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users WHERE email = $1")
-            .bind(email)
+        let (remote_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users WHERE username = $1")
+            .bind(username)
             .fetch_one(&remote)
             .await
             .unwrap();
-        assert_eq!(remote_count, 0, "no Postgres row should be created for a rejected password");
+        assert_eq!(remote_count, 0, "no Postgres row should be created for a rejected PIN");
 
         let local_users = do_list_users(&local).await.unwrap();
         assert!(
-            local_users.iter().all(|u| u.name != "Too Short"),
-            "no local mirror row should be created for a rejected password"
+            local_users.iter().all(|u| u.name != "Too Short" && u.name != "Not Numeric"),
+            "no local mirror row should be created for a rejected PIN"
         );
 
-        cleanup_test_user(&remote, email).await;
+        cleanup_test_user(&remote, username).await;
     }
 
     #[tokio::test]
-    async fn create_user_normalizes_email_to_lowercase_and_enforces_case_insensitive_uniqueness() {
+    async fn create_user_normalizes_username_to_lowercase_and_enforces_case_insensitive_uniqueness() {
         let remote = test_remote_pool().await;
         let local = setup_test_db().await;
-        let mixed_case_email = "Case-Test@Example.com";
-        let lowercase_email = "case-test@example.com";
-        cleanup_test_user(&remote, lowercase_email).await;
+        let mixed_case_username = "Case-Test";
+        let lowercase_username = "case-test";
+        cleanup_test_user(&remote, lowercase_username).await;
 
         let created = do_create_user(
             &remote,
             &local,
-            mixed_case_email.to_string(),
-            "a-password".to_string(),
+            mixed_case_username.to_string(),
+            "4444".to_string(),
             "Case Test".to_string(),
             "cashier".to_string(),
             true,
@@ -403,18 +415,18 @@ mod tests {
         .await
         .unwrap();
 
-        let (remote_email,): (String,) = sqlx::query_as("SELECT email FROM users WHERE id = $1::uuid")
+        let (remote_username,): (String,) = sqlx::query_as("SELECT username FROM users WHERE id = $1::uuid")
             .bind(&created.id)
             .fetch_one(&remote)
             .await
             .unwrap();
-        assert_eq!(remote_email, lowercase_email, "the stored email must be lowercased");
+        assert_eq!(remote_username, lowercase_username, "the stored username must be lowercased");
 
         let duplicate_result = do_create_user(
             &remote,
             &local,
-            "case-test@EXAMPLE.com".to_string(),
-            "another-password".to_string(),
+            "CASE-TEST".to_string(),
+            "5555".to_string(),
             "Case Test Duplicate".to_string(),
             "cashier".to_string(),
             true,
@@ -423,16 +435,16 @@ mod tests {
 
         assert!(
             duplicate_result.is_err(),
-            "a different-case version of an existing email must be rejected as a duplicate"
+            "a different-case version of an existing username must be rejected as a duplicate"
         );
 
-        let (remote_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users WHERE lower(email) = lower($1)")
-            .bind(lowercase_email)
+        let (remote_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users WHERE lower(username) = lower($1)")
+            .bind(lowercase_username)
             .fetch_one(&remote)
             .await
             .unwrap();
-        assert_eq!(remote_count, 1, "only one row should exist across all case variants of the email");
+        assert_eq!(remote_count, 1, "only one row should exist across all case variants of the username");
 
-        cleanup_test_user(&remote, lowercase_email).await;
+        cleanup_test_user(&remote, lowercase_username).await;
     }
 }

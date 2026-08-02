@@ -2265,21 +2265,21 @@ mod sync_tests {
     // real remote stock_movements row (needed now that push_stock_delta
     // requires a matching movement row to mark as applied) needs a real user
     // row to satisfy that FK.
-    async fn insert_test_user(pool: &PgPool, email: &str) -> String {
+    async fn insert_test_user(pool: &PgPool, username: &str) -> String {
         // Self-cleaning: a prior test run that panicked before reaching its own
         // cleanup can leave a stale row behind. Delete any leftover row for this
-        // email first so re-runs don't fail on a unique-constraint violation that
-        // masks the real assertion failure. cleanup_summaries first: a stale
-        // user can be referenced by a stale summary_by_cashier row (see
+        // username first so re-runs don't fail on a unique-constraint violation
+        // that masks the real assertion failure. cleanup_summaries first: a
+        // stale user can be referenced by a stale summary_by_cashier row (see
         // cleanup_summaries' comment above), which would otherwise block this
         // delete with the same kind of FK violation.
         cleanup_summaries(pool).await;
-        sqlx::query("DELETE FROM users WHERE email = $1").bind(email).execute(pool).await.unwrap();
+        sqlx::query("DELETE FROM users WHERE username = $1").bind(username).execute(pool).await.unwrap();
         let (id,): (String,) = sqlx::query_as(
-            "INSERT INTO users (email, password_hash, name, role, active) VALUES ($1, 'x', 'Test User', 'admin', true)
+            "INSERT INTO users (username, pin_hash, name, role, active) VALUES ($1, 'x', 'Test User', 'admin', true)
              RETURNING id::text",
         )
-        .bind(email)
+        .bind(username)
         .fetch_one(pool)
         .await
         .unwrap();

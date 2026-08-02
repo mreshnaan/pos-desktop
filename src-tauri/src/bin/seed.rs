@@ -1,4 +1,4 @@
-use novapos_desktop_lib::auth::hash_password;
+use novapos_desktop_lib::auth::hash_pin;
 use sqlx::postgres::PgPoolOptions;
 
 // Phase 2a manual verification needs at least one category + product to show
@@ -34,12 +34,12 @@ async fn main() {
     let database_url = std::env::var("DATABASE_URL").expect("DATABASE_URL must be set");
     let pool = PgPoolOptions::new().max_connections(2).connect(&database_url).await.expect("connect to postgres");
 
-    let admin_hash = hash_password("admin123").expect("hash admin password");
+    let admin_hash = hash_pin("1234").expect("hash admin PIN");
     sqlx::query(
-        "INSERT INTO users (email, password_hash, name, role, active) VALUES ($1, $2, $3, $4, $5)
-         ON CONFLICT (email) DO NOTHING",
+        "INSERT INTO users (username, pin_hash, name, role, active) VALUES ($1, $2, $3, $4, $5)
+         ON CONFLICT (username) DO NOTHING",
     )
-    .bind("admin@novapos.test")
+    .bind("admin")
     .bind(&admin_hash)
     .bind("Admin")
     .bind("admin")

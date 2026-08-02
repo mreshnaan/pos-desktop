@@ -20,10 +20,8 @@ vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn() } }));
 vi.mock("@/auth/AuthProvider", () => ({
   useAuth: () => ({ uid: "11111111-1111-1111-1111-111111111111" }),
 }));
-// Purchases hasn't been built in the Tauri app yet, so there is no
-// repositories-tauri/{purchases,suppliers}.ts to route these two through
-// (unlike @/data/repositories/products below, which already has one) --
-// stub them directly instead of importing the real Firestore-backed modules.
+// Stubbed directly rather than via the `invoke` mock, to avoid coupling
+// this test to record_purchase/search_suppliers' exact Rust payload shape.
 vi.mock("@/data/repositories/suppliers", () => ({ suppliersRepo: { searchByName: vi.fn() } }));
 vi.mock("@/data/repositories/purchases", () => ({ purchasesRepo: { record: vi.fn() } }));
 

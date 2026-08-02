@@ -231,7 +231,6 @@ pub(crate) async fn do_restore_backup(
         .execute(&pool)
         .await
         .map_err(|e| RestoreError::Recoverable(e.to_string()))?;
-    do_prune_old_backups(dir).map_err(|e| RestoreError::Recoverable(format!("prune failed: {e}")))?;
 
     // The swapped-in file only takes effect after the app restarts. Every
     // failure from this point onward leaves the pool closed with no way to
@@ -245,9 +244,23 @@ pub(crate) async fn do_restore_backup(
     // recover from. If the copy fails, db_path is untouched; if it succeeds,
     // the rename either fully replaces db_path or doesn't happen at all.
     let tmp_path = db_path.with_extension("tmp");
+    // A previous restore attempt killed mid-copy/transaction could leave a
+    // stale rollback-journal sidecar for tmp_path behind; remove it so it
+    // isn't replayed against the fresh copy made below (see db.rs's note on
+    // journal/WAL sidecars being a hazard for this exact file-swap).
+    let _ = fs::remove_file(tmp_path.with_extension("tmp-journal"));
     if let Err(e) = fs::copy(&backup_path, &tmp_path) {
         let _ = fs::remove_file(&tmp_path);
         return Err(RestoreError::PoolClosed(e.to_string()));
+    }
+
+    // Prune old backups only after the file being restored is safely copied
+    // out of the backup directory -- pruning before the copy could delete
+    // the very file being restored out from under it if the directory holds
+    // more than KEEP_BACKUPS entries (e.g. hand-copied-in backups).
+    if let Err(e) = do_prune_old_backups(dir) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(RestoreError::PoolClosed(format!("prune failed: {e}")));
     }
 
     // The backup being restored may still have stale outbox rows in it (e.g.
@@ -585,10 +598,22 @@ mod tests {
         do_restore_backup(live_pool, backup_dir.path(), &db_path, &info.filename).await.unwrap();
 
         let backups = do_list_backups(backup_dir.path()).unwrap();
-        let pre_restore_count = backups.iter().filter(|b| b.filename.starts_with("pre-restore-")).count();
+        let pre_restore_snapshots: Vec<_> =
+            backups.iter().filter(|b| b.filename.starts_with("pre-restore-")).collect();
         assert_eq!(
-            pre_restore_count, KEEP_PRE_RESTORE_SNAPSHOTS,
+            pre_restore_snapshots.len(),
+            KEEP_PRE_RESTORE_SNAPSHOTS,
             "do_restore_backup must prune old pre-restore snapshots after creating a new one"
+        );
+        // The 8 seeded snapshots above are all identifiable by their
+        // hardcoded "1999" year. Filenames are timestamp-sorted, so pruning
+        // by oldest-first should keep the just-created snapshot (from this
+        // very restore) over the stale 1999 ones -- this fails if pruning
+        // instead discarded the fresh snapshot while keeping old fakes.
+        assert!(
+            pre_restore_snapshots.iter().any(|b| !b.filename.contains("1999")),
+            "the just-created pre-restore snapshot must survive pruning, not just any 5 snapshots: {:?}",
+            pre_restore_snapshots.iter().map(|b| &b.filename).collect::<Vec<_>>()
         );
     }
 

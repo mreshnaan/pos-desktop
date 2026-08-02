@@ -1,5 +1,5 @@
 use crate::commands::sync::enqueue_outbox_tx;
-use crate::models::{CashierSummary, DailySummary, ProductSummary, Sale, SaleLine, SaleWithLines};
+use crate::models::{Sale, SaleLine, SaleWithLines};
 use crate::pagination::{decode_cursor, encode_cursor};
 use chrono::Datelike;
 use serde::Deserialize;
@@ -479,58 +479,6 @@ pub async fn commit_sale(pool: State<'_, SqlitePool>, input: CommitSaleInput) ->
     do_commit_sale(pool.inner(), input).await
 }
 
-pub(crate) async fn do_get_daily_summaries(
-    pool: &SqlitePool,
-    from_key: String,
-    to_key: String,
-) -> Result<Vec<DailySummary>, String> {
-    #[derive(sqlx::FromRow)]
-    struct SummaryRow {
-        date_key: String,
-        sales_count: i64,
-        revenue_cents: i64,
-        net_cents: i64,
-        cost_cents: i64,
-        profit_cents: i64,
-        discount_cents: i64,
-        tax_cents: i64,
-    }
-    let rows: Vec<SummaryRow> = sqlx::query_as(
-        "SELECT date_key, sales_count, revenue_cents, net_cents, cost_cents, profit_cents, discount_cents, tax_cents
-         FROM summaries WHERE date_key >= ? AND date_key <= ? ORDER BY date_key",
-    )
-    .bind(&from_key).bind(&to_key)
-    .fetch_all(pool).await.map_err(|e| e.to_string())?;
-
-    let mut out = Vec::with_capacity(rows.len());
-    for r in rows {
-        let by_cashier: Vec<CashierSummary> = sqlx::query_as::<_, (String, i64, i64)>(
-            "SELECT cashier_id, count, revenue_cents FROM summary_by_cashier WHERE date_key = ?",
-        )
-        .bind(&r.date_key)
-        .fetch_all(pool).await.map_err(|e| e.to_string())?
-        .into_iter()
-        .map(|(cashier_id, count, revenue_cents)| CashierSummary { cashier_id, count, revenue_cents })
-        .collect();
-
-        let products: Vec<ProductSummary> = sqlx::query_as::<_, (String, String, f64, i64)>(
-            "SELECT product_id, name, qty, revenue_cents FROM summary_by_product WHERE date_key = ?",
-        )
-        .bind(&r.date_key)
-        .fetch_all(pool).await.map_err(|e| e.to_string())?
-        .into_iter()
-        .map(|(product_id, name, qty, revenue_cents)| ProductSummary { product_id, name, qty, revenue_cents })
-        .collect();
-
-        out.push(DailySummary {
-            date_key: r.date_key, sales_count: r.sales_count, revenue_cents: r.revenue_cents,
-            net_cents: r.net_cents, cost_cents: r.cost_cents, profit_cents: r.profit_cents,
-            discount_cents: r.discount_cents, tax_cents: r.tax_cents, by_cashier, products,
-        });
-    }
-    Ok(out)
-}
-
 pub(crate) async fn do_get_my_sales_total(
     pool: &SqlitePool,
     cashier_id: String,
@@ -543,15 +491,6 @@ pub(crate) async fn do_get_my_sales_total(
     .bind(&cashier_id).bind(&date_from).bind(&date_to)
     .fetch_one(pool).await.map_err(|e| e.to_string())?;
     Ok((count, revenue.unwrap_or(0)))
-}
-
-#[tauri::command]
-pub async fn get_daily_summaries(
-    pool: State<'_, SqlitePool>,
-    from_key: String,
-    to_key: String,
-) -> Result<Vec<DailySummary>, String> {
-    do_get_daily_summaries(pool.inner(), from_key, to_key).await
 }
 
 #[tauri::command]
@@ -1081,39 +1020,6 @@ mod tests {
                 .await
                 .unwrap();
         assert_eq!(count, 1);
-    }
-
-    #[tokio::test]
-    async fn get_daily_summaries_assembles_cashier_and_product_breakdowns() {
-        let pool = setup_test_db().await;
-        let (customer_id, product_id) = setup_customer_and_product(&pool).await;
-        do_commit_sale(&pool, CommitSaleInput {
-            invoice_no: "INV-RANGE-1".to_string(), sale_type: "retail".to_string(),
-            customer_id: Some(customer_id), customer_name: Some("Test Customer".to_string()),
-            lines: vec![line(&product_id, 1.0)],
-            invoice_discount_kind: None, invoice_discount_value: None,
-            subtotal_cents: 500, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
-            tax_rate_pct: None, tax_cents: 0, grand_total_cents: 500,
-            paid_cents: 500, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
-            cashier_id: "user-1".to_string(),
-        }).await.unwrap();
-
-        let today_key = today_local_date_key();
-        let days = do_get_daily_summaries(&pool, today_key.clone(), today_key.clone()).await.unwrap();
-
-        assert_eq!(days.len(), 1);
-        assert_eq!(days[0].sales_count, 1);
-        assert_eq!(days[0].by_cashier.len(), 1);
-        assert_eq!(days[0].by_cashier[0].cashier_id, "user-1");
-        assert_eq!(days[0].products.len(), 1);
-        assert_eq!(days[0].products[0].qty, 1.0);
-    }
-
-    #[tokio::test]
-    async fn get_daily_summaries_returns_empty_for_a_day_with_no_sales() {
-        let pool = setup_test_db().await;
-        let days = do_get_daily_summaries(&pool, "990101".to_string(), "990101".to_string()).await.unwrap();
-        assert!(days.is_empty());
     }
 
     #[tokio::test]

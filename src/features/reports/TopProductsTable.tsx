@@ -1,4 +1,4 @@
-import type { PeriodSummary } from "./reportMath";
+import type { PeriodSummary } from "@/data/repositories/summaries";
 import { MoneyText } from "@/ui/money";
 
 export function TopProductsTable({ products }: { products: PeriodSummary["topProducts"] }) {

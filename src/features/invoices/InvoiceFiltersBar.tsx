@@ -31,8 +31,11 @@ export function InvoiceFiltersBar({
   onFilters: (f: SaleFilters) => void;
 }) {
   // Role gate lives here (rather than an `isAdmin` prop from InvoicesPage) because it directly
-  // controls whether usersRepo.watchAll fires: Firestore rules only allow listing /users for
-  // admins, so a cashier calling it would just get a denied-query error for no benefit.
+  // controls whether usersRepo.watchAll fires: list_users has no server-side admin check (it
+  // returns every user to any caller), so this `isAdmin` gate is the only thing preventing a
+  // cashier session from firing that call — purely to avoid a pointless fetch, not a security
+  // boundary. See the code-quality-refactor design doc's "Follow-up" section for the
+  // known gap this reflects.
   const { isAdmin } = useAuth();
   const [customer, setCustomer] = useState<WithId<CustomerDoc> | null>(null);
   const [cashiers, setCashiers] = useState<WithId<UserDoc>[]>([]);

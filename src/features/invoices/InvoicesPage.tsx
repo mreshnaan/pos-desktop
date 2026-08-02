@@ -36,11 +36,12 @@ export default function InvoicesPage() {
   useEffect(() => settingsRepo.watchBusiness(setBusiness), []);
   useEffect(() => settingsRepo.watchInvoicing(setInvoicing), []);
 
-  // The `sales` read rule only allows a collection query when it's provably scoped to the
-  // caller's own docs (an equality filter on cashierUid == self) — it cannot allow an unscoped
-  // query for a non-admin, since Firestore has to validate the rule from the query shape alone,
-  // not per-document. So regardless of what the (admin-only-visible) Cashier filter dropdown
-  // produces, force cashierUid to the caller's own uid for non-admins.
+  // do_list_sales has no server-side check that a caller-supplied cashier_id filter actually
+  // matches the caller's own identity — it filters by whatever it's given (see
+  // src-tauri/src/commands/sales.rs). So this frontend-side scoping is the ONLY thing preventing
+  // a non-admin from viewing another cashier's sales: regardless of what the (admin-only-visible)
+  // Cashier filter dropdown produces, force cashierUid to the caller's own uid for non-admins.
+  // See the code-quality-refactor design doc's "Follow-up" section for the known gap this reflects.
   const effectiveFilters: SaleFilters = isAdmin ? filters : { ...filters, cashierUid: uid! };
 
   // Paginated browse (infinite scroll) when not searching — filters run server-side,

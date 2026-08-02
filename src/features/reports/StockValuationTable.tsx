@@ -8,8 +8,8 @@ import { MoneyText } from "@/ui/money";
  * Props-only: the walk over every product (`productsRepo.iterateAll()`) is expensive on a large
  * catalog, so ReportsPage only runs that query once this section is expanded (`expanded`/`onToggle`
  * drive a `useQuery({ enabled: expanded })` up there) — this component just renders whatever it's given.
- * The grand total, though, comes from a cheap Firestore aggregate query (`totalValueCents`) that
- * ReportsPage fetches eagerly, independent of this section's expand state.
+ * The grand total, though, comes from a cheap SQL SUM over a generated column (`totalValueCents`,
+ * via get_total_stock_value) that ReportsPage fetches eagerly, independent of this section's expand state.
  */
 export function StockValuationTable({
   expanded,

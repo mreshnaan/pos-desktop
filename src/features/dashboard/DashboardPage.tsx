@@ -37,13 +37,12 @@ export default function DashboardPage() {
   const merged = adminTodayQuery.data ?? EMPTY_PERIOD_SUMMARY;
 
   // Cashier: summaries are admin-only (profit inside), so cashiers read their own sales for today
-  // instead. This MUST stay scoped with cashierUid — an unscoped salesRepo.listRange() query has
-  // no cashierUid filter, and Firestore rejects the whole query outright (not just the
-  // unauthorized rows) for a cashier session under `allow read: if isAdmin() ||
-  // (isActive() && resource.data.cashierUid == request.auth.uid)`. getMySalesTotal's
-  // cashierUid+date filters keep this rule-safe, and it's a single DB-side aggregate read
-  // (COUNT + SUM) — unlike a capped page + client-side reduce, it never undercounts a cashier
-  // with more than one page of sales in a day.
+  // instead, via getMySalesTotal's cashier_id+date filters. This MUST stay scoped with the
+  // caller's own uid — get_my_sales_total's cashier_id filter is trusted as given by the Tauri
+  // command (there is no server-side check that the caller IS that cashier), so scoping happens
+  // here in the frontend. It's a single DB-side aggregate read (COUNT + SUM), so unlike a capped
+  // page + client-side reduce, it never undercounts a cashier with more than one page of sales
+  // in a day.
   const mySalesQuery = useQuery({
     queryKey: ["dashboard", "my-sales", uid],
     queryFn: () => salesRepo.getMySalesTotal(uid!, todayStartIso, todayEndIso),

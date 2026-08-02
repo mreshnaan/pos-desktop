@@ -42,8 +42,8 @@ export default function ReportsPage() {
   const fromKey = dateKey(fromInputValue(from));
   const toKey = dateKey(fromInputValue(to));
 
-  // Reports read the DB-maintained summaries/{YYMMDD} day docs — a 30-day range is ≤ 30 small
-  // document reads, never a scan of raw sales.
+  // Reports read via a single DB-side aggregate query (get_summary_range) that sums and groups
+  // across the whole date range in SQL — not a per-day read loop, never a scan of raw sales.
   const reportsQuery = useQuery({
     queryKey: ["reports", fromKey, toKey],
     queryFn: () => summariesRepo.getSummaryRange(fromKey, toKey),
@@ -55,9 +55,10 @@ export default function ReportsPage() {
     queryFn: () => customersRepo.listWithDues(),
   });
 
-  // The grand total is now a single Firestore aggregate read (SUM over stockValueCents, DB-maintained
-  // via increment() at every stock/cost write) — cheap enough to fetch unconditionally on page load,
-  // unlike the old client-side reduce over every product. Runs eagerly, independent of the expand toggle.
+  // The grand total is now a single SQL aggregate read (SUM over stock_value_cents, a generated
+  // column maintained by SQLite on every stock/cost write) — cheap enough to fetch unconditionally
+  // on page load, unlike the old client-side reduce over every product. Runs eagerly, independent
+  // of the expand toggle.
   const stockTotalQuery = useQuery({
     queryKey: ["stock-value-total"],
     queryFn: () => productsRepo.getTotalStockValue(),

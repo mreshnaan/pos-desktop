@@ -91,7 +91,8 @@ export default function PosPage() {
                   // reconstruct the SaleDoc client-side (commitSale's assembly — totals,
                   // invoice numbering — mutates local device-sequence state and would drift
                   // out of sync if duplicated here). The write just succeeded, so this reads
-                  // back from Firestore's persistent local cache and resolves fast/offline-safely.
+                  // back from the local SQLite pool directly (no network round-trip either way),
+                  // which resolves fast regardless of connectivity.
                   void (async () => {
                     const sale = await salesRepo.get(result.id);
                     if (sale) void printReceipt(sale, business);

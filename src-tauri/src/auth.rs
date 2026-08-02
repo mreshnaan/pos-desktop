@@ -32,6 +32,28 @@ pub struct CurrentUser {
 
 pub struct SessionState(pub Mutex<Option<CurrentUser>>);
 
+pub(crate) fn require_admin(session: Option<&CurrentUser>) -> Result<(), String> {
+    match session {
+        Some(u) if u.role == "admin" => Ok(()),
+        Some(_) => Err("admin access required".to_string()),
+        None => Err("not authenticated".to_string()),
+    }
+}
+
+pub(crate) fn scope_cashier_filter(
+    session: Option<&CurrentUser>,
+    requested: Option<&str>,
+) -> Result<Option<String>, String> {
+    match session {
+        None => Err("not authenticated".to_string()),
+        Some(u) if u.role == "admin" => Ok(requested.map(|s| s.to_string())),
+        Some(u) => match requested {
+            Some(r) if r == u.id => Ok(Some(u.id.clone())),
+            _ => Err("cashier_id does not match the authenticated session".to_string()),
+        },
+    }
+}
+
 pub fn hash_pin(pin: &str) -> Result<String, String> {
     let salt = SaltString::generate(&mut OsRng);
     argon2_instance()
@@ -218,5 +240,60 @@ mod tests {
         assert_eq!(user.name, "Admin");
         assert_eq!(user.role, "admin");
         cleanup_users(&pool).await;
+    }
+
+    fn admin() -> CurrentUser {
+        CurrentUser { id: "admin-1".to_string(), name: "Admin".to_string(), role: "admin".to_string(), active: true }
+    }
+
+    fn cashier() -> CurrentUser {
+        CurrentUser { id: "cashier-1".to_string(), name: "Cashier".to_string(), role: "cashier".to_string(), active: true }
+    }
+
+    #[test]
+    fn require_admin_rejects_no_session() {
+        assert!(require_admin(None).is_err());
+    }
+
+    #[test]
+    fn require_admin_rejects_a_cashier_session() {
+        let u = cashier();
+        assert!(require_admin(Some(&u)).is_err());
+    }
+
+    #[test]
+    fn require_admin_accepts_an_admin_session() {
+        let u = admin();
+        assert!(require_admin(Some(&u)).is_ok());
+    }
+
+    #[test]
+    fn scope_cashier_filter_rejects_no_session() {
+        assert!(scope_cashier_filter(None, Some("cashier-1")).is_err());
+    }
+
+    #[test]
+    fn scope_cashier_filter_lets_an_admin_session_pass_any_requested_value_through() {
+        let u = admin();
+        assert_eq!(scope_cashier_filter(Some(&u), Some("someone-else")).unwrap(), Some("someone-else".to_string()));
+        assert_eq!(scope_cashier_filter(Some(&u), None).unwrap(), None);
+    }
+
+    #[test]
+    fn scope_cashier_filter_accepts_a_cashier_session_requesting_its_own_id() {
+        let u = cashier();
+        assert_eq!(scope_cashier_filter(Some(&u), Some("cashier-1")).unwrap(), Some("cashier-1".to_string()));
+    }
+
+    #[test]
+    fn scope_cashier_filter_rejects_a_cashier_session_requesting_a_different_id() {
+        let u = cashier();
+        assert!(scope_cashier_filter(Some(&u), Some("someone-else")).is_err());
+    }
+
+    #[test]
+    fn scope_cashier_filter_rejects_a_cashier_session_requesting_no_id() {
+        let u = cashier();
+        assert!(scope_cashier_filter(Some(&u), None).is_err());
     }
 }

@@ -49,6 +49,7 @@ export function BackupTab() {
     );
   }
 
+  const pendingSyncKnown = pendingSyncQuery.isSuccess;
   const pendingSyncCount = pendingSyncQuery.data ?? 0;
 
   return (
@@ -76,6 +77,8 @@ export function BackupTab() {
         <CardContent>
           {backupsQuery.isLoading ? (
             <p className="text-sm text-muted-foreground">Loading…</p>
+          ) : backupsQuery.isError ? (
+            <p className="text-sm text-destructive">Failed to load backups: {backupsQuery.error.message}</p>
           ) : !backupsQuery.data || backupsQuery.data.length === 0 ? (
             <p className="text-sm text-muted-foreground">No backups yet.</p>
           ) : (
@@ -114,9 +117,14 @@ export function BackupTab() {
             This replaces the current local database with the selected backup. NovaPOS must be closed and reopened
             afterward.
           </p>
-          {pendingSyncCount > 0 && (
+          {pendingSyncKnown && pendingSyncCount > 0 && (
             <p className="text-sm text-destructive">
               {pendingSyncCount} unsynced change{pendingSyncCount === 1 ? "" : "s"} on this device will be lost.
+            </p>
+          )}
+          {!pendingSyncKnown && (
+            <p className="text-sm text-destructive">
+              Unable to confirm whether there are unsynced changes on this device.
             </p>
           )}
           <DialogFooter>

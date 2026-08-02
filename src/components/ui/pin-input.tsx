@@ -40,8 +40,8 @@ export function PinInput({ value, onChange, id, autoFocus, ...rest }: PinInputPr
             key={i}
             aria-hidden="true"
             className={cn(
-              "h-4 w-4 rounded-full border-2 border-foreground/40 transition-colors",
-              filled && "border-foreground bg-foreground",
+              "h-3 w-3 rounded-full bg-foreground/20 transition-colors",
+              filled && "bg-foreground",
               active && "ring-2 ring-primary ring-offset-2 ring-offset-background",
             )}
           />

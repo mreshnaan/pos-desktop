@@ -3,6 +3,7 @@ use argon2::{Algorithm, Argon2, Params, PasswordHash, PasswordHasher, PasswordVe
 use keyring::Entry;
 use serde::{Deserialize, Serialize};
 use sqlx::PgPool;
+use std::sync::Mutex;
 use tauri::State;
 
 const KEYRING_SERVICE: &str = "novapos-desktop";
@@ -28,6 +29,8 @@ pub struct CurrentUser {
     pub role: String,
     pub active: bool,
 }
+
+pub struct SessionState(pub Mutex<Option<CurrentUser>>);
 
 pub fn hash_pin(pin: &str) -> Result<String, String> {
     let salt = SaltString::generate(&mut OsRng);
@@ -66,8 +69,15 @@ pub(crate) async fn do_login(pool: &PgPool, username: &str, pin: &str) -> Result
 }
 
 #[tauri::command]
-pub async fn login(pool: State<'_, PgPool>, username: String, pin: String) -> Result<CurrentUser, String> {
-    do_login(pool.inner(), &username, &pin).await
+pub async fn login(
+    pool: State<'_, PgPool>,
+    session: State<'_, SessionState>,
+    username: String,
+    pin: String,
+) -> Result<CurrentUser, String> {
+    let user = do_login(pool.inner(), &username, &pin).await?;
+    *session.0.lock().unwrap() = Some(user.clone());
+    Ok(user)
 }
 
 fn keyring_entry() -> Result<Entry, String> {
@@ -92,7 +102,8 @@ pub fn get_remembered_user() -> Result<Option<String>, String> {
 }
 
 #[tauri::command]
-pub fn forget_user() -> Result<(), String> {
+pub fn forget_user(session: State<'_, SessionState>) -> Result<(), String> {
+    *session.0.lock().unwrap() = None;
     match keyring_entry()?.delete_credential() {
         Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
         Err(e) => Err(e.to_string()),

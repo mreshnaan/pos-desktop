@@ -23,6 +23,8 @@ pub fn run() {
                     .await
                     .expect("failed to connect to remote postgres database");
                 handle.manage(remote_pool);
+
+                handle.manage(auth::SessionState(std::sync::Mutex::new(None)));
             });
             Ok(())
         })

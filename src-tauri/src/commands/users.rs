@@ -32,8 +32,8 @@ async fn do_get_user_from_remote(remote: &PgPool, id: &str) -> Result<Option<Use
         .map_err(|e| e.to_string())
 }
 
-// Writes only the non-sensitive fields into the local mirror -- password_hash
-// and email never leave Postgres (see this plan's Global Constraints and the
+// Writes only the non-sensitive fields into the local mirror -- pin_hash
+// and username never leave Postgres (see this plan's Global Constraints and the
 // design spec's core decision). No transaction, no outbox entry: this is the
 // one write path in this codebase with neither, by design, since there is no
 // outbox entry for user writes at all.
@@ -64,6 +64,9 @@ pub(crate) async fn do_create_user(
     active: bool,
 ) -> Result<User, String> {
     let username = username.trim().to_lowercase();
+    if username.is_empty() {
+        return Err("username must not be empty".to_string());
+    }
     if pin.len() != 4 || !pin.chars().all(|c| c.is_ascii_digit()) {
         return Err("PIN must be 4 digits".to_string());
     }
@@ -446,5 +449,49 @@ mod tests {
         assert_eq!(remote_count, 1, "only one row should exist across all case variants of the username");
 
         cleanup_test_user(&remote, lowercase_username).await;
+    }
+
+    #[tokio::test]
+    async fn create_user_rejects_an_empty_or_whitespace_only_username() {
+        let remote = test_remote_pool().await;
+        let local = setup_test_db().await;
+
+        let empty_result = do_create_user(
+            &remote,
+            &local,
+            "".to_string(),
+            "1234".to_string(),
+            "Empty".to_string(),
+            "cashier".to_string(),
+            true,
+        )
+        .await;
+        assert!(empty_result.is_err());
+        assert_eq!(empty_result.unwrap_err(), "username must not be empty");
+
+        let whitespace_result = do_create_user(
+            &remote,
+            &local,
+            "   ".to_string(),
+            "5678".to_string(),
+            "Whitespace".to_string(),
+            "cashier".to_string(),
+            true,
+        )
+        .await;
+        assert!(whitespace_result.is_err());
+        assert_eq!(whitespace_result.unwrap_err(), "username must not be empty");
+
+        let (remote_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM users WHERE username = ''")
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+        assert_eq!(remote_count, 0, "no Postgres row should be created for an empty username");
+
+        let local_users = do_list_users(&local).await.unwrap();
+        assert!(
+            local_users.iter().all(|u| u.name != "Empty" && u.name != "Whitespace"),
+            "no local mirror row should be created for an empty username"
+        );
     }
 }

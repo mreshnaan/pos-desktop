@@ -69,7 +69,7 @@ async fn main() {
         .expect("fetch seed category id");
 
     // products.sku IS unique, so ON CONFLICT (sku) DO NOTHING is enough here,
-    // matching the users.email pattern above.
+    // matching the users.username pattern above.
     sqlx::query(
         "INSERT INTO products (name, sku, category_id, unit, cost_price_cents, retail_price_cents,
                                 wholesale_price_cents, stock_qty, low_stock_threshold, active)

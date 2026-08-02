@@ -1,6 +1,28 @@
 import { invoke } from "@tauri-apps/api/core";
-import type { DailySummaryDoc } from "@/data/schemas";
-import type { WithId } from "./helpers";
+
+export interface PeriodSummary {
+  salesCount: number;
+  revenueCents: number;
+  netCents: number;
+  costCents: number;
+  profitCents: number;
+  discountCents: number;
+  taxCents: number;
+  topProducts: { productId: string; name: string; qty: number; revenueCents: number }[];
+  byCashier: { cashierUid: string; count: number; revenueCents: number }[];
+}
+
+export const EMPTY_PERIOD_SUMMARY: PeriodSummary = {
+  salesCount: 0,
+  revenueCents: 0,
+  netCents: 0,
+  costCents: 0,
+  profitCents: 0,
+  discountCents: 0,
+  taxCents: 0,
+  topProducts: [],
+  byCashier: [],
+};
 
 interface CashierSummaryRow {
   cashierId: string;
@@ -13,8 +35,7 @@ interface ProductSummaryRow {
   qty: number;
   revenueCents: number;
 }
-interface DailySummaryRustRow {
-  dateKey: string;
+interface PeriodSummaryRustRow {
   salesCount: number;
   revenueCents: number;
   netCents: number;
@@ -22,16 +43,12 @@ interface DailySummaryRustRow {
   profitCents: number;
   discountCents: number;
   taxCents: number;
+  topProducts: ProductSummaryRow[];
   byCashier: CashierSummaryRow[];
-  products: ProductSummaryRow[];
 }
 
-// Rust returns byCashier/products as arrays (no ordering/dedup ambiguity
-// concerns in Rust); DailySummaryDoc expects nested Record<id, {...}> maps --
-// converted here, once, at the repo boundary.
-function toDoc(row: DailySummaryRustRow): WithId<DailySummaryDoc> {
+function toPeriodSummary(row: PeriodSummaryRustRow): PeriodSummary {
   return {
-    id: row.dateKey,
     salesCount: row.salesCount,
     revenueCents: row.revenueCents,
     netCents: row.netCents,
@@ -39,18 +56,30 @@ function toDoc(row: DailySummaryRustRow): WithId<DailySummaryDoc> {
     profitCents: row.profitCents,
     discountCents: row.discountCents,
     taxCents: row.taxCents,
-    byCashier: Object.fromEntries(
-      row.byCashier.map((c) => [c.cashierId, { count: c.count, revenueCents: c.revenueCents }]),
-    ),
-    products: Object.fromEntries(
-      row.products.map((p) => [p.productId, { name: p.name, qty: p.qty, revenueCents: p.revenueCents }]),
-    ),
+    topProducts: row.topProducts.map((p) => ({
+      productId: p.productId,
+      name: p.name,
+      qty: p.qty,
+      revenueCents: p.revenueCents,
+    })),
+    byCashier: row.byCashier.map((c) => ({
+      cashierUid: c.cashierId,
+      count: c.count,
+      revenueCents: c.revenueCents,
+    })),
   };
 }
 
 export const summariesRepo = {
-  async getRange(fromKey: string, toKey: string): Promise<WithId<DailySummaryDoc>[]> {
-    const rows = await invoke<DailySummaryRustRow[]>("get_daily_summaries", { fromKey, toKey });
-    return rows.map(toDoc);
+  // SUM/GROUP BY already happens in SQL (see get_summary_range in
+  // src-tauri/src/commands/reports.rs) -- this just reshapes the Rust
+  // response's field names, it does not merge/aggregate anything itself.
+  async getSummaryRange(fromKey: string, toKey: string, maxProducts = 10): Promise<PeriodSummary> {
+    const row = await invoke<PeriodSummaryRustRow>("get_summary_range", {
+      fromKey,
+      toKey,
+      maxProducts,
+    });
+    return toPeriodSummary(row);
   },
 };

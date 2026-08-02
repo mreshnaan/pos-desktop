@@ -1,6 +1,6 @@
 import { useMemo } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { summariesRepo } from "@/data/repositories/summaries";
+import { summariesRepo, EMPTY_PERIOD_SUMMARY } from "@/data/repositories/summaries";
 import { customersRepo } from "@/data/repositories/customers";
 import { productsRepo } from "@/data/repositories/products";
 import { salesRepo } from "@/data/repositories/sales";
@@ -8,7 +8,6 @@ import { dateKey } from "@/domain/invoiceNumber";
 import { useAuth } from "@/auth/AuthProvider";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { MoneyText } from "@/ui/money";
-import { mergeSummaries } from "@/features/reports/reportMath";
 import { StatCard } from "./StatCard";
 import { LowStockList } from "./LowStockList";
 
@@ -26,14 +25,16 @@ export default function DashboardPage() {
   const todayKey = useMemo(() => dateKey(new Date()), []);
   const { fromIso: todayStartIso, toIso: todayEndIso } = useMemo(() => todayBoundsIso(), []);
 
-  // Admin: today's stats come from one small summary doc (contains cost/profit — admin-only by
-  // Firestore rules), never a raw scan of sales.
+  // Admin: today's stats come from the DB-side aggregate over the
+  // precomputed summaries tables (see get_summary_range in
+  // src-tauri/src/commands/reports.rs) -- cost/profit are only meaningful
+  // for the admin view, so this query only runs when isAdmin is true.
   const adminTodayQuery = useQuery({
     queryKey: ["dashboard", "today"],
-    queryFn: () => summariesRepo.getRange(todayKey, todayKey),
+    queryFn: () => summariesRepo.getSummaryRange(todayKey, todayKey),
     enabled: !loading && isAdmin,
   });
-  const merged = useMemo(() => mergeSummaries(adminTodayQuery.data ?? []), [adminTodayQuery.data]);
+  const merged = adminTodayQuery.data ?? EMPTY_PERIOD_SUMMARY;
 
   // Cashier: summaries are admin-only (profit inside), so cashiers read their own sales for today
   // instead. This MUST stay scoped with cashierUid — an unscoped salesRepo.listRange() query has

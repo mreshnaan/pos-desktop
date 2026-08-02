@@ -169,19 +169,6 @@ export const ledgerSchema = z.object({
 });
 export type LedgerDoc = z.infer<typeof ledgerSchema>;
 
-/** summaries/{YYMMDD} — written only via FieldValue.increment merges, so typed (not zod-parsed). */
-export interface DailySummaryDoc {
-  salesCount: number;
-  revenueCents: number;
-  netCents: number; // subtotal - discounts (tax excluded)
-  costCents: number;
-  profitCents: number; // netCents - costCents
-  discountCents: number;
-  taxCents: number;
-  byCashier: Record<string, { count: number; revenueCents: number }>;
-  products: Record<string, { name: string; qty: number; revenueCents: number }>;
-}
-
 export const DEFAULT_BUSINESS: BusinessSettings = { name: "My Shop" };
 export const DEFAULT_INVOICING: InvoicingSettings = {
   template: "classic",

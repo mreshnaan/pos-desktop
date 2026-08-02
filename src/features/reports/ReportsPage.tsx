@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useState } from "react";
 import { useQuery } from "@tanstack/react-query";
-import { summariesRepo } from "@/data/repositories/summaries";
+import { summariesRepo, EMPTY_PERIOD_SUMMARY } from "@/data/repositories/summaries";
 import { customersRepo } from "@/data/repositories/customers";
 import { productsRepo } from "@/data/repositories/products";
 import { usersRepo } from "@/data/repositories/users";
@@ -10,7 +10,6 @@ import { dateKey } from "@/domain/invoiceNumber";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
-import { mergeSummaries } from "./reportMath";
 import { SummaryCards } from "./SummaryCards";
 import { TopProductsTable } from "./TopProductsTable";
 import { CashierBreakdownTable } from "./CashierBreakdownTable";
@@ -47,9 +46,9 @@ export default function ReportsPage() {
   // document reads, never a scan of raw sales.
   const reportsQuery = useQuery({
     queryKey: ["reports", fromKey, toKey],
-    queryFn: () => summariesRepo.getRange(fromKey, toKey),
+    queryFn: () => summariesRepo.getSummaryRange(fromKey, toKey),
   });
-  const merged = useMemo(() => mergeSummaries(reportsQuery.data ?? []), [reportsQuery.data]);
+  const merged = reportsQuery.data ?? EMPTY_PERIOD_SUMMARY;
 
   const duesQuery = useQuery({
     queryKey: ["dues"],

@@ -154,6 +154,25 @@ not a mechanical split:
   (matching the existing `features/<x>/` convention); do not create a
   single giant shared types/constants file across unrelated features.
 
+## Follow-up (explicitly out of scope)
+
+While investigating workstream D, found that several comments describing
+Firestore security-rule enforcement (cashiers can only list their own
+sales; only admins can list users) point at a real gap: nothing replaced
+that enforcement server-side after the Firebase removal.
+`do_list_sales` ([sales.rs:91-107](../../../src-tauri/src/commands/sales.rs))
+filters by a caller-supplied `cashier_id` with no check against the
+actual logged-in user, and `do_list_users` takes no caller identity at
+all. Today the only thing enforcing either restriction is which
+arguments the React code happens to pass in
+(`InvoicesPage.tsx:44`, `InvoiceFiltersBar.tsx`) — a direct `invoke()`
+call bypasses both. Decided to flag this rather than fix it here: real
+server-side session/role enforcement across the Tauri command layer is
+a bigger, riskier change than a code-quality pass and deserves its own
+design. Workstream D rewrites the affected comments to accurately
+describe today's (client-side-only) enforcement rather than the old
+(server-side) Firestore-rule behavior, without changing that behavior.
+
 ## Testing approach
 
 - Backend: existing `cargo test` suite must continue to pass unchanged

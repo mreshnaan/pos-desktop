@@ -524,6 +524,152 @@ git commit -m "docs: update comments and follow-up note now that server-side aut
 
 ---
 
+### Task 6: Fix critical gap found in final review — `create_user`/`update_user` have no admin check
+
+The final whole-branch review found that Tasks 1-5, while each individually correct, left the fix bypassable as a whole: `create_user` and `update_user` in `users.rs` have zero authorization check, so any caller can `invoke("update_user", { id: <own-id>, role: "admin", ... })` to self-promote, sign out/in to refresh their session's role, and then legitimately pass every check this branch added. This task closes that gap and fixes a related, lower-severity issue the same review flagged: `get_my_sales_total`'s `.expect(...)` runs while the `MutexGuard` from `session.0.lock().unwrap()` is still alive (the temporary lives to the end of the `let` statement) — a panic there would poison the mutex and brick `login`/`forget_user`/every enforced command for the rest of the process. The invariant holds today (unreachable in practice), but removing the panic path removes the risk entirely for one line of code. Also softens the code-quality-refactor design doc's "resolved" claim, which overstated what this branch actually covers (4 commands, not every admin-gated route in the app).
+
+**Files:**
+- Modify: `src-tauri/src/commands/users.rs`
+- Modify: `src-tauri/src/commands/sales.rs`
+- Modify: `docs/superpowers/specs/2026-08-02-code-quality-refactor-design.md`
+
+**Interfaces:**
+- Consumes: `crate::auth::{require_admin, SessionState}` (already imported in `users.rs` from Task 3), `crate::auth::scope_cashier_filter` (already imported in `sales.rs` from Task 4).
+
+- [ ] **Step 1: Add admin enforcement to `create_user`**
+
+In `src-tauri/src/commands/users.rs`, replace:
+
+```rust
+#[tauri::command]
+pub async fn create_user(
+    remote: State<'_, PgPool>,
+    local: State<'_, SqlitePool>,
+    username: String,
+    pin: String,
+    name: String,
+    role: String,
+    active: bool,
+) -> Result<User, String> {
+    do_create_user(remote.inner(), local.inner(), username, pin, name, role, active).await
+}
+```
+
+with:
+
+```rust
+#[tauri::command]
+pub async fn create_user(
+    remote: State<'_, PgPool>,
+    local: State<'_, SqlitePool>,
+    session: State<'_, SessionState>,
+    username: String,
+    pin: String,
+    name: String,
+    role: String,
+    active: bool,
+) -> Result<User, String> {
+    require_admin(session.0.lock().unwrap().as_ref())?;
+    do_create_user(remote.inner(), local.inner(), username, pin, name, role, active).await
+}
+```
+
+- [ ] **Step 2: Add admin enforcement to `update_user`**
+
+Replace:
+
+```rust
+#[tauri::command]
+pub async fn update_user(
+    remote: State<'_, PgPool>,
+    local: State<'_, SqlitePool>,
+    id: String,
+    name: String,
+    role: String,
+    active: bool,
+) -> Result<User, String> {
+    do_update_user(remote.inner(), local.inner(), id, name, role, active).await
+}
+```
+
+with:
+
+```rust
+#[tauri::command]
+pub async fn update_user(
+    remote: State<'_, PgPool>,
+    local: State<'_, SqlitePool>,
+    session: State<'_, SessionState>,
+    id: String,
+    name: String,
+    role: String,
+    active: bool,
+) -> Result<User, String> {
+    require_admin(session.0.lock().unwrap().as_ref())?;
+    do_update_user(remote.inner(), local.inner(), id, name, role, active).await
+}
+```
+
+`do_create_user`/`do_update_user` themselves are unchanged — same signatures, same bodies, same existing tests.
+
+- [ ] **Step 3: Remove the panic path in `get_my_sales_total`**
+
+In `src-tauri/src/commands/sales.rs`, replace:
+
+```rust
+    let cashier_id = scope_cashier_filter(session.0.lock().unwrap().as_ref(), Some(cashier_id.as_str()))?
+        .expect("scope_cashier_filter always returns Some when requested is Some");
+```
+
+with:
+
+```rust
+    let cashier_id = scope_cashier_filter(session.0.lock().unwrap().as_ref(), Some(cashier_id.as_str()))?
+        .ok_or_else(|| "scope_cashier_filter returned None for a Some request".to_string())?;
+```
+
+This keeps the exact same invariant-documentation intent (the message explains this shouldn't happen) but replaces a `panic!`-on-violation with a normal `Result` error — no path exists anymore where a bug here could poison the mutex.
+
+- [ ] **Step 4: Soften the design doc's "resolved" claim**
+
+In `docs/superpowers/specs/2026-08-02-code-quality-refactor-design.md`'s `## Follow-up (explicitly out of scope)` section, find the note Task 5 added:
+
+```markdown
+**Update 2026-08-02: resolved.** See
+`2026-08-02-server-side-auth-enforcement-design.md` — a session established
+at login now backs real server-side checks on all 4 affected commands.
+```
+
+Replace with:
+
+```markdown
+**Update 2026-08-02: partially resolved.** See
+`2026-08-02-server-side-auth-enforcement-design.md` — a session established
+at login now backs real server-side checks on the originally-documented
+`list_sales`/`search_sales_by_invoice_no`/`get_my_sales_total`/`list_users`,
+plus `create_user`/`update_user` (a self-promotion bypass found during that
+branch's own final review). Other admin-gated routes
+(`get_summary_range`, `list_purchases`/`record_purchase`,
+`save_business_settings`/`save_invoicing_settings`) still rely on
+client-side `isAdmin` gating only and remain open follow-up work.
+```
+
+- [ ] **Step 5: Build and test**
+
+Run: `cd src-tauri && cargo build --tests && cargo test`
+Expected: builds clean, all tests pass (no test changes needed — `do_create_user`/`do_update_user`/`do_get_my_sales_total` are all unchanged and their existing tests call them directly, not through the wrapper).
+
+Run: `npx tsc --noEmit` and `npm test` from the repo root (the design doc edit is markdown-only, but run this to confirm nothing else was accidentally touched).
+
+- [ ] **Step 6: Commit**
+
+```bash
+git add src-tauri/src/commands/users.rs src-tauri/src/commands/sales.rs docs/superpowers/specs/2026-08-02-code-quality-refactor-design.md
+git commit -m "fix(backend): require admin for create_user/update_user, remove expect-under-lock in get_my_sales_total"
+```
+
+---
+
 ## Final verification
 
 - [ ] Run the full backend suite: `cd src-tauri && cargo build --tests && cargo test` — confirm all tests pass, including the 8 new `require_admin`/`scope_cashier_filter` tests.

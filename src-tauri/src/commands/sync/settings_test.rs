@@ -1,0 +1,99 @@
+#![cfg(test)]
+
+use super::test_support::*;
+use super::{do_drain_and_push, do_pull_and_apply};
+use crate::db::test_helpers::setup_test_db;
+
+#[tokio::test]
+async fn drain_and_push_sends_pending_business_settings_to_postgres_and_clears_the_outbox() {
+    let local = setup_test_db().await;
+    let remote = test_remote_pool().await;
+    cleanup_business_settings(&remote).await;
+    crate::commands::settings::do_save_business_settings(
+        &local, "Acme Shop".to_string(), None, None, None, None,
+    )
+    .await
+    .unwrap();
+
+    let pushed = do_drain_and_push(&local, &remote).await.unwrap();
+
+    assert_eq!(pushed, 1);
+    let (remote_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM business_settings WHERE name = 'Acme Shop'")
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+    assert_eq!(remote_count, 1);
+
+    cleanup_business_settings(&remote).await;
+}
+
+#[tokio::test]
+async fn pull_and_apply_brings_a_remote_only_business_settings_row_into_local_sqlite() {
+    let _guard = categories_test_lock().lock().await;
+    let local = setup_test_db().await;
+    let remote = test_remote_pool().await;
+    cleanup_business_settings(&remote).await;
+
+    sqlx::query("INSERT INTO business_settings (id, name, address) VALUES ('business', 'Remote Only Shop', '5 Remote Ave')")
+        .execute(&remote)
+        .await
+        .unwrap();
+
+    let applied = do_pull_and_apply(&local, &remote).await.unwrap();
+
+    assert!(applied >= 1);
+    let (name,): (String,) = sqlx::query_as("SELECT name FROM business_settings WHERE id = 'business'")
+        .fetch_one(&local)
+        .await
+        .unwrap();
+    assert_eq!(name, "Remote Only Shop");
+
+    cleanup_business_settings(&remote).await;
+}
+
+#[tokio::test]
+async fn drain_and_push_sends_pending_invoicing_settings_to_postgres_and_clears_the_outbox() {
+    let local = setup_test_db().await;
+    let remote = test_remote_pool().await;
+    cleanup_invoicing_settings(&remote).await;
+    crate::commands::settings::do_save_invoicing_settings(
+        &local, "modern".to_string(), "SHOP".to_string(), true, 15.0, "LKR".to_string(),
+    )
+    .await
+    .unwrap();
+
+    let pushed = do_drain_and_push(&local, &remote).await.unwrap();
+
+    assert_eq!(pushed, 1);
+    let (prefix,): (String,) = sqlx::query_as("SELECT prefix FROM invoicing_settings WHERE id = 'invoicing'")
+        .fetch_one(&remote)
+        .await
+        .unwrap();
+    assert_eq!(prefix, "SHOP");
+
+    cleanup_invoicing_settings(&remote).await;
+}
+
+#[tokio::test]
+async fn pull_and_apply_brings_a_remote_only_invoicing_settings_row_into_local_sqlite() {
+    let _guard = categories_test_lock().lock().await;
+    let local = setup_test_db().await;
+    let remote = test_remote_pool().await;
+    cleanup_invoicing_settings(&remote).await;
+
+    sqlx::query("INSERT INTO invoicing_settings (id, template, prefix, tax_enabled, tax_rate_pct, currency) VALUES ('invoicing', 'classic', 'REMOTE', true, 8.5, 'LKR')")
+        .execute(&remote)
+        .await
+        .unwrap();
+
+    let applied = do_pull_and_apply(&local, &remote).await.unwrap();
+
+    assert!(applied >= 1);
+    let (prefix,): (String,) = sqlx::query_as("SELECT prefix FROM invoicing_settings WHERE id = 'invoicing'")
+        .fetch_one(&local)
+        .await
+        .unwrap();
+    assert_eq!(prefix, "REMOTE");
+
+    cleanup_invoicing_settings(&remote).await;
+}

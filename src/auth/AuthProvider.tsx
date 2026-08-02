@@ -14,7 +14,7 @@ interface AuthCtx {
   uid: string | null;
   loading: boolean;
   isAdmin: boolean;
-  signIn(email: string, password: string): Promise<void>;
+  signIn(username: string, pin: string): Promise<void>;
   signOutUser(): Promise<void>;
 }
 
@@ -50,8 +50,8 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     uid: user?.id ?? null,
     loading,
     isAdmin: user?.role === "admin",
-    async signIn(email, password) {
-      const loggedIn = await invoke<CurrentUser>("login", { email, password });
+    async signIn(username, pin) {
+      const loggedIn = await invoke<CurrentUser>("login", { username, pin });
       await invoke("remember_user", { userId: loggedIn.id });
       setUser(loggedIn);
       if (loggedIn.active) void devicesRepo.getDeviceCode(); // ensure device code exists early

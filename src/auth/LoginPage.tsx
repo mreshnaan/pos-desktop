@@ -3,13 +3,14 @@ import { useNavigate } from "react-router-dom";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { PinInput } from "@/components/ui/pin-input";
 import { useAuth } from "./AuthProvider";
 
 export default function LoginPage() {
   const { signIn } = useAuth();
   const nav = useNavigate();
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
+  const [username, setUsername] = useState("");
+  const [pin, setPin] = useState("");
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
 
@@ -18,10 +19,10 @@ export default function LoginPage() {
     setBusy(true);
     setError("");
     try {
-      await signIn(email, password);
+      await signIn(username, pin);
       nav("/");
     } catch {
-      setError("Invalid email or password");
+      setError("Invalid username or PIN");
     } finally {
       setBusy(false);
     }
@@ -32,24 +33,18 @@ export default function LoginPage() {
       <form onSubmit={submit} className="w-80 space-y-4 rounded-lg border bg-white p-6 shadow">
         <h1 className="text-xl font-bold">NovaPOS</h1>
         <div>
-          <Label htmlFor="email">Email</Label>
+          <Label htmlFor="username">Username</Label>
           <Input
-            id="email"
-            type="email"
-            value={email}
-            onChange={(e) => setEmail(e.target.value)}
+            id="username"
+            type="text"
+            value={username}
+            onChange={(e) => setUsername(e.target.value)}
             required
           />
         </div>
         <div>
-          <Label htmlFor="password">Password</Label>
-          <Input
-            id="password"
-            type="password"
-            value={password}
-            onChange={(e) => setPassword(e.target.value)}
-            required
-          />
+          <Label htmlFor="pin">PIN</Label>
+          <PinInput id="pin" value={pin} onChange={setPin} />
         </div>
         {error && <p className="text-sm text-red-600">{error}</p>}
         <Button type="submit" className="w-full" disabled={busy}>

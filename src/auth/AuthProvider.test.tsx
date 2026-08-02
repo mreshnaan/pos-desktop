@@ -55,10 +55,10 @@ describe("AuthProvider (Tauri-backed)", () => {
     await waitFor(() => expect(ctx?.loading).toBe(false));
 
     await act(async () => {
-      await ctx!.signIn("admin@example.com", "s3cret-pass");
+      await ctx!.signIn("admin", "4821");
     });
 
-    expect(invokeMock).toHaveBeenCalledWith("login", { email: "admin@example.com", password: "s3cret-pass" });
+    expect(invokeMock).toHaveBeenCalledWith("login", { username: "admin", pin: "4821" });
     expect(invokeMock).toHaveBeenCalledWith("remember_user", { userId: "u1" });
     expect(ctx!.user?.name).toBe("Admin");
     expect(ctx!.isAdmin).toBe(true);

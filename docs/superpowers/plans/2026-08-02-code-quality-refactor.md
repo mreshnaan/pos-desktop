@@ -20,7 +20,7 @@
 
 ## Phase A — Backend restructuring
 
-### Task A1: Extract shared pagination module
+### Task 1: Extract shared pagination module
 
 **Files:**
 - Create: `src-tauri/src/pagination.rs`
@@ -89,7 +89,7 @@ git commit -m "refactor(backend): extract shared pagination cursor module"
 
 ---
 
-### Task A2: Convert `commands/sync.rs` into a directory module (no content change)
+### Task 2: Convert `commands/sync.rs` into a directory module (no content change)
 
 **Files:**
 - Create: `src-tauri/src/commands/sync/mod.rs` (verbatim copy of current `sync.rs`)
@@ -119,9 +119,9 @@ git commit -m "refactor(backend): convert commands/sync.rs into a directory modu
 
 ---
 
-### Task A3: Extract shared sync test helpers into `test_support.rs`
+### Task 3: Extract shared sync test helpers into `test_support.rs`
 
-The `#[cfg(test)] mod sync_tests` block at the bottom of `commands/sync/mod.rs` opens with a set of helpers shared across many entities' tests: `categories_test_lock()`, `test_remote_pool()`, and one `cleanup_x()` function per entity (`cleanup_categories`, `cleanup_summaries`, `cleanup_products`, `cleanup_customers`, `cleanup_sales`, `cleanup_suppliers`, `cleanup_purchases`, `cleanup_user`, `cleanup_business_settings`, `cleanup_invoicing_settings`), plus `insert_test_user()`. These must be extracted before any entity's tests can be split out in Tasks A4–A13, since several entities' tests call more than one `cleanup_x` (e.g. the sale/summary interaction tests call both `cleanup_sales` and `cleanup_summaries`).
+The `#[cfg(test)] mod sync_tests` block at the bottom of `commands/sync/mod.rs` opens with a set of helpers shared across many entities' tests: `categories_test_lock()`, `test_remote_pool()`, and one `cleanup_x()` function per entity (`cleanup_categories`, `cleanup_summaries`, `cleanup_products`, `cleanup_customers`, `cleanup_sales`, `cleanup_suppliers`, `cleanup_purchases`, `cleanup_user`, `cleanup_business_settings`, `cleanup_invoicing_settings`), plus `insert_test_user()`. These must be extracted before any entity's tests can be split out in Tasks 4–13, since several entities' tests call more than one `cleanup_x` (e.g. the sale/summary interaction tests call both `cleanup_sales` and `cleanup_summaries`).
 
 **Files:**
 - Create: `src-tauri/src/commands/sync/test_support.rs`
@@ -146,7 +146,7 @@ Create `src-tauri/src/commands/sync/test_support.rs` with the cut content, chang
 
 - [ ] **Step 3: Register the new module and update the remaining test block**
 
-In `src-tauri/src/commands/sync/mod.rs`, inside `#[cfg(test)] mod sync_tests { ... }`, add `use super::test_support::*;` at the top (in place of the helpers you just removed), and add `mod test_support;` at the top of the file (outside the `sync_tests` block, alongside where Task A2's future `mod categories;` etc. declarations will go — for now it's the only `mod` declaration besides the test block).
+In `src-tauri/src/commands/sync/mod.rs`, inside `#[cfg(test)] mod sync_tests { ... }`, add `use super::test_support::*;` at the top (in place of the helpers you just removed), and add `mod test_support;` at the top of the file (outside the `sync_tests` block, alongside where Task 4's future `mod categories;` etc. declarations will go — for now it's the only `mod` declaration besides the test block).
 
 - [ ] **Step 4: Build and test**
 
@@ -162,7 +162,7 @@ git commit -m "refactor(backend): extract shared sync test helpers into test_sup
 
 ---
 
-### Task A4: Split categories push/pull into `commands/sync/categories.rs`
+### Task 4: Split categories push/pull into `commands/sync/categories.rs`
 
 **Files:**
 - Create: `src-tauri/src/commands/sync/categories.rs`
@@ -170,7 +170,7 @@ git commit -m "refactor(backend): extract shared sync test helpers into test_sup
 - Modify: `src-tauri/src/commands/sync/mod.rs`
 
 **Interfaces:**
-- Consumes: `crate::commands::sync::test_support::*` (Task A3), `crate::commands::sync::epoch_utc` (stays in `mod.rs`, see Step 3).
+- Consumes: `crate::commands::sync::test_support::*` (Task 3), `crate::commands::sync::epoch_utc` (stays in `mod.rs`, see Step 3).
 - Produces: `pub(super) async fn push_category_upsert(remote: &PgPool, entity_id: &str, payload: &serde_json::Value) -> Result<(), String>`, `pub(super) async fn pull_categories(local: &SqlitePool, remote: &PgPool) -> Result<usize, String>` — called from `mod.rs`'s `do_drain_and_push`/`do_pull_and_apply` as `categories::push_category_upsert(...)` / `categories::pull_categories(...)`.
 
 - [ ] **Step 1: Move the two functions and their constant**
@@ -187,7 +187,7 @@ use sqlx::{PgPool, SqlitePool};
 
 - [ ] **Step 2: Move the categories tests**
 
-In `src-tauri/src/commands/sync/mod.rs`'s `#[cfg(test)] mod sync_tests` block, find these 6 test functions and cut them verbatim: `drain_and_push_sends_a_pending_category_to_postgres_and_clears_the_outbox`, `pull_and_apply_brings_a_remote_only_category_into_local_sqlite`, `deactivate_then_drain_preserves_name_and_sort_order_in_postgres`, `pull_and_apply_lets_a_genuinely_newer_remote_update_win`, `pull_and_apply_recovers_from_a_malformed_stored_cursor_instead_of_failing_forever`, `pull_and_apply_recovers_from_a_malformed_local_row_timestamp_instead_of_failing_forever` (each is `#[tokio::test] async fn name() { ... }`; they appear consecutively in the file, in this order, immediately after the helpers Task A3 already removed).
+In `src-tauri/src/commands/sync/mod.rs`'s `#[cfg(test)] mod sync_tests` block, find these 6 test functions and cut them verbatim: `drain_and_push_sends_a_pending_category_to_postgres_and_clears_the_outbox`, `pull_and_apply_brings_a_remote_only_category_into_local_sqlite`, `deactivate_then_drain_preserves_name_and_sort_order_in_postgres`, `pull_and_apply_lets_a_genuinely_newer_remote_update_win`, `pull_and_apply_recovers_from_a_malformed_stored_cursor_instead_of_failing_forever`, `pull_and_apply_recovers_from_a_malformed_local_row_timestamp_instead_of_failing_forever` (each is `#[tokio::test] async fn name() { ... }`; they appear consecutively in the file, in this order, immediately after the helpers Task 3 already removed).
 
 Create `src-tauri/src/commands/sync/categories_test.rs`:
 
@@ -204,7 +204,7 @@ use crate::db::test_helpers::setup_test_db;
 
 - [ ] **Step 3: Wire the new modules into `mod.rs`**
 
-In `src-tauri/src/commands/sync/mod.rs`, add near the top (with the other `mod` declarations from Task A3):
+In `src-tauri/src/commands/sync/mod.rs`, add near the top (with the other `mod` declarations from Task 3):
 
 ```rust
 mod categories;
@@ -213,7 +213,7 @@ mod categories;
 mod categories_test;
 ```
 
-Leave `epoch_utc`'s visibility as plain (private) `fn` — Rust lets a child module access its parent module's private items by default, so `categories.rs` (a child of `commands::sync`) can already call `super::epoch_utc()` with no visibility change needed; the same applies to every other entity submodule created in Tasks A5–A13. In `do_drain_and_push`'s match arm, change `("categories", "upsert") => push_category_upsert(remote, &entry.entity_id, &payload).await,` to `("categories", "upsert") => categories::push_category_upsert(remote, &entry.entity_id, &payload).await,`. In `do_pull_and_apply`, change `total_applied += pull_categories(local, remote).await?;` to `total_applied += categories::pull_categories(local, remote).await?;`.
+Leave `epoch_utc`'s visibility as plain (private) `fn` — Rust lets a child module access its parent module's private items by default, so `categories.rs` (a child of `commands::sync`) can already call `super::epoch_utc()` with no visibility change needed; the same applies to every other entity submodule created in Tasks 5–13. In `do_drain_and_push`'s match arm, change `("categories", "upsert") => push_category_upsert(remote, &entry.entity_id, &payload).await,` to `("categories", "upsert") => categories::push_category_upsert(remote, &entry.entity_id, &payload).await,`. In `do_pull_and_apply`, change `total_applied += pull_categories(local, remote).await?;` to `total_applied += categories::pull_categories(local, remote).await?;`.
 
 - [ ] **Step 4: Build and test**
 
@@ -229,7 +229,7 @@ git commit -m "refactor(backend): split categories sync logic into commands/sync
 
 ---
 
-### Task A5: Split products + stock push/pull into `commands/sync/products.rs`
+### Task 5: Split products + stock push/pull into `commands/sync/products.rs`
 
 **Files:**
 - Create: `src-tauri/src/commands/sync/products.rs`
@@ -238,11 +238,11 @@ git commit -m "refactor(backend): split categories sync logic into commands/sync
 
 **Interfaces:**
 - Consumes: `crate::commands::sync::test_support::*`, `crate::commands::sync::epoch_utc`.
-- Produces: `pub(super) async fn push_product_upsert`, `pub(super) async fn push_stock_delta`, `pub(super) async fn push_stock_movement_upsert`, `pub(super) async fn pull_products`, `pub(super) async fn pull_stock_movements` — same call-site pattern as Task A4.
+- Produces: `pub(super) async fn push_product_upsert`, `pub(super) async fn push_stock_delta`, `pub(super) async fn push_stock_movement_upsert`, `pub(super) async fn pull_products`, `pub(super) async fn pull_stock_movements` — same call-site pattern as Task 4.
 
 - [ ] **Step 1: Move the functions, structs, and constants**
 
-Follow the same cut/paste pattern as Task A4, Step 1, for: `const PRODUCTS_CURSOR_KEY`, `const STOCK_MOVEMENTS_CURSOR_KEY`, `async fn push_product_upsert` (with its "A regular field edit's outbox payload NEVER carries stock_qty..." comment), `async fn push_stock_delta` (with its long "The commutative half of the delta design..." / "Re-review fix I1/I2" comment block), `async fn push_stock_movement_upsert` (with its "stock_movements rows are append-only..." comment), the `struct ProductPullRow` definition (with its "A row shape wide enough..." comment), `async fn pull_products` (with its "Mirrors pull_categories's exact structure..." comment), the `struct StockMovementPullRow` definition, and `async fn pull_stock_movements`. Mark each moved function `pub(super)`. Imports needed at the top of `src-tauri/src/commands/sync/products.rs`:
+Follow the same cut/paste pattern as Task 4, Step 1, for: `const PRODUCTS_CURSOR_KEY`, `const STOCK_MOVEMENTS_CURSOR_KEY`, `async fn push_product_upsert` (with its "A regular field edit's outbox payload NEVER carries stock_qty..." comment), `async fn push_stock_delta` (with its long "The commutative half of the delta design..." / "Re-review fix I1/I2" comment block), `async fn push_stock_movement_upsert` (with its "stock_movements rows are append-only..." comment), the `struct ProductPullRow` definition (with its "A row shape wide enough..." comment), `async fn pull_products` (with its "Mirrors pull_categories's exact structure..." comment), the `struct StockMovementPullRow` definition, and `async fn pull_stock_movements`. Mark each moved function `pub(super)`. Imports needed at the top of `src-tauri/src/commands/sync/products.rs`:
 
 ```rust
 use super::epoch_utc;
@@ -284,7 +284,7 @@ git commit -m "refactor(backend): split products/stock sync logic into commands/
 
 ---
 
-### Task A6: Split customers push/pull into `commands/sync/customers.rs`
+### Task 6: Split customers push/pull into `commands/sync/customers.rs`
 
 **Files:**
 - Create: `src-tauri/src/commands/sync/customers.rs`
@@ -307,7 +307,7 @@ use sqlx::{PgPool, SqlitePool};
 
 - [ ] **Step 2: Move the customers test**
 
-Cut `pull_and_apply_brings_a_remote_only_customer_into_local_sqlite` (this is the only test that exercises `push_customer_upsert`/`pull_customers` directly — the other nearby tests in the original file test payments/balance_delta and move in Task A9 instead). Create `src-tauri/src/commands/sync/customers_test.rs`:
+Cut `pull_and_apply_brings_a_remote_only_customer_into_local_sqlite` (this is the only test that exercises `push_customer_upsert`/`pull_customers` directly — the other nearby tests in the original file test payments/balance_delta and move in Task 9 instead). Create `src-tauri/src/commands/sync/customers_test.rs`:
 
 ```rust
 #![cfg(test)]
@@ -337,7 +337,7 @@ git commit -m "refactor(backend): split customers sync logic into commands/sync/
 
 ---
 
-### Task A7: Split payments (payment + balance_delta + ledger) into `commands/sync/payments.rs`
+### Task 7: Split payments (payment + balance_delta + ledger) into `commands/sync/payments.rs`
 
 **Files:**
 - Create: `src-tauri/src/commands/sync/payments.rs`
@@ -392,7 +392,7 @@ git commit -m "refactor(backend): split payments/balance/ledger sync logic into 
 
 ---
 
-### Task A8: Split sales push/pull into `commands/sync/sales.rs`
+### Task 8: Split sales push/pull into `commands/sync/sales.rs`
 
 **Files:**
 - Create: `src-tauri/src/commands/sync/sales.rs`
@@ -448,7 +448,7 @@ git commit -m "refactor(backend): split sales sync logic into commands/sync/sale
 
 ---
 
-### Task A9: Split summaries push/pull into `commands/sync/summaries.rs`
+### Task 9: Split summaries push/pull into `commands/sync/summaries.rs`
 
 **Files:**
 - Create: `src-tauri/src/commands/sync/summaries.rs`
@@ -483,7 +483,7 @@ use crate::db::test_helpers::setup_test_db;
 // (paste the 4 cut test functions here verbatim)
 ```
 
-These tests drive real sales through `do_commit_sale` to produce summary rows — check each test body and add `use crate::commands::sales::{do_commit_sale, CommitSaleInput};` (and any local `line(...)`/`setup_customer_and_product(...)`-style helper the test calls — if such a helper is itself only defined inside `sales.rs`'s own test module rather than `test_support.rs`, either duplicate the small helper locally in this file or, preferably, check whether it's simple enough to inline into the test directly; do not invent new shared infrastructure beyond what Task A3 already extracted).
+These tests drive real sales through `do_commit_sale` to produce summary rows — check each test body and add `use crate::commands::sales::{do_commit_sale, CommitSaleInput};` (and any local `line(...)`/`setup_customer_and_product(...)`-style helper the test calls — if such a helper is itself only defined inside `sales.rs`'s own test module rather than `test_support.rs`, either duplicate the small helper locally in this file or, preferably, check whether it's simple enough to inline into the test directly; do not invent new shared infrastructure beyond what Task 3 already extracted).
 
 - [ ] **Step 3: Wire into `mod.rs`**
 
@@ -503,7 +503,7 @@ git commit -m "refactor(backend): split summaries sync logic into commands/sync/
 
 ---
 
-### Task A10: Split suppliers push/pull into `commands/sync/suppliers.rs`
+### Task 10: Split suppliers push/pull into `commands/sync/suppliers.rs`
 
 **Files:**
 - Create: `src-tauri/src/commands/sync/suppliers.rs`
@@ -556,7 +556,7 @@ git commit -m "refactor(backend): split suppliers sync logic into commands/sync/
 
 ---
 
-### Task A11: Split purchases push/pull into `commands/sync/purchases.rs`
+### Task 11: Split purchases push/pull into `commands/sync/purchases.rs`
 
 **Files:**
 - Create: `src-tauri/src/commands/sync/purchases.rs`
@@ -611,7 +611,7 @@ git commit -m "refactor(backend): split purchases sync logic into commands/sync/
 
 ---
 
-### Task A12: Split settings (business + invoicing) push/pull into `commands/sync/settings.rs`
+### Task 12: Split settings (business + invoicing) push/pull into `commands/sync/settings.rs`
 
 **Files:**
 - Create: `src-tauri/src/commands/sync/settings.rs`
@@ -665,7 +665,7 @@ git commit -m "refactor(backend): split settings sync logic into commands/sync/s
 
 ---
 
-### Task A13: Split users pull into `commands/sync/users.rs`, remove the now-empty test wrapper, final verification
+### Task 13: Split users pull into `commands/sync/users.rs`, remove the now-empty test wrapper, final verification
 
 **Files:**
 - Create: `src-tauri/src/commands/sync/users.rs`
@@ -706,7 +706,7 @@ Add `mod users;` and its test-module declaration. Update `do_pull_and_apply`'s `
 
 - [ ] **Step 4: Remove the now-empty `sync_tests` wrapper**
 
-At this point every test originally in `#[cfg(test)] mod sync_tests { ... }` has moved to a sibling `*_test.rs` file, and every shared helper moved to `test_support.rs` in Task A3. Open `src-tauri/src/commands/sync/mod.rs` and confirm the `#[cfg(test)] mod sync_tests { ... }` block is now empty (only `use` lines with no functions left, or entirely empty). Delete the whole block. `mod.rs` should now contain only: the `mod` declarations for the 10 entity submodules + `test_support`, `enqueue_outbox_tx`, `OutboxEntryRow`, `do_drain_and_push`, `epoch_utc`, `do_pull_and_apply`, and the two `#[tauri::command]` entry points (`drain_and_push`, `pull_and_apply`).
+At this point every test originally in `#[cfg(test)] mod sync_tests { ... }` has moved to a sibling `*_test.rs` file, and every shared helper moved to `test_support.rs` in Task 3. Open `src-tauri/src/commands/sync/mod.rs` and confirm the `#[cfg(test)] mod sync_tests { ... }` block is now empty (only `use` lines with no functions left, or entirely empty). Delete the whole block. `mod.rs` should now contain only: the `mod` declarations for the 10 entity submodules + `test_support`, `enqueue_outbox_tx`, `OutboxEntryRow`, `do_drain_and_push`, `epoch_utc`, `do_pull_and_apply`, and the two `#[tauri::command]` entry points (`drain_and_push`, `pull_and_apply`).
 
 - [ ] **Step 5: Full build, full test, and line-count check**
 
@@ -730,7 +730,7 @@ git commit -m "refactor(backend): split users sync logic into commands/sync/user
 
 ---
 
-### Task A14: Re-measure and conditionally split `sales.rs`, `products.rs`, `customers.rs`
+### Task 14: Re-measure and conditionally split `sales.rs`, `products.rs`, `customers.rs`
 
 **Files:**
 - Modify (conditionally): `src-tauri/src/commands/sales.rs`, `src-tauri/src/commands/products.rs`, `src-tauri/src/commands/customers.rs`
@@ -741,13 +741,13 @@ git commit -m "refactor(backend): split users sync logic into commands/sync/user
 
 Run: `wc -l src-tauri/src/commands/sales.rs src-tauri/src/commands/products.rs src-tauri/src/commands/customers.rs`
 
-These started at 1157/1051/721 lines including their `#[cfg(test)] mod tests` blocks; Task A1 already removed ~15-20 lines of duplicated pagination code from each. Roughly half of each file's original length is its test module (verified during planning: `sales.rs`'s tests start at line 582 of 1157; `products.rs`'s at line 558 of 1051; `customers.rs`'s at line 461 of 721) — these test modules stay where they are (only `commands/sync.rs` had a test-file-separation decision made for it; these three files were not part of that decision and keeping Rust's normal same-file `#[cfg(test)] mod tests` convention here is consistent with every other command file in the codebase, e.g. `users.rs`, `suppliers.rs`, `categories.rs`).
+These started at 1157/1051/721 lines including their `#[cfg(test)] mod tests` blocks; Task 1 already removed ~15-20 lines of duplicated pagination code from each. Roughly half of each file's original length is its test module (verified during planning: `sales.rs`'s tests start at line 582 of 1157; `products.rs`'s at line 558 of 1051; `customers.rs`'s at line 461 of 721) — these test modules stay where they are (only `commands/sync.rs` had a test-file-separation decision made for it; these three files were not part of that decision and keeping Rust's normal same-file `#[cfg(test)] mod tests` convention here is consistent with every other command file in the codebase, e.g. `users.rs`, `suppliers.rs`, `categories.rs`).
 
 - [ ] **Step 2: Decide per file**
 
-For each of the 3 files: if it is now under ~700 lines, take no further action — leave it as is (YAGNI; a single-entity command file mixing its queries and mutations in one file under 700 lines is normal and matches every other command file in this codebase). If a file is still over ~700 lines, split it into `<entity>/queries.rs` (list/search/get functions) and `<entity>/mutations.rs` (create/update/deactivate/adjust functions), following the exact same directory-module + `pub(super)` + sibling-test-file pattern used in Tasks A4–A13, and commit that as its own follow-up change with a message like `refactor(backend): split products.rs into queries/mutations`.
+For each of the 3 files: if it is now under ~700 lines, take no further action — leave it as is (YAGNI; a single-entity command file mixing its queries and mutations in one file under 700 lines is normal and matches every other command file in this codebase). If a file is still over ~700 lines, split it into `<entity>/queries.rs` (list/search/get functions) and `<entity>/mutations.rs` (create/update/deactivate/adjust functions), following the exact same directory-module + `pub(super)` + sibling-test-file pattern used in Tasks 4–13, and commit that as its own follow-up change with a message like `refactor(backend): split products.rs into queries/mutations`.
 
-In practice, given the sizes measured during planning (1157/1051/721 including tests, minus ~15-20 lines each from Task A1), all three are expected to land under 700 lines once you exclude the test module from consideration as "logic that needs splitting" — but confirm with the actual `wc -l` output in Step 1 rather than assuming.
+In practice, given the sizes measured during planning (1157/1051/721 including tests, minus ~15-20 lines each from Task 1), all three are expected to land under 700 lines once you exclude the test module from consideration as "logic that needs splitting" — but confirm with the actual `wc -l` output in Step 1 rather than assuming.
 
 - [ ] **Step 3: If no split was needed, record that and stop**
 
@@ -757,7 +757,7 @@ If Step 2 concluded no further split is warranted for any of the 3 files, there 
 
 ## Phase C — Move report aggregation to the backend
 
-### Task C1: Add `get_summary_range` backend command
+### Task 15: Add `get_summary_range` backend command
 
 **Files:**
 - Create: `src-tauri/src/commands/reports.rs`
@@ -1012,7 +1012,7 @@ Expected: all 4 new tests PASS. If the window-function query fails on the SQLite
 
 - [ ] **Step 6: Register the module and command**
 
-In `src-tauri/src/commands/mod.rs`, add `pub mod reports;` (alphabetically, between `pub mod purchases;` and `pub mod sales;`). In `src-tauri/src/lib.rs`, add `commands::reports::get_summary_range,` to the `tauri::generate_handler![...]` list (near `commands::sales::get_daily_summaries` for now — Task C3 removes that line).
+In `src-tauri/src/commands/mod.rs`, add `pub mod reports;` (alphabetically, between `pub mod purchases;` and `pub mod sales;`). In `src-tauri/src/lib.rs`, add `commands::reports::get_summary_range,` to the `tauri::generate_handler![...]` list (near `commands::sales::get_daily_summaries` for now — Task 17 removes that line).
 
 - [ ] **Step 7: Full build and test**
 
@@ -1028,7 +1028,7 @@ git commit -m "feat(backend): add get_summary_range command doing report aggrega
 
 ---
 
-### Task C2: Wire the frontend to `get_summary_range`, delete `mergeSummaries`
+### Task 16: Wire the frontend to `get_summary_range`, delete `mergeSummaries`
 
 **Files:**
 - Modify: `src/data/repositories/summaries.ts`
@@ -1039,7 +1039,7 @@ git commit -m "feat(backend): add get_summary_range command doing report aggrega
 - Modify: `src/data/schemas.ts`
 
 **Interfaces:**
-- Consumes: backend `get_summary_range` command (Task C1).
+- Consumes: backend `get_summary_range` command (Task 15).
 - Produces: `summariesRepo.getSummaryRange(fromKey: string, toKey: string, maxProducts?: number): Promise<PeriodSummary>` and `EMPTY_PERIOD_SUMMARY: PeriodSummary`, both exported from `src/data/repositories/summaries.ts`.
 
 - [ ] **Step 1: Rewrite the summaries repository**
@@ -1243,25 +1243,25 @@ git commit -m "refactor(frontend): move report aggregation to backend, delete me
 
 ---
 
-### Task C3: Remove the now-dead `get_daily_summaries` backend command
+### Task 17: Remove the now-dead `get_daily_summaries` backend command
 
 **Files:**
 - Modify: `src-tauri/src/commands/sales.rs`
 - Modify: `src-tauri/src/models.rs`
 - Modify: `src-tauri/src/lib.rs`
 
-**Interfaces:** None — pure deletion of dead code following Task C2's frontend migration.
+**Interfaces:** None — pure deletion of dead code following Task 16's frontend migration.
 
 - [ ] **Step 1: Confirm nothing else calls it**
 
 Run: `grep -rn "get_daily_summaries\|do_get_daily_summaries\|DailySummary\b" src/ src-tauri/src`
-Expected: after Task C2, the only remaining hits should be inside `src-tauri/src/commands/sales.rs` and `src-tauri/src/models.rs` themselves (the definitions), and the `lib.rs` registration line. If anything else still references it, stop and investigate before deleting.
+Expected: after Task 16, the only remaining hits should be inside `src-tauri/src/commands/sales.rs` and `src-tauri/src/models.rs` themselves (the definitions), and the `lib.rs` registration line. If anything else still references it, stop and investigate before deleting.
 
 - [ ] **Step 2: Delete the dead code**
 
 In `src-tauri/src/commands/sales.rs`, delete `do_get_daily_summaries` (the whole function, including its nested `SummaryRow` struct) and the `get_daily_summaries` `#[tauri::command]` function. Also delete its two tests: `get_daily_summaries_assembles_cashier_and_product_breakdowns` and `get_daily_summaries_returns_empty_for_a_day_with_no_sales`.
 
-In `src-tauri/src/models.rs`, delete the `DailySummary` struct (its `CashierSummary`/`ProductSummary` neighbors stay — `PeriodSummary` from Task C1 reuses them).
+In `src-tauri/src/models.rs`, delete the `DailySummary` struct (its `CashierSummary`/`ProductSummary` neighbors stay — `PeriodSummary` from Task 15 reuses them).
 
 In `src-tauri/src/lib.rs`, delete the `commands::sales::get_daily_summaries,` line from `tauri::generate_handler![...]`.
 
@@ -1281,7 +1281,7 @@ git commit -m "refactor(backend): remove get_daily_summaries, superseded by get_
 
 ## Phase D — Stale Firestore-era comment sweep
 
-### Task D1: Rewrite comments describing Firestore mechanisms that no longer exist
+### Task 18: Rewrite comments describing Firestore mechanisms that no longer exist
 
 Backend comments that say things like "matches the real (Firestore-backed) salesRepo.commitSale" (in `sync.rs`'s various submodules, `sales.rs`, `products.rs`, `devices.rs`, `models.rs`) are legitimate historical-parity notes explaining why the Rust port behaves a certain way, and were confirmed during planning to still be accurate — **do not touch those**. This task only covers frontend comments that describe Firestore as if it is still the *active* enforcement/runtime mechanism, which is no longer true.
 
@@ -1296,7 +1296,7 @@ Backend comments that say things like "matches the real (Firestore-backed) sales
 
 - [ ] **Step 1: `DashboardPage.tsx` — cashier query comment**
 
-Task C2 already rewrote the admin-block comment. The cashier block (currently just below it) still says:
+Task 16 already rewrote the admin-block comment. The cashier block (currently just below it) still says:
 
 ```typescript
   // Cashier: summaries are admin-only (profit inside), so cashiers read their own sales for today
@@ -1424,7 +1424,7 @@ git commit -m "docs(frontend): correct comments describing retired Firestore-era
 
 ## Phase B — Frontend SOLID + constant extraction
 
-### Task B1: Extract shared `SEARCH_RESULT_LIMIT` constant
+### Task 19: Extract shared `SEARCH_RESULT_LIMIT` constant
 
 `CustomersPage.tsx`, `ProductsPage.tsx`, and `SuppliersPage.tsx` each hardcode the literal `25` as their search-result cap; this is genuine duplication (the same tuning value, copy-pasted 3 times) rather than 3 independently-chosen numbers, so it's worth naming once.
 
@@ -1476,7 +1476,7 @@ git commit -m "refactor(frontend): extract shared SEARCH_RESULT_LIMIT constant"
 
 ---
 
-### Task B2: Verify no further frontend responsibility-mixing needs extraction
+### Task 20: Verify no further frontend responsibility-mixing needs extraction
 
 This task is intentionally a verification step, not a guaranteed code change — Phase C already simplified `DashboardPage.tsx` and `ReportsPage.tsx` by removing their `mergeSummaries` call, and the codebase survey done during planning found no other file mixing fetch+transform+render badly enough to warrant a forced split (see the design doc's Non-goals: "Not pre-emptively splitting frontend files that aren't actually mixing responsibilities").
 

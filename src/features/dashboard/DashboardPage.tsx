@@ -37,12 +37,11 @@ export default function DashboardPage() {
   const merged = adminTodayQuery.data ?? EMPTY_PERIOD_SUMMARY;
 
   // Cashier: summaries are admin-only (profit inside), so cashiers read their own sales for today
-  // instead, via getMySalesTotal's cashier_id+date filters. This MUST stay scoped with the
-  // caller's own uid — get_my_sales_total's cashier_id filter is trusted as given by the Tauri
-  // command (there is no server-side check that the caller IS that cashier), so scoping happens
-  // here in the frontend. It's a single DB-side aggregate read (COUNT + SUM), so unlike a capped
-  // page + client-side reduce, it never undercounts a cashier with more than one page of sales
-  // in a day.
+  // instead, via getMySalesTotal's cashier_id+date filters. get_my_sales_total now enforces this
+  // server-side too (scope_cashier_filter in auth.rs rejects a cashier session requesting anyone
+  // else's id) — this frontend scoping is defense in depth, not the only boundary anymore. It's a
+  // single DB-side aggregate read (COUNT + SUM), so unlike a capped page + client-side reduce, it
+  // never undercounts a cashier with more than one page of sales in a day.
   const mySalesQuery = useQuery({
     queryKey: ["dashboard", "my-sales", uid],
     queryFn: () => salesRepo.getMySalesTotal(uid!, todayStartIso, todayEndIso),

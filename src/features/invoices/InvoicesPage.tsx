@@ -36,12 +36,11 @@ export default function InvoicesPage() {
   useEffect(() => settingsRepo.watchBusiness(setBusiness), []);
   useEffect(() => settingsRepo.watchInvoicing(setInvoicing), []);
 
-  // do_list_sales has no server-side check that a caller-supplied cashier_id filter actually
-  // matches the caller's own identity — it filters by whatever it's given (see
-  // src-tauri/src/commands/sales.rs). So this frontend-side scoping is the ONLY thing preventing
-  // a non-admin from viewing another cashier's sales: regardless of what the (admin-only-visible)
-  // Cashier filter dropdown produces, force cashierUid to the caller's own uid for non-admins.
-  // See the code-quality-refactor design doc's "Follow-up" section for the known gap this reflects.
+  // do_list_sales's cashier_id filter is now also enforced server-side (scope_cashier_filter in
+  // auth.rs rejects a cashier session requesting anyone else's id), so this frontend-side scoping
+  // is defense in depth, not the only boundary. Still force cashierUid to the caller's own uid for
+  // non-admins regardless of what the (admin-only-visible) Cashier filter dropdown produces, so a
+  // non-admin never even sends a mismatched request. See the server-side-auth-enforcement design doc.
   const effectiveFilters: SaleFilters = isAdmin ? filters : { ...filters, cashierUid: uid! };
 
   // Paginated browse (infinite scroll) when not searching — filters run server-side,

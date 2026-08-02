@@ -31,11 +31,10 @@ export function InvoiceFiltersBar({
   onFilters: (f: SaleFilters) => void;
 }) {
   // Role gate lives here (rather than an `isAdmin` prop from InvoicesPage) because it directly
-  // controls whether usersRepo.watchAll fires: list_users has no server-side admin check (it
-  // returns every user to any caller), so this `isAdmin` gate is the only thing preventing a
-  // cashier session from firing that call — purely to avoid a pointless fetch, not a security
-  // boundary. See the code-quality-refactor design doc's "Follow-up" section for the
-  // known gap this reflects.
+  // controls whether usersRepo.watchAll fires: list_users now requires an admin session
+  // server-side too (require_admin in auth.rs), so this `isAdmin` gate is purely to avoid a
+  // pointless fetch/round-trip for a cashier, not the only thing preventing the call from
+  // succeeding. See the server-side-auth-enforcement design doc.
   const { isAdmin } = useAuth();
   const [customer, setCustomer] = useState<WithId<CustomerDoc> | null>(null);
   const [cashiers, setCashiers] = useState<WithId<UserDoc>[]>([]);

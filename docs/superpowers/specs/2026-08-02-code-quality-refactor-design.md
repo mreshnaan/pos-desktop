@@ -173,6 +173,10 @@ design. Workstream D rewrites the affected comments to accurately
 describe today's (client-side-only) enforcement rather than the old
 (server-side) Firestore-rule behavior, without changing that behavior.
 
+**Update 2026-08-02: resolved.** See
+`2026-08-02-server-side-auth-enforcement-design.md` — a session established
+at login now backs real server-side checks on all 4 affected commands.
+
 ## Testing approach
 
 - Backend: existing `cargo test` suite must continue to pass unchanged

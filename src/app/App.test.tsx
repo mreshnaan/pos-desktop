@@ -77,7 +77,18 @@ describe("App routing", () => {
       }
       if (cmd === "remember_user") return Promise.resolve(undefined);
       if (cmd === "list_categories") return Promise.resolve([]);
-      if (cmd === "get_daily_summaries") return Promise.resolve([]);
+      if (cmd === "get_summary_range")
+        return Promise.resolve({
+          salesCount: 0,
+          revenueCents: 0,
+          netCents: 0,
+          costCents: 0,
+          profitCents: 0,
+          discountCents: 0,
+          taxCents: 0,
+          topProducts: [],
+          byCashier: [],
+        });
       if (cmd === "list_products") return Promise.resolve([[], null]);
       if (cmd === "get_total_dues") return Promise.resolve(0);
       return Promise.resolve(undefined);
@@ -106,7 +117,18 @@ describe("App routing", () => {
       if (cmd === "list_categories") return Promise.resolve([]);
       if (cmd === "list_products") return Promise.resolve([[], null]);
       if (cmd === "list_customers") return Promise.resolve([[], null]);
-      if (cmd === "get_daily_summaries") return Promise.resolve([]);
+      if (cmd === "get_summary_range")
+        return Promise.resolve({
+          salesCount: 0,
+          revenueCents: 0,
+          netCents: 0,
+          costCents: 0,
+          profitCents: 0,
+          discountCents: 0,
+          taxCents: 0,
+          topProducts: [],
+          byCashier: [],
+        });
       if (cmd === "get_total_dues") return Promise.resolve(0);
       return Promise.resolve(undefined);
     });
@@ -139,7 +161,18 @@ describe("App routing", () => {
       if (cmd === "list_products") return Promise.resolve([[], null]);
       if (cmd === "list_customers") return Promise.resolve([[], null]);
       if (cmd === "list_sales") return Promise.resolve([[], null]);
-      if (cmd === "get_daily_summaries") return Promise.resolve([]);
+      if (cmd === "get_summary_range")
+        return Promise.resolve({
+          salesCount: 0,
+          revenueCents: 0,
+          netCents: 0,
+          costCents: 0,
+          profitCents: 0,
+          discountCents: 0,
+          taxCents: 0,
+          topProducts: [],
+          byCashier: [],
+        });
       if (cmd === "get_total_dues") return Promise.resolve(0);
       if (cmd === "list_users") return Promise.resolve([]);
       return Promise.resolve(undefined);
@@ -171,7 +204,18 @@ describe("App routing", () => {
         return Promise.resolve({ id: SEEDED_USER.id, name: SEEDED_USER.name, role: SEEDED_USER.role, active: true });
       }
       if (cmd === "remember_user") return Promise.resolve(undefined);
-      if (cmd === "get_daily_summaries") return Promise.resolve([]);
+      if (cmd === "get_summary_range")
+        return Promise.resolve({
+          salesCount: 0,
+          revenueCents: 0,
+          netCents: 0,
+          costCents: 0,
+          profitCents: 0,
+          discountCents: 0,
+          taxCents: 0,
+          topProducts: [],
+          byCashier: [],
+        });
       if (cmd === "list_products") return Promise.resolve([[], null]);
       if (cmd === "get_total_dues") return Promise.resolve(0);
       return Promise.resolve(undefined);
@@ -194,7 +238,18 @@ describe("App routing", () => {
         return Promise.resolve({ id: SEEDED_USER.id, name: SEEDED_USER.name, role: SEEDED_USER.role, active: true });
       }
       if (cmd === "remember_user") return Promise.resolve(undefined);
-      if (cmd === "get_daily_summaries") return Promise.resolve([]);
+      if (cmd === "get_summary_range")
+        return Promise.resolve({
+          salesCount: 0,
+          revenueCents: 0,
+          netCents: 0,
+          costCents: 0,
+          profitCents: 0,
+          discountCents: 0,
+          taxCents: 0,
+          topProducts: [],
+          byCashier: [],
+        });
       if (cmd === "list_products") return Promise.resolve([[], null]);
       if (cmd === "get_total_dues") return Promise.resolve(0);
       if (cmd === "list_suppliers") return Promise.resolve([[], null]);
@@ -225,7 +280,18 @@ describe("App routing", () => {
         return Promise.resolve({ id: SEEDED_CASHIER.id, name: SEEDED_CASHIER.name, role: SEEDED_CASHIER.role, active: true });
       }
       if (cmd === "remember_user") return Promise.resolve(undefined);
-      if (cmd === "get_daily_summaries") return Promise.resolve([]);
+      if (cmd === "get_summary_range")
+        return Promise.resolve({
+          salesCount: 0,
+          revenueCents: 0,
+          netCents: 0,
+          costCents: 0,
+          profitCents: 0,
+          discountCents: 0,
+          taxCents: 0,
+          topProducts: [],
+          byCashier: [],
+        });
       if (cmd === "list_products") return Promise.resolve([[], null]);
       if (cmd === "get_total_dues") return Promise.resolve(0);
       return Promise.resolve(undefined);
@@ -258,7 +324,18 @@ describe("App routing", () => {
         return Promise.resolve({ id: SEEDED_USER.id, name: SEEDED_USER.name, role: SEEDED_USER.role, active: true });
       }
       if (cmd === "remember_user") return Promise.resolve(undefined);
-      if (cmd === "get_daily_summaries") return Promise.resolve([]);
+      if (cmd === "get_summary_range")
+        return Promise.resolve({
+          salesCount: 0,
+          revenueCents: 0,
+          netCents: 0,
+          costCents: 0,
+          profitCents: 0,
+          discountCents: 0,
+          taxCents: 0,
+          topProducts: [],
+          byCashier: [],
+        });
       if (cmd === "list_products") return Promise.resolve([[], null]);
       if (cmd === "get_total_dues") return Promise.resolve(0);
       if (cmd === "list_customers_with_dues") return Promise.resolve([]);
@@ -286,7 +363,18 @@ describe("App routing", () => {
         return Promise.resolve({ id: SEEDED_USER.id, name: SEEDED_USER.name, role: SEEDED_USER.role, active: true });
       }
       if (cmd === "remember_user") return Promise.resolve(undefined);
-      if (cmd === "get_daily_summaries") return Promise.resolve([]);
+      if (cmd === "get_summary_range")
+        return Promise.resolve({
+          salesCount: 0,
+          revenueCents: 0,
+          netCents: 0,
+          costCents: 0,
+          profitCents: 0,
+          discountCents: 0,
+          taxCents: 0,
+          topProducts: [],
+          byCashier: [],
+        });
       if (cmd === "list_products") return Promise.resolve([[], null]);
       if (cmd === "get_total_dues") return Promise.resolve(0);
       if (cmd === "get_business_settings") return Promise.resolve(null);
@@ -315,7 +403,18 @@ describe("App routing", () => {
         return Promise.resolve({ id: SEEDED_USER.id, name: SEEDED_USER.name, role: SEEDED_USER.role, active: true });
       }
       if (cmd === "remember_user") return Promise.resolve(undefined);
-      if (cmd === "get_daily_summaries") return Promise.resolve([]);
+      if (cmd === "get_summary_range")
+        return Promise.resolve({
+          salesCount: 0,
+          revenueCents: 0,
+          netCents: 0,
+          costCents: 0,
+          profitCents: 0,
+          discountCents: 0,
+          taxCents: 0,
+          topProducts: [],
+          byCashier: [],
+        });
       if (cmd === "list_products") return Promise.resolve([[], null]);
       if (cmd === "get_total_dues") return Promise.resolve(0);
       if (cmd === "get_business_settings") return Promise.resolve(null);

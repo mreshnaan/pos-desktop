@@ -90,4 +90,29 @@ describe("BackupTab", () => {
     ).toBeInTheDocument();
     expect(screen.queryByText(/unsynced change.*will be lost/)).not.toBeInTheDocument();
   });
+
+  it("surfaces a recoverable restore failure's error text instead of leaving the 'Restoring…' screen up forever", async () => {
+    // Mirrors a corrupt-backup rejection: do_restore_backup returns
+    // RestoreError::Recoverable, restore_backup does NOT call restart_app(),
+    // so this rejection actually reaches the frontend (unlike a restart,
+    // which would exit the process before the IPC response arrives).
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "list_backups") return Promise.resolve([BACKUP_ROW]);
+      if (cmd === "get_backup_dir") return Promise.resolve("C:\\backups");
+      if (cmd === "get_pending_sync_count") return Promise.resolve(0);
+      if (cmd === "restore_backup") return Promise.reject(new Error("Backup failed integrity check: corrupt"));
+      return Promise.resolve(undefined);
+    });
+
+    renderTab();
+    await openConfirmDialog();
+    fireEvent.click(screen.getByRole("button", { name: "Confirm restore" }));
+
+    expect(
+      await screen.findByText(`Restore failed: Backup failed integrity check: corrupt`),
+    ).toBeInTheDocument();
+    // The "Restoring…" screen must not still be showing -- the user needs
+    // to be able to see and act on the error, not be stuck behind it.
+    expect(screen.queryByText("Restoring…")).not.toBeInTheDocument();
+  });
 });

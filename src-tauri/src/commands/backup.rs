@@ -10,6 +10,33 @@ use crate::auth::{require_admin, SessionState};
 const KEEP_BACKUPS: usize = 30;
 const KEEP_PRE_RESTORE_SNAPSHOTS: usize = 5;
 
+// do_restore_backup closes the local sqlite pool partway through (to release
+// the file handle before the copy/fsync/rename sequence). A failure before
+// that close leaves the pool open and the app otherwise perfectly healthy --
+// it's safe (and much friendlier) to just report the error back to the
+// caller. A failure from the close onward leaves the pool closed with no way
+// to recover short of a restart, so that class of failure must still trigger
+// restart_app() the way Task 4 intended.
+#[derive(Debug)]
+pub(crate) enum RestoreError {
+    Recoverable(String),
+    PoolClosed(String),
+}
+
+impl RestoreError {
+    fn message(&self) -> &str {
+        match self {
+            RestoreError::Recoverable(msg) | RestoreError::PoolClosed(msg) => msg,
+        }
+    }
+}
+
+impl std::fmt::Display for RestoreError {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        write!(f, "{}", self.message())
+    }
+}
+
 // Functions below take a plain `&Path`/`&SqlitePool` rather than an
 // `AppHandle` so they're testable with `tempfile::tempdir()`; the
 // `#[tauri::command]` wrappers resolve the real paths and delegate.
@@ -176,22 +203,22 @@ pub(crate) async fn do_restore_backup(
     dir: &Path,
     db_path: &Path,
     filename: &str,
-) -> Result<(), String> {
-    let backup_path = resolve_backup_path(dir, filename)?;
+) -> Result<(), RestoreError> {
+    let backup_path = resolve_backup_path(dir, filename).map_err(RestoreError::Recoverable)?;
 
     // Integrity check before touching the live database. Uses
     // SqliteConnectOptions::filename() (not a "sqlite://{path}" string) since
     // canonicalized paths carry Windows' `\\?\` prefix, which a URL string breaks on.
     let backup_pool = SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&backup_path))
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| RestoreError::Recoverable(e.to_string()))?;
     let (check,): (String,) = sqlx::query_as("PRAGMA quick_check")
         .fetch_one(&backup_pool)
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| RestoreError::Recoverable(e.to_string()))?;
     backup_pool.close().await;
     if check != "ok" {
-        return Err(format!("Backup failed integrity check: {check}"));
+        return Err(RestoreError::Recoverable(format!("Backup failed integrity check: {check}")));
     }
 
     // Safety snapshot of the current (pre-restore) database, so a bad
@@ -203,10 +230,12 @@ pub(crate) async fn do_restore_backup(
     sqlx::query(&format!("VACUUM INTO '{}'", quote_sqlite_path(&safety_path)))
         .execute(&pool)
         .await
-        .map_err(|e| e.to_string())?;
-    do_prune_old_backups(dir).map_err(|e| format!("prune failed: {e}"))?;
+        .map_err(|e| RestoreError::Recoverable(e.to_string()))?;
+    do_prune_old_backups(dir).map_err(|e| RestoreError::Recoverable(format!("prune failed: {e}")))?;
 
-    // The swapped-in file only takes effect after the app restarts.
+    // The swapped-in file only takes effect after the app restarts. Every
+    // failure from this point onward leaves the pool closed with no way to
+    // recover short of a restart, so it's reported as RestoreError::PoolClosed.
     pool.close().await;
 
     // Copy to a temp file in the same directory as db_path (same volume, so
@@ -218,7 +247,7 @@ pub(crate) async fn do_restore_backup(
     let tmp_path = db_path.with_extension("tmp");
     if let Err(e) = fs::copy(&backup_path, &tmp_path) {
         let _ = fs::remove_file(&tmp_path);
-        return Err(e.to_string());
+        return Err(RestoreError::PoolClosed(e.to_string()));
     }
 
     // The backup being restored may still have stale outbox rows in it (e.g.
@@ -231,12 +260,12 @@ pub(crate) async fn do_restore_backup(
     // opens a one-off connection to a specific sqlite file path.
     let tmp_pool = SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&tmp_path))
         .await
-        .map_err(|e| e.to_string())?;
+        .map_err(|e| RestoreError::PoolClosed(e.to_string()))?;
     let clear_result = sqlx::query("DELETE FROM outbox").execute(&tmp_pool).await;
     tmp_pool.close().await;
     if let Err(e) = clear_result {
         let _ = fs::remove_file(&tmp_path);
-        return Err(e.to_string());
+        return Err(RestoreError::PoolClosed(e.to_string()));
     }
 
     // fs::copy doesn't guarantee the copied bytes are flushed to stable
@@ -250,7 +279,7 @@ pub(crate) async fn do_restore_backup(
     // denied" on a read-only one.)
     if let Err(e) = fs::OpenOptions::new().write(true).open(&tmp_path).and_then(|f| f.sync_all()) {
         let _ = fs::remove_file(&tmp_path);
-        return Err(e.to_string());
+        return Err(RestoreError::PoolClosed(e.to_string()));
     }
     // A rename immediately after closing the SQLite pool has been observed
     // (rarely, non-reproducibly) to fail with a transient Windows "Access is
@@ -268,7 +297,7 @@ pub(crate) async fn do_restore_backup(
     }
     if let Err(e) = rename_result {
         let _ = fs::remove_file(&tmp_path);
-        return Err(e.to_string());
+        return Err(RestoreError::PoolClosed(e.to_string()));
     }
 
     Ok(())
@@ -289,21 +318,29 @@ pub async fn restore_backup(
         .map_err(|e| e.to_string())?
         .join(crate::db::LOCAL_DB_FILENAME);
     // State can't be moved out, but SqlitePool is a cheap Arc handle to clone.
-    let result = do_restore_backup(pool.inner().clone(), &dir, &db_path, &filename).await;
-    if let Err(e) = &result {
-        eprintln!("restore_backup failed: {e}");
+    match do_restore_backup(pool.inner().clone(), &dir, &db_path, &filename).await {
+        Ok(()) => {
+            // Restart unconditionally on success -- the swapped-in file only
+            // takes effect after a full restart.
+            restart_app();
+        }
+        Err(RestoreError::PoolClosed(msg)) => {
+            eprintln!("restore_backup failed: {msg}");
+            // The local pool is already closed with no way to recover short
+            // of a restart -- matches today's behavior for this case.
+            restart_app();
+            return Err(msg); // unreachable -- restart_app() always exits the process first
+        }
+        Err(RestoreError::Recoverable(msg)) => {
+            eprintln!("restore_backup failed: {msg}");
+            // The pool is still open and the app is otherwise perfectly
+            // healthy (e.g. a corrupt backup rejected by the integrity
+            // check) -- just report the error back to the caller instead of
+            // silently relaunching the whole app.
+            return Err(msg);
+        }
     }
-    // Restart unconditionally, not just on success. do_restore_backup closes
-    // the local db pool before it ever touches the live file, so a failure
-    // partway through (copy/fsync/rename) leaves the process running with a
-    // closed pool and no way to recover short of a restart anyway -- every
-    // failure path in do_restore_backup happens before the destructive
-    // rename or leaves it a no-op, so db_path itself is always left intact
-    // on error. Restarting is therefore safe either way (intact original db
-    // on failure, new db on success) and avoids stranding the app with a
-    // dead pool and a frontend stuck on the "Restoring..." card.
-    restart_app();
-    result // unreachable -- restart_app() always exits the process first
+    Ok(())
 }
 
 #[tauri::command]
@@ -578,7 +615,39 @@ mod tests {
 
         let result = do_restore_backup(live_pool, backup_dir.path(), &db_path, "corrupt.sqlite").await;
 
-        assert!(result.is_err());
+        // This must be the recoverable variant -- both the backup-pool
+        // connect attempt and the quick_check itself run before the local
+        // pool is ever closed, so the app is still healthy and
+        // restore_backup must NOT restart, just report the error.
+        match result {
+            Err(RestoreError::Recoverable(_)) => {}
+            other => panic!("expected RestoreError::Recoverable, got {other:?}"),
+        }
+    }
+
+    #[tokio::test]
+    async fn restore_reports_a_pool_closed_error_for_failures_after_the_pool_closes() {
+        let live_dir = tempdir().unwrap();
+        let db_path = live_dir.path().join(crate::db::LOCAL_DB_FILENAME);
+        let live_pool = connect_creating(&db_path).await;
+        sqlx::migrate!("./migrations/sqlite").run(&live_pool).await.unwrap();
+
+        let backup_dir = tempdir().unwrap();
+        // A valid, empty sqlite file -- passes the integrity check (a fresh
+        // db is structurally fine) -- but with none of the app's tables,
+        // including no outbox table. This forces the outbox-clearing DELETE,
+        // which runs after do_restore_backup has already closed the local
+        // pool, to fail, exercising the PoolClosed classification.
+        let backup_path = backup_dir.path().join("no-outbox-table.sqlite");
+        let empty_pool = connect_creating(&backup_path).await;
+        empty_pool.close().await;
+
+        let result = do_restore_backup(live_pool, backup_dir.path(), &db_path, "no-outbox-table.sqlite").await;
+
+        match result {
+            Err(RestoreError::PoolClosed(_)) => {}
+            other => panic!("expected RestoreError::PoolClosed, got {other:?}"),
+        }
     }
 
     #[tokio::test]

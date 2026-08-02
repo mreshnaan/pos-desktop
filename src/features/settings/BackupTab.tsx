@@ -33,17 +33,22 @@ export function BackupTab() {
   const restore = useMutation({
     mutationFn: (filename: string) => backupRepo.restoreBackup(filename),
     onMutate: (filename) => {
-      // The app restarts automatically regardless of whether the restore
-      // succeeds or fails (see restore_backup/restart_app in backup.rs) --
-      // the whole process, including this webview, exits before the
-      // command's response can usually reach the frontend. Show the "in
-      // progress" state as soon as the restore is requested, not on a
-      // promise resolution that will usually never arrive.
+      // A successful restore -- or one that fails after the local db pool is
+      // already closed -- restarts the whole app automatically (see
+      // restore_backup/restart_app in backup.rs), and the process exits
+      // before the command's response can usually reach the frontend. Show
+      // the "in progress" state as soon as the restore is requested, not on
+      // a promise resolution that will usually never arrive.
+      //
+      // A recoverable failure (e.g. a corrupt backup rejected by the
+      // integrity check) leaves the app healthy and does NOT restart, so its
+      // promise does resolve/reject normally -- handled below by falling
+      // back out of this "Restoring…" screen once restore.isError is true.
       setRestoredFilename(filename);
     },
   });
 
-  if (restoredFilename) {
+  if (restoredFilename && !restore.isError) {
     return (
       <Card>
         <CardHeader>
@@ -54,12 +59,6 @@ export function BackupTab() {
             Restoring from <span className="font-medium text-foreground">{restoredFilename}</span>. NovaPOS will
             restart automatically in a moment.
           </p>
-          {restore.isError && (
-            <p className="mt-2 text-sm text-destructive">
-              Restore failed: {restore.error.message}. Your original data was not modified; NovaPOS will restart
-              shortly.
-            </p>
-          )}
         </CardContent>
       </Card>
     );

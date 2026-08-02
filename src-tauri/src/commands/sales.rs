@@ -1,3 +1,4 @@
+use crate::auth::{scope_cashier_filter, SessionState};
 use crate::commands::sync::enqueue_outbox_tx;
 use crate::models::{Sale, SaleLine, SaleWithLines};
 use crate::pagination::{decode_cursor, encode_cursor};
@@ -170,20 +171,24 @@ pub(crate) async fn do_get_sale(pool: &SqlitePool, id: String) -> Result<Option<
 #[tauri::command]
 pub async fn list_sales(
     pool: State<'_, SqlitePool>,
-    filters: SaleFilters,
+    session: State<'_, SessionState>,
+    mut filters: SaleFilters,
     after: Option<String>,
     page_size: i64,
 ) -> Result<(Vec<SaleWithLines>, Option<String>), String> {
+    filters.cashier_id = scope_cashier_filter(session.0.lock().unwrap().as_ref(), filters.cashier_id.as_deref())?;
     do_list_sales(pool.inner(), filters, after, page_size).await
 }
 
 #[tauri::command]
 pub async fn search_sales_by_invoice_no(
     pool: State<'_, SqlitePool>,
+    session: State<'_, SessionState>,
     prefix: String,
     max: i64,
     cashier_id: Option<String>,
 ) -> Result<Vec<SaleWithLines>, String> {
+    let cashier_id = scope_cashier_filter(session.0.lock().unwrap().as_ref(), cashier_id.as_deref())?;
     do_search_sales_by_invoice_no(pool.inner(), prefix, max, cashier_id).await
 }
 
@@ -496,10 +501,13 @@ pub(crate) async fn do_get_my_sales_total(
 #[tauri::command]
 pub async fn get_my_sales_total(
     pool: State<'_, SqlitePool>,
+    session: State<'_, SessionState>,
     cashier_id: String,
     date_from: String,
     date_to: String,
 ) -> Result<(i64, i64), String> {
+    let cashier_id = scope_cashier_filter(session.0.lock().unwrap().as_ref(), Some(cashier_id.as_str()))?
+        .expect("scope_cashier_filter always returns Some when requested is Some");
     do_get_my_sales_total(pool.inner(), cashier_id, date_from, date_to).await
 }
 

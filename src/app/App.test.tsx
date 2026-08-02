@@ -66,7 +66,7 @@ describe("App routing", () => {
     // LoginPage.tsx's only heading-like text is the "NovaPOS" title inside
     // its form -- its presence confirms LoginPage rendered, i.e. RequireAuth
     // redirected here rather than rendering CategoriesPage.
-    expect(screen.getByLabelText("Email")).toBeInTheDocument();
+    expect(screen.getByLabelText("Username")).toBeInTheDocument();
   });
 
   it("navigates to /dashboard after a successful login", async () => {
@@ -85,8 +85,8 @@ describe("App routing", () => {
 
     const router = renderAt("/login");
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText("Email"), "admin@novapos.test");
-    await user.type(screen.getByLabelText("Password"), "admin123");
+    await user.type(screen.getByLabelText("Username"), "admin");
+    await user.type(screen.getByLabelText("PIN"), "1234");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
@@ -113,8 +113,8 @@ describe("App routing", () => {
 
     const router = renderAt("/login");
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText("Email"), "admin@novapos.test");
-    await user.type(screen.getByLabelText("Password"), "admin123");
+    await user.type(screen.getByLabelText("Username"), "admin");
+    await user.type(screen.getByLabelText("PIN"), "1234");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
 
@@ -147,8 +147,8 @@ describe("App routing", () => {
 
     const router = renderAt("/login");
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText("Email"), "admin@novapos.test");
-    await user.type(screen.getByLabelText("Password"), "admin123");
+    await user.type(screen.getByLabelText("Username"), "admin");
+    await user.type(screen.getByLabelText("PIN"), "1234");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
 
@@ -179,8 +179,8 @@ describe("App routing", () => {
 
     const router = renderAt("/login");
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText("Email"), "admin@novapos.test");
-    await user.type(screen.getByLabelText("Password"), "admin123");
+    await user.type(screen.getByLabelText("Username"), "admin");
+    await user.type(screen.getByLabelText("PIN"), "1234");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
 
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
@@ -204,8 +204,8 @@ describe("App routing", () => {
 
     const router = renderAt("/login");
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText("Email"), "admin@novapos.test");
-    await user.type(screen.getByLabelText("Password"), "admin123");
+    await user.type(screen.getByLabelText("Username"), "admin");
+    await user.type(screen.getByLabelText("PIN"), "1234");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
 
@@ -233,8 +233,8 @@ describe("App routing", () => {
 
     const router = renderAt("/login");
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText("Email"), "cashier@novapos.test");
-    await user.type(screen.getByLabelText("Password"), "cashier123");
+    await user.type(screen.getByLabelText("Username"), "cashier");
+    await user.type(screen.getByLabelText("PIN"), "7734");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
 
@@ -269,8 +269,8 @@ describe("App routing", () => {
 
     const router = renderAt("/login");
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText("Email"), "admin@novapos.test");
-    await user.type(screen.getByLabelText("Password"), "admin123");
+    await user.type(screen.getByLabelText("Username"), "admin");
+    await user.type(screen.getByLabelText("PIN"), "1234");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
 
@@ -297,8 +297,8 @@ describe("App routing", () => {
 
     const router = renderAt("/login");
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText("Email"), "admin@novapos.test");
-    await user.type(screen.getByLabelText("Password"), "admin123");
+    await user.type(screen.getByLabelText("Username"), "admin");
+    await user.type(screen.getByLabelText("PIN"), "1234");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
 
@@ -327,8 +327,8 @@ describe("App routing", () => {
       }
       if (cmd === "create_user") {
         expect(args).toEqual({
-          email: "cashier2@novapos.test",
-          password: "cashier123",
+          username: "cashier2",
+          pin: "5678",
           name: "New Cashier",
           role: "cashier",
           active: true,
@@ -340,8 +340,8 @@ describe("App routing", () => {
 
     const router = renderAt("/login");
     const user = userEvent.setup();
-    await user.type(screen.getByLabelText("Email"), "admin@novapos.test");
-    await user.type(screen.getByLabelText("Password"), "admin123");
+    await user.type(screen.getByLabelText("Username"), "admin");
+    await user.type(screen.getByLabelText("PIN"), "1234");
     await user.click(screen.getByRole("button", { name: "Sign in" }));
     await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
 
@@ -352,8 +352,8 @@ describe("App routing", () => {
     await user.click(screen.getByRole("button", { name: "New user" }));
 
     await user.type(screen.getByLabelText("Name"), "New Cashier");
-    await user.type(screen.getByLabelText("Email"), "cashier2@novapos.test");
-    await user.type(screen.getByLabelText("Password"), "cashier123");
+    await user.type(screen.getByLabelText("Username"), "cashier2");
+    await user.type(screen.getByLabelText("PIN"), "5678");
     await user.click(screen.getByRole("button", { name: "Create user" }));
 
     await waitFor(() => expect(screen.getByText("New Cashier")).toBeInTheDocument());

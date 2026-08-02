@@ -195,12 +195,16 @@ pub(crate) async fn do_restore_backup(
     }
 
     // Safety snapshot of the current (pre-restore) database, so a bad
-    // restore is itself recoverable.
+    // restore is itself recoverable. This is a snapshot of the live state as
+    // it is right now, outbox included -- it must NOT have its outbox
+    // cleared (only the backup being restored INTO the live slot gets that
+    // treatment, below).
     let safety_path = dir.join(format!("pre-restore-{}.sqlite", Utc::now().format("%Y%m%d-%H%M%S%.f")));
     sqlx::query(&format!("VACUUM INTO '{}'", quote_sqlite_path(&safety_path)))
         .execute(&pool)
         .await
         .map_err(|e| e.to_string())?;
+    do_prune_old_backups(dir).map_err(|e| format!("prune failed: {e}"))?;
 
     // The swapped-in file only takes effect after the app restarts.
     pool.close().await;
@@ -216,6 +220,25 @@ pub(crate) async fn do_restore_backup(
         let _ = fs::remove_file(&tmp_path);
         return Err(e.to_string());
     }
+
+    // The backup being restored may still have stale outbox rows in it (e.g.
+    // entries already drained once before the backup was taken, or entries
+    // that were in-flight). The sync orchestrator drains-and-pushes the
+    // outbox before it pulls, and the outbox upserts have no updated-at
+    // guard, so resurrecting these would silently re-push stale data and
+    // overwrite newer server state. Clear the copy's outbox before it ever
+    // becomes the live db -- opened the same way the integrity check above
+    // opens a one-off connection to a specific sqlite file path.
+    let tmp_pool = SqlitePool::connect_with(sqlx::sqlite::SqliteConnectOptions::new().filename(&tmp_path))
+        .await
+        .map_err(|e| e.to_string())?;
+    let clear_result = sqlx::query("DELETE FROM outbox").execute(&tmp_pool).await;
+    tmp_pool.close().await;
+    if let Err(e) = clear_result {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e.to_string());
+    }
+
     // fs::copy doesn't guarantee the copied bytes are flushed to stable
     // storage -- fs::rename gives ordering (db_path is never partially
     // written) but not durability. Explicitly sync the temp file's contents
@@ -412,6 +435,112 @@ mod tests {
         let categories = crate::commands::categories::do_list_categories(&restored_pool).await.unwrap();
         assert_eq!(categories.len(), 1);
         assert_eq!(categories[0].name, "Backup Category", "the live db must now contain the backup's data, not its own");
+    }
+
+    #[tokio::test]
+    async fn restore_clears_the_outbox_of_the_restored_backup() {
+        let live_dir = tempdir().unwrap();
+        let db_path = live_dir.path().join(crate::db::LOCAL_DB_FILENAME);
+        let live_pool = connect_creating(&db_path).await;
+        sqlx::migrate!("./migrations/sqlite").run(&live_pool).await.unwrap();
+
+        let backup_dir = tempdir().unwrap();
+        let backup_pool = setup_test_db().await;
+        // Simulate stale outbox rows that were already sitting in the backup
+        // at the time it was taken (e.g. drained once before the backup, or
+        // in-flight). Restoring must not resurrect these, since they'd get
+        // re-pushed on next sync and unconditionally overwrite newer server
+        // data (the outbox upserts have no updated-at guard).
+        sqlx::query(
+            "INSERT INTO outbox (table_name, op, entity_id, payload_json, client_updated_at) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind("categories")
+        .bind("upsert")
+        .bind("some-id")
+        .bind("{}")
+        .bind(chrono::Utc::now().to_rfc3339())
+        .execute(&backup_pool)
+        .await
+        .unwrap();
+        let info = do_backup_now(&backup_pool, backup_dir.path()).await.unwrap();
+
+        do_restore_backup(live_pool, backup_dir.path(), &db_path, &info.filename).await.unwrap();
+
+        let restored_pool = SqlitePool::connect(&format!("sqlite://{}", db_path.display())).await.unwrap();
+        let count = do_get_pending_sync_count(&restored_pool).await.unwrap();
+        assert_eq!(count, 0, "restoring a backup must not resurrect stale outbox rows");
+    }
+
+    #[tokio::test]
+    async fn restore_does_not_clear_the_pre_restore_safety_snapshots_outbox() {
+        let live_dir = tempdir().unwrap();
+        let db_path = live_dir.path().join(crate::db::LOCAL_DB_FILENAME);
+        let live_pool = connect_creating(&db_path).await;
+        sqlx::migrate!("./migrations/sqlite").run(&live_pool).await.unwrap();
+        // The live db (about to be replaced) has its own outbox row, which
+        // must survive unmodified in the pre-restore safety snapshot -- that
+        // snapshot is a record of the current live state, not something being
+        // restored into the live slot.
+        sqlx::query(
+            "INSERT INTO outbox (table_name, op, entity_id, payload_json, client_updated_at) VALUES (?, ?, ?, ?, ?)",
+        )
+        .bind("categories")
+        .bind("upsert")
+        .bind("live-id")
+        .bind("{}")
+        .bind(chrono::Utc::now().to_rfc3339())
+        .execute(&live_pool)
+        .await
+        .unwrap();
+
+        let backup_dir = tempdir().unwrap();
+        let backup_pool = setup_test_db().await;
+        let info = do_backup_now(&backup_pool, backup_dir.path()).await.unwrap();
+
+        do_restore_backup(live_pool, backup_dir.path(), &db_path, &info.filename).await.unwrap();
+
+        let backups = do_list_backups(backup_dir.path()).unwrap();
+        let safety_snapshot = backups
+            .iter()
+            .find(|b| b.filename.starts_with("pre-restore-"))
+            .expect("a pre-restore safety snapshot must have been created");
+        let safety_pool = SqlitePool::connect(&format!(
+            "sqlite://{}",
+            backup_dir.path().join(&safety_snapshot.filename).display()
+        ))
+        .await
+        .unwrap();
+        let count = do_get_pending_sync_count(&safety_pool).await.unwrap();
+        assert_eq!(count, 1, "the pre-restore safety snapshot must preserve its outbox contents unmodified");
+    }
+
+    #[tokio::test]
+    async fn restore_prunes_old_pre_restore_safety_snapshots() {
+        let backup_dir = tempdir().unwrap();
+        let backup_pool = setup_test_db().await;
+        let info = do_backup_now(&backup_pool, backup_dir.path()).await.unwrap();
+
+        // 8 stale pre-restore snapshots already sitting in the backup dir, as
+        // if several prior restores in this session were never pruned (the
+        // I2 bug: do_prune_old_backups was only ever called from
+        // do_backup_now, never from do_restore_backup).
+        for i in 0..8 {
+            std::fs::write(backup_dir.path().join(format!("pre-restore-1999010{i}-000000.sqlite")), "fake").unwrap();
+        }
+
+        let live_dir = tempdir().unwrap();
+        let db_path = live_dir.path().join(crate::db::LOCAL_DB_FILENAME);
+        let live_pool = connect_creating(&db_path).await;
+        sqlx::migrate!("./migrations/sqlite").run(&live_pool).await.unwrap();
+
+        do_restore_backup(live_pool, backup_dir.path(), &db_path, &info.filename).await.unwrap();
+
+        let backups = do_list_backups(backup_dir.path()).unwrap();
+        let pre_restore_count = backups.iter().filter(|b| b.filename.starts_with("pre-restore-")).count();
+        assert_eq!(
+            pre_restore_count, KEEP_PRE_RESTORE_SNAPSHOTS,
+            "do_restore_backup must prune old pre-restore snapshots after creating a new one"
+        );
     }
 
     #[tokio::test]

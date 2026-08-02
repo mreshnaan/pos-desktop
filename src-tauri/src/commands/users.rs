@@ -134,12 +134,14 @@ pub(crate) async fn do_update_user(
 pub async fn create_user(
     remote: State<'_, PgPool>,
     local: State<'_, SqlitePool>,
+    session: State<'_, SessionState>,
     username: String,
     pin: String,
     name: String,
     role: String,
     active: bool,
 ) -> Result<User, String> {
+    require_admin(session.0.lock().unwrap().as_ref())?;
     do_create_user(remote.inner(), local.inner(), username, pin, name, role, active).await
 }
 
@@ -147,11 +149,13 @@ pub async fn create_user(
 pub async fn update_user(
     remote: State<'_, PgPool>,
     local: State<'_, SqlitePool>,
+    session: State<'_, SessionState>,
     id: String,
     name: String,
     role: String,
     active: bool,
 ) -> Result<User, String> {
+    require_admin(session.0.lock().unwrap().as_ref())?;
     do_update_user(remote.inner(), local.inner(), id, name, role, active).await
 }
 

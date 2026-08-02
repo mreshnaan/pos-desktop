@@ -507,7 +507,7 @@ pub async fn get_my_sales_total(
     date_to: String,
 ) -> Result<(i64, i64), String> {
     let cashier_id = scope_cashier_filter(session.0.lock().unwrap().as_ref(), Some(cashier_id.as_str()))?
-        .expect("scope_cashier_filter always returns Some when requested is Some");
+        .ok_or_else(|| "scope_cashier_filter returned None for a Some request".to_string())?;
     do_get_my_sales_total(pool.inner(), cashier_id, date_from, date_to).await
 }
 

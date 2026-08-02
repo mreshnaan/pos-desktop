@@ -173,9 +173,15 @@ design. Workstream D rewrites the affected comments to accurately
 describe today's (client-side-only) enforcement rather than the old
 (server-side) Firestore-rule behavior, without changing that behavior.
 
-**Update 2026-08-02: resolved.** See
+**Update 2026-08-02: partially resolved.** See
 `2026-08-02-server-side-auth-enforcement-design.md` — a session established
-at login now backs real server-side checks on all 4 affected commands.
+at login now backs real server-side checks on the originally-documented
+`list_sales`/`search_sales_by_invoice_no`/`get_my_sales_total`/`list_users`,
+plus `create_user`/`update_user` (a self-promotion bypass found during that
+branch's own final review). Other admin-gated routes
+(`get_summary_range`, `list_purchases`/`record_purchase`,
+`save_business_settings`/`save_invoicing_settings`) still rely on
+client-side `isAdmin` gating only and remain open follow-up work.
 
 ## Testing approach
 

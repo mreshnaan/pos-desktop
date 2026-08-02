@@ -677,8 +677,501 @@ git commit -m "feat(frontend): add Backup tab to Settings"
 
 ---
 
+### Task 3: Address whole-branch review findings
+
+The final whole-branch review (after Tasks 1-2 were each individually approved) found two Important gaps only visible from the cumulative view, plus several Minor hardening items the user asked to fix as well.
+
+**Files:**
+- Modify: `src-tauri/src/commands/backup.rs`
+- Modify: `src-tauri/src/features/settings/BackupTab.tsx` (path shown as under `src-tauri/` is a typo-guard for the implementer — this file is under `src/features/settings/BackupTab.tsx`, same as Task 2)
+- Create: `src/features/settings/BackupTab.test.tsx`
+
+**Interfaces:** None new — this task only changes internals of the existing 5 backend commands and the existing `BackupTab` component; no signature changes visible to other files.
+
+- [ ] **Step 1: Fix the stale pending-sync-count warning (Important #1)**
+
+In `src/features/settings/BackupTab.tsx`, the `pendingSyncQuery` currently inherits the app-wide default `staleTime` (60 seconds, set in `src/app/App.tsx`), so a cached "0" can be shown even after new unsynced changes have accumulated since the last fetch. Force this specific query to always refetch on mount and whenever the confirm dialog opens.
+
+Replace:
+
+```tsx
+  const pendingSyncQuery = useQuery({ queryKey: ["pending-sync-count"], queryFn: () => backupRepo.getPendingSyncCount() });
+```
+
+with:
+
+```tsx
+  const pendingSyncQuery = useQuery({
+    queryKey: ["pending-sync-count"],
+    queryFn: () => backupRepo.getPendingSyncCount(),
+    staleTime: 0,
+    refetchOnMount: "always",
+  });
+```
+
+Then, so the count shown is the count AT THE MOMENT the confirm dialog opens (not just at component mount), refetch it explicitly when a restore is requested. Replace:
+
+```tsx
+                    onClick={() => setConfirmFilename(backupInfo.filename)}
+```
+
+with:
+
+```tsx
+                    onClick={() => {
+                      setConfirmFilename(backupInfo.filename);
+                      void pendingSyncQuery.refetch();
+                    }}
+```
+
+- [ ] **Step 2: Force an automatic app restart after a successful restore (Important #2)**
+
+Rather than relying on the user to notice a "close and reopen" message that can be navigated away from, make `restore_backup` restart the app itself once the file swap succeeds — no plugin dependency needed, just relaunch the current executable and exit.
+
+In `src-tauri/src/commands/backup.rs`, add near the top (after the existing `use` lines):
+
+```rust
+use std::process::Command;
+```
+
+Add a new helper function, right after `quote_sqlite_path`:
+
+```rust
+// Spawns a fresh copy of this same executable, then exits the current
+// process -- the swapped-in database file only takes effect on a full
+// restart (a still-open connection pool elsewhere in the process, or the
+// webview's own in-memory state, would otherwise keep referencing the old
+// data). Spawning first and exiting immediately after means the user
+// never sees a stale "please restart" notice they could navigate away
+// from -- the restart just happens.
+fn restart_app() {
+    if let Ok(exe) = std::env::current_exe() {
+        let _ = Command::new(exe).spawn();
+    }
+    std::process::exit(0);
+}
+```
+
+Update the `restore_backup` command wrapper. Replace:
+
+```rust
+#[tauri::command]
+pub async fn restore_backup(
+    app_handle: AppHandle,
+    pool: State<'_, SqlitePool>,
+    session: State<'_, SessionState>,
+    filename: String,
+) -> Result<(), String> {
+    require_admin(session.0.lock().unwrap().as_ref())?;
+    let dir = app_backup_dir(&app_handle)?;
+    let db_path = app_handle
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join(crate::db::LOCAL_DB_FILENAME);
+    // State can't be moved out, but SqlitePool is a cheap Arc handle to clone.
+    do_restore_backup(pool.inner().clone(), &dir, &db_path, &filename).await
+}
+```
+
+with:
+
+```rust
+#[tauri::command]
+pub async fn restore_backup(
+    app_handle: AppHandle,
+    pool: State<'_, SqlitePool>,
+    session: State<'_, SessionState>,
+    filename: String,
+) -> Result<(), String> {
+    require_admin(session.0.lock().unwrap().as_ref())?;
+    let dir = app_backup_dir(&app_handle)?;
+    let db_path = app_handle
+        .path()
+        .app_data_dir()
+        .map_err(|e| e.to_string())?
+        .join(crate::db::LOCAL_DB_FILENAME);
+    // State can't be moved out, but SqlitePool is a cheap Arc handle to clone.
+    do_restore_backup(pool.inner().clone(), &dir, &db_path, &filename).await?;
+    restart_app();
+    Ok(()) // unreachable -- restart_app() always exits the process first
+}
+```
+
+**Note for the implementer**: `restart_app()` calls `std::process::exit(0)`, which terminates the process immediately and unconditionally — the `Ok(())` after it is unreachable in practice (kept only so the function still type-checks as returning `Result<(), String>`). This means the frontend's `restore.mutate(...)` promise will almost certainly never resolve, because the whole process (including the webview serving the frontend) exits before the IPC response is delivered. This is intentional and is why Step 3 changes the frontend's success-handling copy.
+
+Do NOT add `tauri-plugin-process` or attempt to use a `ProcessExt`/`AppHandle::restart()`-style API for this — the manual `Command::new(exe).spawn()` + `std::process::exit(0)` approach above is deliberately dependency-free and doesn't require verifying an external crate's exact API surface.
+
+- [ ] **Step 3: Update the frontend restore-success copy**
+
+Since restore now restarts the app automatically, the "close and reopen" instruction is stale, and — because the process exits before the promise resolves — the `restore` mutation's `onSuccess` callback may never actually fire in practice. Show a message immediately when the restore is initiated instead of waiting for it to resolve.
+
+In `src/features/settings/BackupTab.tsx`, replace the `restore` mutation:
+
+```tsx
+  const restore = useMutation({
+    mutationFn: (filename: string) => backupRepo.restoreBackup(filename),
+    onSuccess: (_data, filename) => {
+      setConfirmFilename(null);
+      setRestoredFilename(filename);
+    },
+  });
+```
+
+with:
+
+```tsx
+  const restore = useMutation({
+    mutationFn: (filename: string) => backupRepo.restoreBackup(filename),
+    onMutate: (filename) => {
+      // The app restarts automatically once the restore succeeds (see
+      // restore_backup/restart_app in backup.rs) -- the whole process,
+      // including this webview, exits before the command's response can
+      // reach the frontend. Show the "in progress" state as soon as the
+      // restore is requested, not on a promise resolution that will
+      // usually never arrive.
+      setRestoredFilename(filename);
+    },
+  });
+```
+
+And replace the terminal-state JSX:
+
+```tsx
+  if (restoredFilename) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Restore complete</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            Restored from <span className="font-medium text-foreground">{restoredFilename}</span>. Close and
+            reopen NovaPOS for the restored data to take effect.
+          </p>
+        </CardContent>
+      </Card>
+    );
+  }
+```
+
+with:
+
+```tsx
+  if (restoredFilename) {
+    return (
+      <Card>
+        <CardHeader>
+          <CardTitle>Restoring…</CardTitle>
+        </CardHeader>
+        <CardContent>
+          <p className="text-sm text-muted-foreground">
+            Restoring from <span className="font-medium text-foreground">{restoredFilename}</span>. NovaPOS will
+            restart automatically in a moment.
+          </p>
+          {restore.isError && (
+            <p className="mt-2 text-sm text-destructive">
+              Restore failed: {restore.error.message}. NovaPOS was not restarted.
+            </p>
+          )}
+        </CardContent>
+      </Card>
+    );
+  }
+```
+
+(The `restore.isError` branch handles the case where `restore_backup` returns an `Err` before ever reaching `restart_app()` — e.g. a failed integrity check — so the user isn't left staring at a "restarting…" message forever if the restore never actually succeeded.)
+
+- [ ] **Step 4: `fsync` the temp file before renaming (Minor #3)**
+
+In `src-tauri/src/commands/backup.rs`, `do_restore_backup` currently does `fs::copy` then `fs::rename` with no explicit flush — `fs::rename` guarantees ordering (the destination is never partially written) but not durability (a power loss right after the rename could still lose the temp file's data if it was never flushed to disk). Add an explicit sync.
+
+Replace:
+
+```rust
+    let tmp_path = db_path.with_extension("tmp");
+    if let Err(e) = fs::copy(&backup_path, &tmp_path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e.to_string());
+    }
+    fs::rename(&tmp_path, db_path).map_err(|e| e.to_string())?;
+
+    Ok(())
+```
+
+with:
+
+```rust
+    let tmp_path = db_path.with_extension("tmp");
+    if let Err(e) = fs::copy(&backup_path, &tmp_path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e.to_string());
+    }
+    // fs::copy doesn't guarantee the copied bytes are flushed to stable
+    // storage -- fs::rename gives ordering (db_path is never partially
+    // written) but not durability. Explicitly sync the temp file's contents
+    // before the rename so a power loss immediately after doesn't risk
+    // losing data that was never actually written to disk.
+    if let Err(e) = fs::File::open(&tmp_path).and_then(|f| f.sync_all()) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e.to_string());
+    }
+    if let Err(e) = fs::rename(&tmp_path, db_path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e.to_string());
+    }
+
+    Ok(())
+```
+
+(This also folds in the tmp-file cleanup on rename failure from Minor #8 — see Step 6 below for the retry-with-backoff half of that same finding.)
+
+- [ ] **Step 5: Parse `created_at` from the filename instead of filesystem metadata (Minor #4)**
+
+`do_list_backups` currently uses `metadata.created()`, which falls back to an empty string on failure (rendering as "Invalid Date" in the UI) and is inconsistent with `do_backup_now`, which uses `Utc::now()`. Both `novapos-backup-{timestamp}.sqlite` and `pre-restore-{timestamp}.sqlite` filenames already embed the exact creation instant — parse it from there instead, which is portable and self-consistent.
+
+Add a new helper function in `src-tauri/src/commands/backup.rs`, after `quote_sqlite_path`:
+
+```rust
+// Both "novapos-backup-{timestamp}.sqlite" and "pre-restore-{timestamp}.sqlite"
+// filenames embed the exact creation instant already (see do_backup_now /
+// do_restore_backup's safety-snapshot naming) -- parsing it from the
+// filename is more portable than filesystem metadata.created() (which is
+// unsupported on some platforms/filesystems) and keeps this self-consistent
+// with how do_backup_now already reports created_at via Utc::now().
+fn parse_timestamp_from_filename(filename: &str) -> Option<chrono::DateTime<Utc>> {
+    let stem = filename.strip_suffix(".sqlite")?;
+    let ts_str = stem
+        .strip_prefix("novapos-backup-")
+        .or_else(|| stem.strip_prefix("pre-restore-"))?;
+    let naive = chrono::NaiveDateTime::parse_from_str(ts_str, "%Y%m%d-%H%M%S%.f").ok()?;
+    Some(naive.and_utc())
+}
+```
+
+In `do_list_backups`, replace:
+
+```rust
+            let metadata = entry.metadata().map_err(|e| e.to_string())?;
+            let created_at = metadata
+                .created()
+                .ok()
+                .map(|t| chrono::DateTime::<Utc>::from(t).to_rfc3339())
+                .unwrap_or_default();
+```
+
+with:
+
+```rust
+            let metadata = entry.metadata().map_err(|e| e.to_string())?;
+            let created_at = parse_timestamp_from_filename(&entry.file_name().to_string_lossy())
+                .map(|dt| dt.to_rfc3339())
+                .unwrap_or_default();
+```
+
+- [ ] **Step 6: Retry `fs::rename` on transient failure, and give pre-restore snapshots their own retention limit (Minor #5, #8)**
+
+Two independent small changes in the same area of `src-tauri/src/commands/backup.rs`:
+
+First, add a bounded retry around the rename specifically (the observed failure mode during Task 1's review was a transient Windows `Access is denied` immediately after `pool.close()`, which didn't reproduce across several reruns — a short retry absorbs exactly that class of flake without masking a genuine, persistent failure). Replace the rename block from Step 4 one more time:
+
+```rust
+    if let Err(e) = fs::rename(&tmp_path, db_path) {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e.to_string());
+    }
+```
+
+with:
+
+```rust
+    // A rename immediately after closing the SQLite pool has been observed
+    // (rarely, non-reproducibly) to fail with a transient Windows "Access is
+    // denied" -- plausibly the OS not having fully released the file handle
+    // in the instant pool.close() returned. Retrying a few times with a
+    // short delay absorbs that class of flake without masking a genuine,
+    // persistent failure (which will still fail after all attempts).
+    let mut rename_result = fs::rename(&tmp_path, db_path);
+    for _ in 0..4 {
+        if rename_result.is_ok() {
+            break;
+        }
+        std::thread::sleep(std::time::Duration::from_millis(50));
+        rename_result = fs::rename(&tmp_path, db_path);
+    }
+    if let Err(e) = rename_result {
+        let _ = fs::remove_file(&tmp_path);
+        return Err(e.to_string());
+    }
+```
+
+Second, give `pre-restore-*.sqlite` safety snapshots their own bounded retention (currently they're exempt from pruning entirely, so they accumulate forever — each one is a full database copy). Add a new constant near `KEEP_BACKUPS`:
+
+```rust
+const KEEP_PRE_RESTORE_SNAPSHOTS: usize = 5;
+```
+
+Replace `do_prune_old_backups`:
+
+```rust
+fn do_prune_old_backups(dir: &Path) -> std::io::Result<()> {
+    let mut entries: Vec<_> = fs::read_dir(dir)?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().is_some_and(|ext| ext == "sqlite"))
+        .filter(|e| !e.file_name().to_string_lossy().starts_with("pre-restore-"))
+        .collect();
+    entries.sort_by_key(|e| e.file_name());
+    while entries.len() > KEEP_BACKUPS {
+        let oldest = entries.remove(0);
+        fs::remove_file(oldest.path())?;
+    }
+    Ok(())
+}
+```
+
+with:
+
+```rust
+fn do_prune_old_backups(dir: &Path) -> std::io::Result<()> {
+    let all_sqlite_files: Vec<_> = fs::read_dir(dir)?
+        .filter_map(|e| e.ok())
+        .filter(|e| e.path().extension().is_some_and(|ext| ext == "sqlite"))
+        .collect();
+
+    let mut regular: Vec<_> = all_sqlite_files
+        .iter()
+        .filter(|e| !e.file_name().to_string_lossy().starts_with("pre-restore-"))
+        .collect();
+    regular.sort_by_key(|e| e.file_name());
+    while regular.len() > KEEP_BACKUPS {
+        let oldest = regular.remove(0);
+        fs::remove_file(oldest.path())?;
+    }
+
+    let mut pre_restore: Vec<_> = all_sqlite_files
+        .iter()
+        .filter(|e| e.file_name().to_string_lossy().starts_with("pre-restore-"))
+        .collect();
+    pre_restore.sort_by_key(|e| e.file_name());
+    while pre_restore.len() > KEEP_PRE_RESTORE_SNAPSHOTS {
+        let oldest = pre_restore.remove(0);
+        fs::remove_file(oldest.path())?;
+    }
+
+    Ok(())
+}
+```
+
+This changes the existing test `prune_ignores_pre_restore_safety_snapshots`'s meaning slightly — it currently proves pre-restore snapshots are NEVER pruned; after this change they're pruned at a much more generous limit (5) than regular backups (30). Update that test to match:
+
+Replace:
+
+```rust
+    #[tokio::test]
+    async fn prune_ignores_pre_restore_safety_snapshots() {
+        let pool = setup_test_db().await;
+        let dir = tempdir().unwrap();
+        std::fs::write(dir.path().join("pre-restore-19990101-000000.sqlite"), "fake").unwrap();
+        for _ in 0..35 {
+            do_backup_now(&pool, dir.path()).await.unwrap();
+        }
+
+        let backups = do_list_backups(dir.path()).unwrap();
+
+        assert!(backups.iter().any(|b| b.filename == "pre-restore-19990101-000000.sqlite"));
+    }
+```
+
+with:
+
+```rust
+    #[tokio::test]
+    async fn prune_keeps_pre_restore_safety_snapshots_separately_from_regular_backups() {
+        let pool = setup_test_db().await;
+        let dir = tempdir().unwrap();
+        // A pre-restore snapshot with an OLD timestamp -- if pre-restore
+        // pruning shared the same 30-item limit as regular backups, this
+        // would be evicted by the 35 regular backups created below. It must
+        // survive, since its own limit (5) is independent and only enforced
+        // once more than 5 pre-restore snapshots exist.
+        std::fs::write(dir.path().join("pre-restore-19990101-000000.sqlite"), "fake").unwrap();
+        for _ in 0..35 {
+            do_backup_now(&pool, dir.path()).await.unwrap();
+        }
+
+        let backups = do_list_backups(dir.path()).unwrap();
+
+        assert!(backups.iter().any(|b| b.filename == "pre-restore-19990101-000000.sqlite"));
+        assert_eq!(
+            backups.iter().filter(|b| b.filename.starts_with("pre-restore-")).count(),
+            1,
+            "only 1 pre-restore snapshot exists in this test, so none should have been pruned yet"
+        );
+    }
+
+    #[tokio::test]
+    async fn prune_keeps_only_the_newest_5_pre_restore_snapshots() {
+        let pool = setup_test_db().await;
+        let dir = tempdir().unwrap();
+        for i in 0..8 {
+            std::fs::write(dir.path().join(format!("pre-restore-1999010{i}-000000.sqlite")), "fake").unwrap();
+        }
+        do_backup_now(&pool, dir.path()).await.unwrap();
+
+        let backups = do_list_backups(dir.path()).unwrap();
+
+        let pre_restore_count = backups.iter().filter(|b| b.filename.starts_with("pre-restore-")).count();
+        assert_eq!(pre_restore_count, KEEP_PRE_RESTORE_SNAPSHOTS);
+    }
+```
+
+- [ ] **Step 7: Note the WAL/journal-mode coupling (Minor #6)**
+
+Add a comment where the db connection options are configured, so a future change doesn't silently break restore. In `src-tauri/src/db.rs`, find the `SqliteConnectOptions` construction in `init_local_pool` and add a comment directly above the `.create_if_missing(true)`/`.foreign_keys(true)` chain (do not change the actual options — this step is comment-only):
+
+```rust
+    // NOTE for anyone adding `.journal_mode(SqliteJournalMode::Wal)` here in
+    // the future: commands/backup.rs's restore flow (do_restore_backup)
+    // renames a backup file directly over this database's path, which is
+    // only safe because SQLite's default rollback-journal mode leaves no
+    // sidecar file after a clean close (pool.close() in do_restore_backup
+    // guarantees a clean close first). WAL mode instead leaves a persistent
+    // `-wal`/`-shm` sidecar that would NOT be replaced by the rename and
+    // would be incorrectly replayed onto the restored database on next open,
+    // corrupting it. If WAL mode is ever adopted, do_restore_backup must
+    // also remove any `-wal`/`-shm` siblings of db_path as part of the swap.
+```
+
+- [ ] **Step 8: Add frontend tests for the confirm-dialog warning states**
+
+Create `src/features/settings/BackupTab.test.tsx`. Before writing this, read an existing component test in this codebase that mocks `@tauri-apps/api/core`'s `invoke` (e.g. check `src/app/App.test.tsx` for the exact mocking pattern used — `vi.mock("@tauri-apps/api/core", ...)` or similar) and follow that same setup convention rather than inventing a different one.
+
+At minimum, cover:
+- Rendering the component with `listBackups`/`getBackupDir` resolved and `getPendingSyncCount` resolved to a positive number, clicking "Restore" on a backup row, and asserting the dialog shows the "N unsynced change(s)... will be lost" warning text.
+- Same setup but with `getPendingSyncCount` resolved to `0` — assert NEITHER warning message renders.
+- Same setup but with `getPendingSyncCount` rejected (simulating an error) — assert the "Unable to confirm whether there are unsynced changes" message renders instead of no warning at all.
+
+Wrap the component in a `QueryClientProvider` with a fresh `QueryClient` per test (check how other tests in this codebase that use `@tanstack/react-query` set this up — e.g. grep for `QueryClientProvider` in existing `.test.tsx` files — and match that setup).
+
+- [ ] **Step 9: Full build and test**
+
+Run: `cd src-tauri && cargo build --tests && cargo test`
+Expected: builds clean, all tests pass, including the 2 replaced/added pruning tests.
+
+Run: `npx tsc --noEmit && npm test` from the repo root
+Expected: no type errors, all tests pass including the new `BackupTab.test.tsx`.
+
+- [ ] **Step 10: Commit**
+
+```bash
+git add src-tauri/src/commands/backup.rs src-tauri/src/db.rs src/features/settings/BackupTab.tsx src/features/settings/BackupTab.test.tsx
+git commit -m "fix: address whole-branch review findings for backup/restore"
+```
+
+---
+
 ## Final verification
 
 - [ ] Run the full backend suite: `cd src-tauri && cargo build --tests && cargo test`
 - [ ] Run the full frontend suite: `npx tsc --noEmit && npm test && npm run build`
-- [ ] Manual verification (this codebase's convention leaves `#[tauri::command]` wrappers untested-by-design, so end-to-end confirmation is manual, same as the `server-side-auth-enforcement` plan): sign in as admin, open Settings → Backup, click "Back up now", confirm a file appears in the list; click "Restore" on it, confirm the warning dialog appears (with the pending-sync-count line if applicable), confirm restoring, and confirm the "Restore complete — close and reopen NovaPOS" state appears.
+- [ ] Manual verification (this codebase's convention leaves `#[tauri::command]` wrappers untested-by-design, so end-to-end confirmation is manual, same as the `server-side-auth-enforcement` plan): sign in as admin, open Settings → Backup, click "Back up now", confirm a file appears in the list; click "Restore" on it, confirm the warning dialog appears (with the pending-sync-count line if applicable, refetched fresh at dialog-open time), confirm restoring, and confirm the app actually restarts automatically rather than requiring a manual close/reopen.

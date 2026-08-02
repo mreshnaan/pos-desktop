@@ -2,6 +2,7 @@ import { Tabs, TabsContent, TabsList, TabsTrigger } from "@/components/ui/tabs";
 import { BusinessTab } from "./BusinessTab";
 import { InvoicingTab } from "./InvoicingTab";
 import { UsersTab } from "./UsersTab";
+import { BackupTab } from "./BackupTab";
 
 export default function SettingsPage() {
   return (
@@ -12,6 +13,7 @@ export default function SettingsPage() {
           <TabsTrigger value="business">Business</TabsTrigger>
           <TabsTrigger value="invoicing">Invoicing</TabsTrigger>
           <TabsTrigger value="users">Users</TabsTrigger>
+          <TabsTrigger value="backup">Backup</TabsTrigger>
         </TabsList>
         <TabsContent value="business">
           <BusinessTab />
@@ -21,6 +23,9 @@ export default function SettingsPage() {
         </TabsContent>
         <TabsContent value="users">
           <UsersTab />
+        </TabsContent>
+        <TabsContent value="backup">
+          <BackupTab />
         </TabsContent>
       </Tabs>
     </div>

@@ -7,6 +7,7 @@ mod categories;
 mod customers;
 mod payments;
 mod products;
+mod purchases;
 mod sales;
 mod summaries;
 mod suppliers;
@@ -25,6 +26,9 @@ mod payments_test;
 #[path = "products_test.rs"]
 mod products_test;
 #[cfg(test)]
+#[path = "purchases_test.rs"]
+mod purchases_test;
+#[cfg(test)]
 #[path = "sales_test.rs"]
 mod sales_test;
 #[cfg(test)]
@@ -34,7 +38,6 @@ mod summaries_test;
 #[path = "suppliers_test.rs"]
 mod suppliers_test;
 
-const PURCHASES_CURSOR_KEY: &str = "purchases_last_pulled_at";
 const USERS_CURSOR_KEY: &str = "users_last_pulled_at";
 const BUSINESS_SETTINGS_CURSOR_KEY: &str = "business_settings_last_pulled_at";
 const INVOICING_SETTINGS_CURSOR_KEY: &str = "invoicing_settings_last_pulled_at";
@@ -106,7 +109,7 @@ pub(crate) async fn do_drain_and_push(local: &SqlitePool, remote: &PgPool) -> Re
             ("sales", "upsert") => sales::push_sale_upsert(remote, &entry.entity_id, &payload).await,
             ("summaries", "summary_delta") => summaries::push_summary_delta(remote, &payload).await,
             ("suppliers", "upsert") => suppliers::push_supplier_upsert(remote, &entry.entity_id, &payload).await,
-            ("purchases", "upsert") => push_purchase_upsert(remote, &entry.entity_id, &payload).await,
+            ("purchases", "upsert") => purchases::push_purchase_upsert(remote, &entry.entity_id, &payload).await,
             ("business_settings", "upsert") => push_business_settings_upsert(remote, &entry.entity_id, &payload).await,
             ("invoicing_settings", "upsert") => push_invoicing_settings_upsert(remote, &entry.entity_id, &payload).await,
             (table, op) => Err(format!(
@@ -128,56 +131,6 @@ pub(crate) async fn do_drain_and_push(local: &SqlitePool, remote: &PgPool) -> Re
     }
 
     Ok(pushed)
-}
-
-// purchase_lines travel nested inside this SAME payload (the "lines" array)
-// and are pushed as one unit -- there is no separate purchase_lines outbox
-// entry (see do_record_purchase, Task 4). A purchase is created once and
-// never edited after the fact by this codebase, so ON CONFLICT (id) DO
-// NOTHING is appropriate, mirroring push_sale_upsert exactly. Wraps the
-// purchase row and all its lines in one Postgres transaction for the same
-// reason push_sale_upsert does: without it, a peer device's pull_and_apply
-// could race the window between the purchase row committing and its lines
-// committing and observe a purchase with zero/partial lines -- and since
-// pull_purchases (below) only re-fetches lines the FIRST time it sees a
-// given purchase locally, that peer would never backfill the missing lines
-// on a later pull either.
-async fn push_purchase_upsert(remote: &PgPool, entity_id: &str, payload: &serde_json::Value) -> Result<(), String> {
-    let supplier_id = payload["supplierId"].as_str();
-    let supplier_name = payload["supplierName"].as_str();
-    let total_cents = payload["totalCents"].as_i64().ok_or_else(|| "purchases payload missing totalCents".to_string())?;
-    let date = payload["date"].as_str().ok_or_else(|| "purchases payload missing date".to_string())?;
-    let created_by = payload["createdBy"].as_str().ok_or_else(|| "purchases payload missing createdBy".to_string())?;
-    let lines = payload["lines"].as_array().ok_or_else(|| "purchases payload missing lines".to_string())?;
-
-    let mut tx = remote.begin().await.map_err(|e| e.to_string())?;
-
-    sqlx::query(
-        "INSERT INTO purchases (id, supplier_id, supplier_name, total_cents, date, created_by)
-         VALUES ($1::uuid, $2::uuid, $3, $4, $5::timestamptz, $6::uuid)
-         ON CONFLICT (id) DO NOTHING",
-    )
-    .bind(entity_id).bind(supplier_id).bind(supplier_name).bind(total_cents as i32).bind(date).bind(created_by)
-    .execute(&mut *tx).await.map_err(|e| e.to_string())?;
-
-    for l in lines {
-        let line_id = l["id"].as_str().ok_or_else(|| "purchase line missing id".to_string())?;
-        let product_id = l["productId"].as_str().ok_or_else(|| "purchase line missing productId".to_string())?;
-        let name = l["name"].as_str().ok_or_else(|| "purchase line missing name".to_string())?;
-        let qty = l["qty"].as_f64().ok_or_else(|| "purchase line missing qty".to_string())?;
-        let unit_cost_cents = l["unitCostCents"].as_i64().ok_or_else(|| "purchase line missing unitCostCents".to_string())?;
-
-        sqlx::query(
-            "INSERT INTO purchase_lines (id, purchase_id, product_id, name, qty, unit_cost_cents)
-             VALUES ($1::uuid, $2::uuid, $3::uuid, $4, $5, $6)
-             ON CONFLICT (id) DO NOTHING",
-        )
-        .bind(line_id).bind(entity_id).bind(product_id).bind(name).bind(qty).bind(unit_cost_cents as i32)
-        .execute(&mut *tx).await.map_err(|e| e.to_string())?;
-    }
-
-    tx.commit().await.map_err(|e| e.to_string())?;
-    Ok(())
 }
 
 async fn push_business_settings_upsert(remote: &PgPool, entity_id: &str, payload: &serde_json::Value) -> Result<(), String> {
@@ -255,7 +208,7 @@ pub(crate) async fn do_pull_and_apply(local: &SqlitePool, remote: &PgPool) -> Re
     total_applied += sales::pull_sales(local, remote).await?;
     total_applied += summaries::pull_summaries(local, remote).await?;
     total_applied += suppliers::pull_suppliers(local, remote).await?;
-    total_applied += pull_purchases(local, remote).await?;
+    total_applied += purchases::pull_purchases(local, remote).await?;
     total_applied += pull_users(local, remote).await?;
     total_applied += pull_business_settings(local, remote).await?;
     total_applied += pull_invoicing_settings(local, remote).await?;
@@ -535,131 +488,6 @@ async fn pull_invoicing_settings(local: &SqlitePool, remote: &PgPool) -> Result<
     Ok(applied)
 }
 
-#[derive(Debug, sqlx::FromRow)]
-struct PurchaseLinePullRow {
-    id: String,
-    purchase_id: String,
-    product_id: String,
-    name: String,
-    qty: f64,
-    unit_cost_cents: i32,
-}
-
-#[derive(Debug, sqlx::FromRow)]
-struct PurchasePullRow {
-    id: String,
-    supplier_id: Option<String>,
-    supplier_name: Option<String>,
-    total_cents: i32,
-    date: DateTime<Utc>,
-    created_by: String,
-}
-
-// Purchases are append-only and immutable once written (nothing in this
-// codebase ever updates an existing purchase, mirroring
-// sales/stock_movements/ledger/payments), so this is insert-if-absent, no
-// last-write-wins, `date` as the cursor field -- same shape as pull_sales.
-// Lines are pulled alongside their parent purchase in the same pass (a
-// purchase and its lines are always written/read together, never
-// independently), and -- confirmed against pull_sales's CURRENT code, which
-// was hardened after its own initial version shipped without this -- each
-// purchase's local INSERT and all its purchase_lines INSERTs are wrapped in
-// one SQLite transaction (`local.begin()` / `.execute(&mut *tx)` /
-// `tx.commit()` per purchase), exactly mirroring pull_sales, so this does not
-// ship with the same missing-transaction gap that had to be fixed after the
-// fact there. Remote reads for a purchase's lines happen BEFORE the local
-// transaction opens, keeping it short -- same reasoning as pull_sales's own
-// lines fetch.
-async fn pull_purchases(local: &SqlitePool, remote: &PgPool) -> Result<usize, String> {
-    let cursor: Option<(String,)> = sqlx::query_as("SELECT value FROM sync_state WHERE key = ?")
-        .bind(PURCHASES_CURSOR_KEY)
-        .fetch_optional(local)
-        .await
-        .map_err(|e| e.to_string())?;
-    let since: DateTime<Utc> = match cursor {
-        Some((v,)) => DateTime::parse_from_rfc3339(&v).map(|dt| dt.with_timezone(&Utc)).unwrap_or_else(|e| {
-            eprintln!("pull_purchases: stored sync cursor {v:?} failed to parse ({e}), falling back to a full resync");
-            epoch_utc()
-        }),
-        None => epoch_utc(),
-    };
-
-    let rows: Vec<PurchasePullRow> = sqlx::query_as(
-        "SELECT id::text, supplier_id::text, supplier_name, total_cents, date, created_by::text
-         FROM purchases WHERE date > $1 ORDER BY date",
-    )
-    .bind(since)
-    .fetch_all(remote)
-    .await
-    .map_err(|e| e.to_string())?;
-
-    let mut applied = 0usize;
-    let mut latest = since;
-    for row in &rows {
-        if row.date > latest {
-            latest = row.date;
-        }
-
-        // Lines are fetched from remote BEFORE the local transaction opens --
-        // remote is a separate pool/connection from local, so there is nothing
-        // to gain by delaying this read, and it keeps the local transaction as
-        // short as possible. Mirrors pull_sales exactly.
-        let lines: Vec<PurchaseLinePullRow> = sqlx::query_as(
-            "SELECT id::text, purchase_id::text, product_id::text, name, qty, unit_cost_cents
-             FROM purchase_lines WHERE purchase_id = $1::uuid",
-        )
-        .bind(&row.id)
-        .fetch_all(remote)
-        .await
-        .map_err(|e| e.to_string())?;
-
-        let mut tx = local.begin().await.map_err(|e| e.to_string())?;
-
-        let result = sqlx::query(
-            "INSERT INTO purchases (id, supplier_id, supplier_name, total_cents, date, created_by)
-             VALUES (?, ?, ?, ?, ?, ?)
-             ON CONFLICT(id) DO NOTHING",
-        )
-        .bind(&row.id).bind(&row.supplier_id).bind(&row.supplier_name).bind(row.total_cents as i64)
-        .bind(row.date.to_rfc3339()).bind(&row.created_by)
-        .execute(&mut *tx)
-        .await
-        .map_err(|e| e.to_string())?;
-
-        if result.rows_affected() == 0 {
-            // already have this purchase locally (e.g. it's the device that
-            // created it) -- nothing to commit, but still release the
-            // transaction cleanly rather than leaving it open.
-            tx.commit().await.map_err(|e| e.to_string())?;
-            continue;
-        }
-        applied += 1;
-
-        for l in &lines {
-            sqlx::query(
-                "INSERT INTO purchase_lines (id, purchase_id, product_id, name, qty, unit_cost_cents)
-                 VALUES (?, ?, ?, ?, ?, ?)
-                 ON CONFLICT(id) DO NOTHING",
-            )
-            .bind(&l.id).bind(&l.purchase_id).bind(&l.product_id).bind(&l.name).bind(l.qty).bind(l.unit_cost_cents as i64)
-            .execute(&mut *tx)
-            .await
-            .map_err(|e| e.to_string())?;
-        }
-
-        tx.commit().await.map_err(|e| e.to_string())?;
-    }
-
-    sqlx::query("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
-        .bind(PURCHASES_CURSOR_KEY)
-        .bind(latest.to_rfc3339())
-        .execute(local)
-        .await
-        .map_err(|e| e.to_string())?;
-
-    Ok(applied)
-}
-
 #[tauri::command]
 pub async fn drain_and_push(local: State<'_, SqlitePool>, remote: State<'_, PgPool>) -> Result<usize, String> {
     do_drain_and_push(local.inner(), remote.inner()).await
@@ -674,7 +502,6 @@ pub async fn pull_and_apply(local: State<'_, SqlitePool>, remote: State<'_, PgPo
 mod sync_tests {
     use super::*;
     use super::test_support::*;
-    use crate::commands::categories::do_create_category;
     use crate::db::test_helpers::setup_test_db;
 
     #[tokio::test]
@@ -697,393 +524,6 @@ mod sync_tests {
         assert_eq!(role, "admin");
         assert!(active);
 
-        cleanup_user(&remote, &user_id).await;
-    }
-
-    // Task 5: mirrors push_sale_upsert_pushes_the_sale_and_all_its_lines_together
-    // exactly, for purchases instead of sales -- drives the real production
-    // path (do_record_purchase -> do_drain_and_push, nothing hand-inserted
-    // into remote) and asserts BOTH the purchase row AND all its
-    // purchase_lines rows land in Postgres.
-    #[tokio::test]
-    async fn push_purchase_upsert_pushes_the_purchase_and_all_its_lines_together() {
-        let _guard = categories_test_lock().lock().await;
-        let local = setup_test_db().await;
-        let remote = test_remote_pool().await;
-        cleanup_purchases(&remote).await;
-        cleanup_products(&remote).await;
-        cleanup_suppliers(&remote).await;
-        let user_id = insert_test_user(&remote, "purchase-line-integrity-test@example.com").await;
-
-        let category = do_create_category(&local, "Purchase Line Integrity Category".to_string(), 1).await.unwrap();
-        let product = crate::commands::products::do_create_product(
-            &local, "Purchase Line Integrity Product".to_string(), "SKU-PUR-LINE-INTEGRITY".to_string(), category.id.clone(),
-            "pcs".to_string(), 300, 500, 400, 5.0, 0.0, user_id.clone(),
-        )
-        .await
-        .unwrap();
-        let supplier = crate::commands::suppliers::do_create_supplier(&local, "Line Integrity Supplier".to_string(), None, None)
-            .await
-            .unwrap();
-
-        // Push the category/product/supplier to Postgres first so the
-        // purchase's and purchase_lines' own foreign keys (supplier_id,
-        // product_id) resolve when the purchase itself is pushed below.
-        do_drain_and_push(&local, &remote).await.unwrap();
-
-        let recorded = crate::commands::purchases::do_record_purchase(
-            &local,
-            crate::commands::purchases::RecordPurchaseInput {
-                supplier_id: Some(supplier.id.clone()),
-                supplier_name: Some(supplier.name.clone()),
-                lines: vec![
-                    crate::commands::purchases::RecordPurchaseLine {
-                        product_id: product.id.clone(), name: product.name.clone(), qty: 2.0, unit_cost_cents: 300,
-                    },
-                    crate::commands::purchases::RecordPurchaseLine {
-                        product_id: product.id.clone(), name: product.name.clone(), qty: 1.0, unit_cost_cents: 300,
-                    },
-                ],
-                created_by: user_id.clone(),
-            },
-        )
-        .await
-        .unwrap();
-
-        do_drain_and_push(&local, &remote).await.unwrap();
-
-        let (remote_purchase_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM purchases WHERE id = $1::uuid")
-            .bind(&recorded.purchase.id)
-            .fetch_one(&remote)
-            .await
-            .unwrap();
-        assert_eq!(remote_purchase_count, 1, "the purchase row itself must reach Postgres");
-
-        let (remote_line_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM purchase_lines WHERE purchase_id = $1::uuid")
-            .bind(&recorded.purchase.id)
-            .fetch_one(&remote)
-            .await
-            .unwrap();
-        assert_eq!(remote_line_count, 2, "both purchase_lines rows must reach Postgres alongside the purchase, not zero/partial");
-
-        cleanup_purchases(&remote).await;
-        cleanup_products(&remote).await;
-        cleanup_suppliers(&remote).await;
-        cleanup_user(&remote, &user_id).await;
-    }
-
-    // Task 5: mirrors pull_and_apply_brings_a_remote_only_sale_and_its_lines_into_local_sqlite
-    // exactly, for purchases instead of sales -- proves a second device's
-    // pull_and_apply actually brings a remote-only purchase (and its lines)
-    // down, not just that the pushing device's own drain succeeds.
-    #[tokio::test]
-    async fn pull_and_apply_brings_a_remote_only_purchase_and_its_lines_into_local_sqlite() {
-        let _guard = categories_test_lock().lock().await;
-        let device_a = setup_test_db().await;
-        let device_b = setup_test_db().await;
-        let remote = test_remote_pool().await;
-        cleanup_purchases(&remote).await;
-        cleanup_products(&remote).await;
-        cleanup_suppliers(&remote).await;
-        let user_id = insert_test_user(&remote, "pull-purchases@example.com").await;
-
-        let category = do_create_category(&device_a, "Pull Purchase Category".to_string(), 1).await.unwrap();
-        let product = crate::commands::products::do_create_product(
-            &device_a, "Pull Purchase Product".to_string(), "SKU-PULL-PUR".to_string(), category.id.clone(), "pcs".to_string(),
-            100, 200, 150, 5.0, 0.0, user_id.clone(),
-        )
-        .await
-        .unwrap();
-        let supplier = crate::commands::suppliers::do_create_supplier(&device_a, "Pull Purchase Supplier".to_string(), None, None)
-            .await
-            .unwrap();
-        do_drain_and_push(&device_a, &remote).await.unwrap();
-
-        crate::commands::purchases::do_record_purchase(
-            &device_a,
-            crate::commands::purchases::RecordPurchaseInput {
-                supplier_id: Some(supplier.id.clone()),
-                supplier_name: Some(supplier.name.clone()),
-                lines: vec![
-                    crate::commands::purchases::RecordPurchaseLine {
-                        product_id: product.id.clone(), name: "Pull Purchase Product".to_string(), qty: 1.0, unit_cost_cents: 200,
-                    },
-                    crate::commands::purchases::RecordPurchaseLine {
-                        product_id: product.id.clone(), name: "Pull Purchase Product".to_string(), qty: 2.0, unit_cost_cents: 200,
-                    },
-                ],
-                created_by: user_id.clone(),
-            },
-        )
-        .await
-        .unwrap();
-        do_drain_and_push(&device_a, &remote).await.unwrap();
-
-        // device_b never recorded or pushed anything -- this is a pure pull.
-        let applied = do_pull_and_apply(&device_b, &remote).await.unwrap();
-        assert!(applied > 0, "pull_and_apply must report at least the pulled purchase as applied");
-
-        let (local_purchase_count,): (i64,) =
-            sqlx::query_as("SELECT COUNT(*) FROM purchases WHERE supplier_name = 'Pull Purchase Supplier'")
-                .fetch_one(&device_b)
-                .await
-                .unwrap();
-        assert_eq!(local_purchase_count, 1, "the remote-only purchase must land locally on device_b");
-
-        let (local_line_count,): (i64,) = sqlx::query_as(
-            "SELECT COUNT(*) FROM purchase_lines WHERE purchase_id = (SELECT id FROM purchases WHERE supplier_name = 'Pull Purchase Supplier')",
-        )
-        .fetch_one(&device_b)
-        .await
-        .unwrap();
-        assert_eq!(local_line_count, 2, "both of the purchase's lines must land locally too, not just the purchase row");
-
-        cleanup_purchases(&remote).await;
-        cleanup_products(&remote).await;
-        cleanup_suppliers(&remote).await;
-        cleanup_user(&remote, &user_id).await;
-    }
-
-    // Task 6: purchases/suppliers have no balance/summary-style delta to test
-    // for idempotency (unlike sales) -- the risk here is purely the
-    // transactional multi-row push/pull correctness. Mirrors
-    // commit_sale_end_to_end_drain_actually_updates_the_remote_balance's
-    // structure exactly: records a purchase locally, drains it through the
-    // REAL do_record_purchase -> do_drain_and_push path (nothing hand-inserted
-    // into remote), then asserts remote products.stock_qty AND
-    // cost_price_cents both reflect it -- proving push_purchase_upsert's
-    // products/stock_delta and products/upsert outbox entries both actually
-    // land, not just one of the two.
-    #[tokio::test]
-    async fn commit_purchase_end_to_end_drain_actually_updates_remote_stock_and_cost() {
-        // See commit_sale_end_to_end_drain_actually_updates_the_remote_balance
-        // for why this needs a real remote category row and the shared lock.
-        let _guard = categories_test_lock().lock().await;
-        let local = setup_test_db().await;
-        let remote = test_remote_pool().await;
-        cleanup_purchases(&remote).await;
-        cleanup_products(&remote).await;
-        cleanup_suppliers(&remote).await;
-        let user_id = insert_test_user(&remote, "purchase-e2e@example.com").await;
-
-        // Seed a category, product and supplier locally AND push them remotely
-        // first, via the same drain path a real device would use --
-        // do_record_purchase's own preflight checks require the product (and,
-        // when set, the supplier) to already exist locally.
-        let category = do_create_category(&local, "Purchase E2E Category".to_string(), 1).await.unwrap();
-        let product = crate::commands::products::do_create_product(
-            &local, "Purchase E2E Product".to_string(), "SKU-PUR-E2E".to_string(), category.id.clone(), "pcs".to_string(),
-            100, 200, 150, 5.0, 20.0, user_id.clone(),
-        ).await.unwrap();
-        let supplier = crate::commands::suppliers::do_create_supplier(&local, "Purchase E2E Supplier".to_string(), None, None)
-            .await
-            .unwrap();
-        do_drain_and_push(&local, &remote).await.unwrap();
-
-        crate::commands::purchases::do_record_purchase(
-            &local,
-            crate::commands::purchases::RecordPurchaseInput {
-                supplier_id: Some(supplier.id.clone()),
-                supplier_name: Some(supplier.name.clone()),
-                lines: vec![crate::commands::purchases::RecordPurchaseLine {
-                    product_id: product.id.clone(), name: "Purchase E2E Product".to_string(), qty: 10.0, unit_cost_cents: 200,
-                }],
-                created_by: user_id.clone(),
-            },
-        )
-        .await
-        .unwrap();
-
-        do_drain_and_push(&local, &remote).await.unwrap();
-
-        let (remote_stock, remote_cost): (f64, i32) =
-            sqlx::query_as("SELECT stock_qty, cost_price_cents FROM products WHERE id = $1::uuid")
-                .bind(&product.id)
-                .fetch_one(&remote)
-                .await
-                .unwrap();
-        assert_eq!(remote_stock, 30.0, "20 opening stock + 10 purchased = 30 remotely too");
-        // (20 opening * 100 cost + 10 purchased * 200 cost) / 30 total = 133.33.. -> rounds to 133
-        assert_eq!(remote_cost, 133, "remote cost_price_cents must reflect the same weighted average computed locally");
-
-        cleanup_purchases(&remote).await;
-        cleanup_products(&remote).await;
-        cleanup_suppliers(&remote).await;
-        cleanup_user(&remote, &user_id).await;
-    }
-
-    // Two devices each record an independent purchase for the SAME product
-    // while offline, then both sync -- proves the products/stock_delta
-    // component is commutative (both devices' quantities land in the shared
-    // remote stock_qty regardless of push order, exactly like
-    // two_devices_pushing_stock_deltas_for_the_same_product_both_land), while
-    // the products/upsert component that carries cost_price_cents is a plain
-    // full-row overwrite -- NOT commutative, NOT averaged again on the server.
-    // The product starts at zero stock/cost so each device's own weighted-
-    // average computation collapses to "cost := this purchase's own cost"
-    // (do_record_purchase's old_qty <= 0 branch), independent of the other
-    // device's unseen purchase. Device A is drained fully, then device B, so
-    // the LAST push -- device B's full-row products/upsert -- is what remains
-    // in Postgres. This is the accepted client-computed-cost race (design
-    // spec §5, Task 4), not a bug: this test is a regression guard proving the
-    // CURRENT behavior, not a request to "fix" it.
-    #[tokio::test]
-    async fn two_devices_recording_purchases_for_the_same_product_both_land() {
-        // See commit_sale_end_to_end_drain_actually_updates_the_remote_balance
-        // for why this needs a real remote category row and the shared lock.
-        let _guard = categories_test_lock().lock().await;
-        let device_a = setup_test_db().await;
-        let device_b = setup_test_db().await;
-        let remote = test_remote_pool().await;
-        cleanup_purchases(&remote).await;
-        cleanup_products(&remote).await;
-        cleanup_suppliers(&remote).await;
-        let user_id = insert_test_user(&remote, "two-device-purchase@example.com").await;
-
-        let category = do_create_category(&device_a, "Two Device Purchase Category".to_string(), 1).await.unwrap();
-        let product = crate::commands::products::do_create_product(
-            &device_a, "Two Device Purchase Product".to_string(), "SKU-2DEV-PUR".to_string(), category.id.clone(), "pcs".to_string(),
-            0, 200, 150, 5.0, 0.0, user_id.clone(),
-        ).await.unwrap();
-        let supplier = crate::commands::suppliers::do_create_supplier(&device_a, "Two Device Purchase Supplier".to_string(), None, None)
-            .await
-            .unwrap();
-        do_drain_and_push(&device_a, &remote).await.unwrap();
-        do_pull_and_apply(&device_b, &remote).await.unwrap();
-
-        crate::commands::purchases::do_record_purchase(
-            &device_a,
-            crate::commands::purchases::RecordPurchaseInput {
-                supplier_id: Some(supplier.id.clone()),
-                supplier_name: Some(supplier.name.clone()),
-                lines: vec![crate::commands::purchases::RecordPurchaseLine {
-                    product_id: product.id.clone(), name: "Two Device Purchase Product".to_string(), qty: 5.0, unit_cost_cents: 300,
-                }],
-                created_by: user_id.clone(),
-            },
-        )
-        .await
-        .unwrap();
-
-        crate::commands::purchases::do_record_purchase(
-            &device_b,
-            crate::commands::purchases::RecordPurchaseInput {
-                supplier_id: Some(supplier.id.clone()),
-                supplier_name: Some(supplier.name.clone()),
-                lines: vec![crate::commands::purchases::RecordPurchaseLine {
-                    product_id: product.id.clone(), name: "Two Device Purchase Product".to_string(), qty: 3.0, unit_cost_cents: 700,
-                }],
-                created_by: user_id.clone(),
-            },
-        )
-        .await
-        .unwrap();
-
-        // Drain device A fully, then device B fully -- a specific, controlled
-        // order so device B's products/upsert is deterministically the LAST
-        // one to reach Postgres.
-        do_drain_and_push(&device_a, &remote).await.unwrap();
-        do_drain_and_push(&device_b, &remote).await.unwrap();
-
-        let (remote_stock, remote_cost): (f64, i32) =
-            sqlx::query_as("SELECT stock_qty, cost_price_cents FROM products WHERE id = $1::uuid")
-                .bind(&product.id)
-                .fetch_one(&remote)
-                .await
-                .unwrap();
-        assert_eq!(remote_stock, 8.0, "5 (device A) + 3 (device B) = 8 -- the stock_delta component is commutative");
-        assert_eq!(
-            remote_cost, 700,
-            "cost_price_cents is a plain full-row overwrite, not a commutative delta -- the LAST-pushed device \
-             (B) wins outright, it is not silently averaged with device A's 300 again"
-        );
-
-        cleanup_purchases(&remote).await;
-        cleanup_products(&remote).await;
-        cleanup_suppliers(&remote).await;
-        cleanup_user(&remote, &user_id).await;
-    }
-
-    // Mirrors pull_and_apply_brings_a_remote_only_purchase_and_its_lines_into_local_sqlite,
-    // but the supplier is deliberately pushed in the SAME drain as the
-    // purchase (rather than in an earlier drain, before the purchase even
-    // exists) so this test's real point is proving a purchase and its
-    // supplier can land TOGETHER in a single pull_and_apply call on a device
-    // that never pushed anything itself.
-    #[tokio::test]
-    async fn pull_and_apply_brings_a_remote_only_purchase_and_supplier_into_local_sqlite() {
-        let _guard = categories_test_lock().lock().await;
-        let device_a = setup_test_db().await;
-        let device_b = setup_test_db().await;
-        let remote = test_remote_pool().await;
-        cleanup_purchases(&remote).await;
-        cleanup_products(&remote).await;
-        cleanup_suppliers(&remote).await;
-        let user_id = insert_test_user(&remote, "pull-purchase-and-supplier@example.com").await;
-
-        let category = do_create_category(&device_a, "Pull Purchase And Supplier Category".to_string(), 1).await.unwrap();
-        let product = crate::commands::products::do_create_product(
-            &device_a, "Pull Purchase And Supplier Product".to_string(), "SKU-PULL-PUR-SUP".to_string(), category.id.clone(), "pcs".to_string(),
-            100, 200, 150, 5.0, 10.0, user_id.clone(),
-        )
-        .await
-        .unwrap();
-        // Push only the category/product first -- the supplier below is
-        // created AFTER this drain, so it and the purchase that references it
-        // both get pushed together in the SECOND drain.
-        do_drain_and_push(&device_a, &remote).await.unwrap();
-
-        let supplier = crate::commands::suppliers::do_create_supplier(&device_a, "Pull Purchase And Supplier Supplier".to_string(), None, None)
-            .await
-            .unwrap();
-        crate::commands::purchases::do_record_purchase(
-            &device_a,
-            crate::commands::purchases::RecordPurchaseInput {
-                supplier_id: Some(supplier.id.clone()),
-                supplier_name: Some(supplier.name.clone()),
-                lines: vec![crate::commands::purchases::RecordPurchaseLine {
-                    product_id: product.id.clone(), name: "Pull Purchase And Supplier Product".to_string(), qty: 4.0, unit_cost_cents: 200,
-                }],
-                created_by: user_id.clone(),
-            },
-        )
-        .await
-        .unwrap();
-        // Supplier upsert and purchase upsert both sit in the outbox together
-        // now -- this single drain pushes both to Postgres.
-        do_drain_and_push(&device_a, &remote).await.unwrap();
-
-        // device_b never records or pushes anything -- this is a pure pull,
-        // and it must bring the purchase, its lines, AND the supplier down
-        // together in one call.
-        let applied = do_pull_and_apply(&device_b, &remote).await.unwrap();
-        assert!(applied > 0, "pull_and_apply must report at least the pulled rows as applied");
-
-        let (local_supplier_count,): (i64,) =
-            sqlx::query_as("SELECT COUNT(*) FROM suppliers WHERE name = 'Pull Purchase And Supplier Supplier'")
-                .fetch_one(&device_b)
-                .await
-                .unwrap();
-        assert_eq!(local_supplier_count, 1, "the remote-only supplier must land locally on device_b");
-
-        let (local_purchase_count,): (i64,) =
-            sqlx::query_as("SELECT COUNT(*) FROM purchases WHERE supplier_name = 'Pull Purchase And Supplier Supplier'")
-                .fetch_one(&device_b)
-                .await
-                .unwrap();
-        assert_eq!(local_purchase_count, 1, "the remote-only purchase must land locally on device_b");
-
-        let (local_line_count,): (i64,) = sqlx::query_as(
-            "SELECT COUNT(*) FROM purchase_lines WHERE purchase_id = (SELECT id FROM purchases WHERE supplier_name = 'Pull Purchase And Supplier Supplier')",
-        )
-        .fetch_one(&device_b)
-        .await
-        .unwrap();
-        assert_eq!(local_line_count, 1, "the purchase's line must land locally too, not just the purchase row");
-
-        cleanup_purchases(&remote).await;
-        cleanup_products(&remote).await;
-        cleanup_suppliers(&remote).await;
         cleanup_user(&remote, &user_id).await;
     }
 

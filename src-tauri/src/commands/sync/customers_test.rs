@@ -1,6 +1,5 @@
 #![cfg(test)]
 
-use super::customers::*;
 use super::test_support::*;
 use super::do_pull_and_apply;
 

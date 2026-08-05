@@ -1,0 +1,95 @@
+import { spawn, execFileSync, type ChildProcess } from "node:child_process";
+import { existsSync, rmSync } from "node:fs";
+import path from "node:path";
+import { fileURLToPath } from "node:url";
+
+const __dirname = path.dirname(fileURLToPath(import.meta.url));
+const REPO_ROOT = path.resolve(__dirname, "..");
+const SRC_TAURI_DIR = path.join(REPO_ROOT, "src-tauri");
+const CDP_PORT = 9222;
+
+async function waitFor(url: string, timeoutMs: number, label: string): Promise<void> {
+  const deadline = Date.now() + timeoutMs;
+  while (Date.now() < deadline) {
+    try {
+      const res = await fetch(url);
+      if (res.ok) return;
+    } catch {
+      // Not up yet -- keep polling.
+    }
+    await new Promise((r) => setTimeout(r, 300));
+  }
+  throw new Error(`Timed out waiting for ${label} at ${url}`);
+}
+
+function killTree(pid: number | undefined) {
+  if (!pid) return;
+  try {
+    execFileSync("taskkill", ["/F", "/T", "/PID", String(pid)], { stdio: "ignore" });
+  } catch {
+    // Already dead -- fine.
+  }
+}
+
+// tauri.e2e.conf.json's isolated bundle id keeps this from ever touching the
+// real dev app's local SQLite file / AppData folder.
+//
+// Called right after killTree() kills the app process -- on Windows,
+// taskkill /F can return before the OS has fully released the process's
+// open file handles (e.g. novapos.sqlite, WebView2's BrowserMetrics file),
+// so an immediate rmSync can fail with EBUSY/EPERM. Retry with backoff
+// instead of failing the whole run over a transient lock.
+async function wipeE2eAppData(): Promise<void> {
+  const roaming = process.env.APPDATA;
+  const local = process.env.LOCALAPPDATA;
+  for (const base of [roaming, local]) {
+    if (!base) continue;
+    const dir = path.join(base, "com.novapos.app.e2e");
+    if (!existsSync(dir)) continue;
+    for (let attempt = 1; attempt <= 5; attempt++) {
+      try {
+        rmSync(dir, { recursive: true, force: true });
+        break;
+      } catch (e) {
+        if (attempt === 5) throw e;
+        await new Promise((r) => setTimeout(r, 200 * attempt));
+      }
+    }
+  }
+}
+
+export default async function globalSetup() {
+  // 1. Build the frontend (matches the real production build exactly).
+  execFileSync("npm", ["run", "build"], { cwd: REPO_ROOT, stdio: "inherit", shell: true });
+
+  // 2. Build a debug Tauri binary under the isolated e2e identifier.
+  //    --no-bundle: e2e only needs the raw .exe, not installer packaging.
+  await wipeE2eAppData();
+  execFileSync(
+    "npm",
+    ["run", "tauri", "--", "build", "--debug", "--no-bundle", "--config", "src-tauri/tauri.e2e.conf.json"],
+    { cwd: REPO_ROOT, stdio: "inherit", shell: true },
+  );
+
+  const exePath = path.join(SRC_TAURI_DIR, "target/debug/novapos-desktop.exe");
+  if (!existsSync(exePath)) {
+    throw new Error(`${exePath} not found after tauri build`);
+  }
+
+  // 3. Launch the binary with WebView2's CDP port enabled so Playwright can
+  //    drive it. cwd is src-tauri/ (not REPO_ROOT) because config.rs's
+  //    dotenvy::dotenv() call looks for .env in the process's current
+  //    directory, and DATABASE_URL lives at src-tauri/.env.
+  const appProcess: ChildProcess = spawn(exePath, [], {
+    cwd: SRC_TAURI_DIR,
+    env: { ...process.env, WEBVIEW2_ADDITIONAL_BROWSER_ARGUMENTS: `--remote-debugging-port=${CDP_PORT}` },
+    stdio: "inherit",
+  });
+
+  await waitFor(`http://localhost:${CDP_PORT}/json/version`, 30_000, "the desktop app (CDP)");
+
+  return async function globalTeardown() {
+    killTree(appProcess.pid);
+    await wipeE2eAppData();
+  };
+}

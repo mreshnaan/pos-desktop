@@ -1,0 +1,7 @@
+{
+  "identifier": "com.novapos.app.e2e",
+  "productName": "NovaPOS E2E",
+  "bundle": {
+    "active": false
+  }
+}

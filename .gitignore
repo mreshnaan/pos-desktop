@@ -38,3 +38,7 @@ src-tauri/target/
 **/src-tauri/gen/
 src-tauri/.env
 src-tauri/.cargo/
+
+# Playwright e2e test output
+test-results/
+playwright-report/

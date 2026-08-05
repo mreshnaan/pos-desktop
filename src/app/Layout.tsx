@@ -20,7 +20,7 @@ const ROUTES = [
 function Nav() {
   const location = useLocation();
   const navigate = useNavigate();
-  const { isAdmin } = useAuth();
+  const { isAdmin, signOutUser } = useAuth();
   return (
     <nav style={{ display: "flex", gap: "0.5rem", padding: "0.5rem 0" }}>
       {ROUTES.filter((route) => !route.adminOnly || isAdmin).map((route) => (
@@ -32,6 +32,7 @@ function Nav() {
           {route.label}
         </button>
       ))}
+      <button onClick={() => void signOutUser()}>Log out</button>
     </nav>
   );
 }

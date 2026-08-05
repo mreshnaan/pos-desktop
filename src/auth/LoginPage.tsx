@@ -46,7 +46,7 @@ export default function LoginPage() {
           <Label htmlFor="pin">PIN</Label>
           <PinInput id="pin" value={pin} onChange={setPin} />
         </div>
-        {error && <p className="text-sm text-red-600">{error}</p>}
+        {error && <p role="alert" className="text-sm text-red-600">{error}</p>}
         <Button type="submit" className="w-full" disabled={busy}>
           {busy ? "Signing in…" : "Sign in"}
         </Button>

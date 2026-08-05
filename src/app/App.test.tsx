@@ -457,4 +457,58 @@ describe("App routing", () => {
 
     await waitFor(() => expect(screen.getByText("New Cashier")).toBeInTheDocument());
   });
+
+  it("shows an alert and stays on the login screen for a wrong PIN", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_remembered_user") return Promise.resolve(null);
+      if (cmd === "login") return Promise.reject(new Error("Invalid credentials"));
+      return Promise.resolve(undefined);
+    });
+
+    renderAt("/login");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Username"), "admin");
+    await user.type(screen.getByLabelText("PIN"), "9999");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+
+    expect(await screen.findByRole("alert")).toHaveTextContent("Invalid username or PIN");
+  });
+
+  it("logs out via the Log out button and returns to the login screen", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_remembered_user") return Promise.resolve(null);
+      if (cmd === "login") {
+        return Promise.resolve({ id: SEEDED_USER.id, name: SEEDED_USER.name, role: SEEDED_USER.role, active: true });
+      }
+      if (cmd === "remember_user") return Promise.resolve(undefined);
+      if (cmd === "forget_user") return Promise.resolve(undefined);
+      if (cmd === "get_summary_range")
+        return Promise.resolve({
+          salesCount: 0,
+          revenueCents: 0,
+          netCents: 0,
+          costCents: 0,
+          profitCents: 0,
+          discountCents: 0,
+          taxCents: 0,
+          topProducts: [],
+          byCashier: [],
+        });
+      if (cmd === "list_products") return Promise.resolve([[], null]);
+      if (cmd === "get_total_dues") return Promise.resolve(0);
+      return Promise.resolve(undefined);
+    });
+
+    const router = renderAt("/login");
+    const user = userEvent.setup();
+    await user.type(screen.getByLabelText("Username"), "admin");
+    await user.type(screen.getByLabelText("PIN"), "1234");
+    await user.click(screen.getByRole("button", { name: "Sign in" }));
+    await waitFor(() => expect(router.state.location.pathname).toBe("/dashboard"));
+
+    await user.click(screen.getByRole("button", { name: "Log out" }));
+
+    await waitFor(() => expect(router.state.location.pathname).toBe("/login"));
+    expect(invokeMock).toHaveBeenCalledWith("forget_user");
+  });
 });

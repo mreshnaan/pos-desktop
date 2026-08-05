@@ -1,13 +1,11 @@
 use argon2::password_hash::{rand_core::OsRng, SaltString};
 use argon2::{Algorithm, Argon2, Params, PasswordHash, PasswordHasher, PasswordVerifier, Version};
-use keyring::Entry;
 use serde::{Deserialize, Serialize};
-use sqlx::PgPool;
+use sqlx::{PgPool, SqlitePool};
 use std::sync::Mutex;
 use tauri::State;
 
-const KEYRING_SERVICE: &str = "novapos-desktop";
-const KEYRING_REMEMBERED_USER_KEY: &str = "remembered_user_id";
+const REMEMBERED_USER_KEY: &str = "remembered_user_id";
 const ARGON2_MEMORY_COST_KIB: u32 = 65536;
 const ARGON2_TIME_COST: u32 = 3;
 const ARGON2_PARALLELISM: u32 = 1;
@@ -102,34 +100,64 @@ pub async fn login(
     Ok(user)
 }
 
-fn keyring_entry() -> Result<Entry, String> {
-    Entry::new(KEYRING_SERVICE, KEYRING_REMEMBERED_USER_KEY).map_err(|e| e.to_string())
-}
-
 // Stores only a locally-remembered user id for restart convenience -- there
 // is no API token to protect, since login is a direct Postgres/argon2 check,
 // not a network auth event. See the design spec's Auth section.
-#[tauri::command]
-pub fn remember_user(user_id: String) -> Result<(), String> {
-    keyring_entry()?.set_password(&user_id).map_err(|e| e.to_string())
+//
+// Originally OS-keyring-backed (Windows Credential Manager via the `keyring`
+// crate). Switched to local SQLite's `sync_state` key-value table -- the
+// keyring crate's Windows backend hardcodes CRED_PERSIST_ENTERPRISE for
+// every write (src/windows.rs, not configurable via its public API), which
+// only reliably persists on a domain-joined machine with roaming profiles.
+// On a standalone machine, CredWriteW reports success but the credential
+// isn't durably committed, so an immediate CredReadW (even later in the same
+// process) silently returns "not found" -- confirmed with a minimal
+// set_password-then-get_password round-trip in isolation, no Tauri/WebView
+// involved. `sync_state` is already the app's general local key-value store
+// (used elsewhere for sync cursors); reusing it here removes an entire class
+// of OS-credential-store platform quirks and makes this finally testable.
+pub(crate) async fn do_remember_user(local: &SqlitePool, user_id: &str) -> Result<(), String> {
+    sqlx::query("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
+        .bind(REMEMBERED_USER_KEY)
+        .bind(user_id)
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
+pub(crate) async fn do_get_remembered_user(local: &SqlitePool) -> Result<Option<String>, String> {
+    let row: Option<(String,)> = sqlx::query_as("SELECT value FROM sync_state WHERE key = ?")
+        .bind(REMEMBERED_USER_KEY)
+        .fetch_optional(local)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(row.map(|(value,)| value))
+}
+
+pub(crate) async fn do_forget_remembered_user(local: &SqlitePool) -> Result<(), String> {
+    sqlx::query("DELETE FROM sync_state WHERE key = ?")
+        .bind(REMEMBERED_USER_KEY)
+        .execute(local)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(())
 }
 
 #[tauri::command]
-pub fn get_remembered_user() -> Result<Option<String>, String> {
-    match keyring_entry()?.get_password() {
-        Ok(id) => Ok(Some(id)),
-        Err(keyring::Error::NoEntry) => Ok(None),
-        Err(e) => Err(e.to_string()),
-    }
+pub async fn remember_user(local: State<'_, SqlitePool>, user_id: String) -> Result<(), String> {
+    do_remember_user(local.inner(), &user_id).await
 }
 
 #[tauri::command]
-pub fn forget_user(session: State<'_, SessionState>) -> Result<(), String> {
+pub async fn get_remembered_user(local: State<'_, SqlitePool>) -> Result<Option<String>, String> {
+    do_get_remembered_user(local.inner()).await
+}
+
+#[tauri::command]
+pub async fn forget_user(session: State<'_, SessionState>, local: State<'_, SqlitePool>) -> Result<(), String> {
     *session.0.lock().unwrap() = None;
-    match keyring_entry()?.delete_credential() {
-        Ok(()) | Err(keyring::Error::NoEntry) => Ok(()),
-        Err(e) => Err(e.to_string()),
-    }
+    do_forget_remembered_user(local.inner()).await
 }
 
 #[cfg(test)]
@@ -295,5 +323,31 @@ mod tests {
     fn scope_cashier_filter_rejects_a_cashier_session_requesting_no_id() {
         let u = cashier();
         assert!(scope_cashier_filter(Some(&u), None).is_err());
+    }
+
+    #[tokio::test]
+    async fn remembered_user_round_trips_through_local_sqlite() {
+        let local = crate::db::test_helpers::setup_test_db().await;
+
+        assert_eq!(do_get_remembered_user(&local).await.unwrap(), None);
+
+        do_remember_user(&local, "user-42").await.unwrap();
+        assert_eq!(do_get_remembered_user(&local).await.unwrap(), Some("user-42".to_string()));
+
+        // A later login on the same device overwrites the previous id rather
+        // than erroring or appending a second row.
+        do_remember_user(&local, "user-99").await.unwrap();
+        assert_eq!(do_get_remembered_user(&local).await.unwrap(), Some("user-99".to_string()));
+
+        do_forget_remembered_user(&local).await.unwrap();
+        assert_eq!(do_get_remembered_user(&local).await.unwrap(), None);
+    }
+
+    #[tokio::test]
+    async fn forgetting_a_user_that_was_never_remembered_does_not_error() {
+        let local = crate::db::test_helpers::setup_test_db().await;
+
+        do_forget_remembered_user(&local).await.unwrap();
+        assert_eq!(do_get_remembered_user(&local).await.unwrap(), None);
     }
 }

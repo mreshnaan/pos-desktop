@@ -76,10 +76,18 @@ export default function ReportsPage() {
   // productsRepo.iterateAll() walks the whole catalog page by page for the per-product breakdown
   // table — still only worth paying for once the admin actually opens this section (see
   // StockValuationTable's expand/collapse toggle).
+  // staleTime: 0 (not just refetchOnMount) because this query is gated by
+  // `enabled: stockExpanded` rather than always-on -- toggling that flag
+  // re-enables the SAME query observer without remounting ReportsPage, so
+  // refetchOnMount alone would never fire on a collapse/re-expand within one
+  // page visit. staleTime: 0 makes every re-enable count as stale, forcing
+  // a fresh fetch regardless (same pattern as BackupTab.tsx's pendingSyncQuery).
   const stockQuery = useQuery({
     queryKey: ["stock-valuation"],
     queryFn: () => productsRepo.iterateAll(),
     enabled: stockExpanded,
+    staleTime: 0,
+    refetchOnMount: "always",
   });
 
   const cashierRows = useMemo(

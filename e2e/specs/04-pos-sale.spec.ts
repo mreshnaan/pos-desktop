@@ -54,12 +54,16 @@ test("completes a full cash sale from product search through payment", async () 
   // PosPage navigates to /invoices?justSold=<id> on success, and
   // InvoicesPage auto-opens the sale's detail dialog.
   await expect(page.getByRole("dialog")).toBeVisible({ timeout: 15_000 });
-  // The dialog renders via a Portal, so its visibility alone doesn't prove
-  // InvoicesPage's own header has mounted (it can still be behind its own
-  // data-loading state) -- no explicit timeout here previously meant this
-  // used Playwright's 5s default, tight enough to flake under ordinary
-  // timing variance even after the sale genuinely succeeded.
-  await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible({ timeout: 10_000 });
+  // InvoicesPage's own page-level "Invoices" <h1> is a sibling of this
+  // dialog, and Radix's Dialog primitive marks siblings aria-hidden once
+  // the dialog is open -- checking for that heading here can never
+  // reliably pass while the dialog is still open (this isn't a timing
+  // issue a longer wait fixes; two earlier attempts at exactly that both
+  // still flaked). Assert something inside the dialog itself instead: its
+  // own heading is the invoice number (InvoiceDetailDialog), which is both
+  // unaffected by the aria-hidden background and stronger proof the right
+  // sale actually opened.
+  await expect(page.getByRole("dialog").getByRole("heading", { name: /^INV-/ })).toBeVisible();
 
   // Close the dialog -- specs run serially against one shared app instance,
   // and a left-open modal blocks the next spec's nav-bar clicks and other

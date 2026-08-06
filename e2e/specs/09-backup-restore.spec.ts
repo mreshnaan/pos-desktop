@@ -1,11 +1,30 @@
 import { test, expect } from "@playwright/test";
-import { connectToApp, login, navigateTo } from "../helpers";
+import { connectToApp, login, navigateTo, createCategory, removeCategory } from "../helpers";
 
 // Runs last -- restore_backup force-restarts the whole app process
 // (restart_app() in backup.rs), which would break any spec after this one.
+//
+// This app's local SQLite is a sync cache/outbox, not the source of truth
+// (docs/superpowers/specs/2026-08-02-backup-restore-design.md's Non-goals):
+// restoring an older local snapshot only rolls back the LOCAL file, and its
+// now-stale sync cursor makes the very next pull_and_apply re-fetch
+// anything newer from Postgres -- explicitly documented as correct,
+// self-healing behavior, not a bug. The sync orchestrator (App.tsx) starts
+// polling on app mount, before login, so that pull typically completes
+// within the first second or two after restart -- long before this test's
+// own reconnect+login+navigate steps finish. So a category removed (and
+// synced) BEFORE a restore does NOT durably reappear after that restore;
+// it comes back correct (removed) once sync self-heals it. That's the
+// actual data-integrity invariant this test asserts, not "restore brings
+// back everything it captured" (which would be true only for local writes
+// that were never pushed to Postgres at all).
 test("an admin can back up the database and then restore from that backup", async () => {
   const page = await connectToApp();
   await login(page);
+
+  // Data created before the backup, still active when it's taken.
+  const categoryName = `E2E Backup Category ${Date.now()}`;
+  await createCategory(page, categoryName);
 
   await navigateTo(page, "Settings");
   await page.getByRole("tab", { name: "Backup" }).click();
@@ -14,8 +33,30 @@ test("an admin can back up the database and then restore from that backup", asyn
   await expect(page.getByText(/Backup created: novapos-backup-/)).toBeVisible({ timeout: 10_000 });
   await expect(page.getByText(/novapos-backup-.*\.sqlite/).first()).toBeVisible();
 
-  await page.getByRole("button", { name: "Restore", exact: true }).first().click();
-  await expect(page.getByRole("dialog", { name: /Restore from/ })).toBeVisible();
+  // Remove the category AFTER the backup, so it's active in the snapshot
+  // but gone in the current (soon-to-be-remote) state.
+  await removeCategory(page, categoryName);
+
+  await navigateTo(page, "Settings");
+  await page.getByRole("tab", { name: "Backup" }).click();
+
+  // Wait for the removal to actually reach Postgres before restoring --
+  // BackupTab's own "N unsynced changes will be lost" warning (driven by
+  // get_pending_sync_count, i.e. the local outbox row count) is the app's
+  // own signal for this. Clicking Restore each attempt re-triggers that
+  // query's refetch; Cancel and retry if it's still nonzero.
+  await expect(async () => {
+    await page.getByRole("button", { name: "Restore", exact: true }).first().click();
+    const dialog = page.getByRole("dialog", { name: /Restore from/ });
+    await expect(dialog).toBeVisible();
+    const stillPending = await dialog.getByText(/unsynced change/).isVisible();
+    if (stillPending) {
+      await dialog.getByRole("button", { name: "Cancel" }).click();
+      await expect(dialog).not.toBeVisible();
+      throw new Error("outbox not yet drained");
+    }
+  }).toPass({ timeout: 20_000, intervals: [1_000] });
+
   await page.getByRole("button", { name: "Confirm restore" }).click();
 
   // CardTitle (src/components/ui/card.tsx) renders a plain <div>, not a
@@ -44,5 +85,31 @@ test("an admin can back up the database and then restore from that backup", asyn
     reconnected = await connectToApp();
   }).toPass({ timeout: 20_000, intervals: [500] });
 
-  await expect(reconnected!.locator("#username")).toBeVisible({ timeout: 15_000 });
+  const restoredPage = reconnected!;
+  await expect(restoredPage.locator("#username")).toBeVisible({ timeout: 15_000 });
+  await login(restoredPage);
+
+  // Positive proof the restore actually ran its real file-swap code path,
+  // independent of the sync self-heal below (which would look identical
+  // whether or not the swap really happened, since the category ends up
+  // removed either way -- see this test's top comment). do_restore_backup
+  // always writes a "pre-restore-{timestamp}.sqlite" safety snapshot of the
+  // database it's about to overwrite before actually restoring
+  // (backup.rs) -- do_list_backups lists it like any other backup, and
+  // it's the one concrete, deterministic (non-timing-dependent) signal
+  // that the restore's real backend logic executed.
+  await navigateTo(restoredPage, "Settings");
+  await restoredPage.getByRole("tab", { name: "Backup" }).click();
+  await expect(restoredPage.getByText(/pre-restore-.*\.sqlite/).first()).toBeVisible({ timeout: 10_000 });
+
+  // Data-integrity proof: the category was removed (and synced to
+  // Postgres) before the restore, so it should stay removed once the sync
+  // orchestrator's post-restart pull self-heals the locally-restored
+  // (stale, still-active) row back to match Postgres -- not resurrected
+  // permanently by the restore. See this test's top comment for why this
+  // is the correct invariant, not "restore brings back what it captured".
+  await navigateTo(restoredPage, "Categories");
+  await expect(restoredPage.getByRole("row", { name: new RegExp(categoryName) })).not.toBeVisible({
+    timeout: 15_000,
+  });
 });

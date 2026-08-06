@@ -19,7 +19,16 @@ test("recording a purchase adds stock and appears in the purchases list", async 
   await page.getByRole("button", { name: "New product" }).click();
   await page.getByLabel("Name").fill(productName);
   await page.getByLabel("Barcode / SKU").fill(`E2E-PURCHASE-${Date.now()}`);
-  await pickFromCombobox(page, page.getByRole("dialog").getByRole("combobox").first(), categoryName);
+  // Type into the search box: the category list is unpaginated and
+  // accumulates "E2E ..." rows across every prior run, so a plain click can
+  // need to scroll a long popover into view -- typing narrows it to one
+  // match and avoids that scroll/timing flakiness.
+  await pickFromCombobox(
+    page,
+    page.getByRole("dialog", { name: "New product" }).getByRole("combobox").first(),
+    categoryName,
+    "Pick category",
+  );
   await fillMoneyField(page, "Cost price", "300.00");
   await fillMoneyField(page, "Retail price", "500.00");
   await fillMoneyField(page, "Wholesale price", "400.00");

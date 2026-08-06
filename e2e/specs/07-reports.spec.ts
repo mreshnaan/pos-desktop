@@ -46,11 +46,23 @@ test("a completed sale increases today's Sales count and Revenue on the Reports 
   await page.getByRole("button", { name: "New product" }).click();
   await page.getByLabel("Name").fill(productName);
   await page.getByLabel("Barcode / SKU").fill(`E2E-REPORT-${Date.now()}`);
-  await pickFromCombobox(page, page.getByRole("dialog").getByRole("combobox").first(), categoryName);
+  // Type into the search box: the category list is unpaginated and
+  // accumulates "E2E ..." rows across every prior run, so a plain click can
+  // need to scroll a long popover into view -- typing narrows it to one
+  // match and avoids that scroll/timing flakiness.
+  await pickFromCombobox(
+    page,
+    page.getByRole("dialog", { name: "New product" }).getByRole("combobox").first(),
+    categoryName,
+    "Pick category",
+  );
   await fillMoneyField(page, "Retail price", "250.00");
   await fillMoneyField(page, "Wholesale price", "200.00");
   await page.getByLabel("Opening stock").fill("5");
   await page.getByRole("button", { name: "Save" }).click();
+  // Products' listPage is ordered by name, so accumulated "E2E ..." rows
+  // from prior runs can push a fresh one off the first unfiltered page.
+  await page.getByPlaceholder("Search name…").fill(productName);
   await expect(page.getByRole("row", { name: new RegExp(productName) })).toBeVisible({ timeout: 10_000 });
 
   const customerName = `E2E Report Customer ${Date.now()}`;
@@ -59,6 +71,8 @@ test("a completed sale increases today's Sales count and Revenue on the Reports 
   await page.getByLabel("Name").fill(customerName);
   await page.getByLabel("Phone").fill("555-0300");
   await page.getByRole("button", { name: "Save" }).click();
+  // Same accumulation risk as Products above.
+  await page.getByPlaceholder("Search name…").fill(customerName);
   await expect(page.getByRole("row", { name: new RegExp(customerName) })).toBeVisible({ timeout: 10_000 });
 
   await navigateTo(page, "POS");

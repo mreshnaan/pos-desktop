@@ -2,6 +2,18 @@
 
 > **For agentic workers:** REQUIRED SUB-SKILL: Use superpowers:subagent-driven-development (recommended) or superpowers:executing-plans to implement this plan task-by-task. Steps use checkbox (`- [ ]`) syntax for tracking.
 
+> **Status: implementation complete, plan text not fully re-synced.** The code
+> in `e2e/` is authoritative over this document. In particular: Category's
+> field became a `SearchCombobox` after this plan was written, so any snippet
+> below still showing `page.getByRole("dialog")` unscoped (without
+> `{ name: "New product" }`) or a `pickFromCombobox` call with no
+> `searchPlaceholder` for Category is stale — see `e2e/helpers.ts`'s
+> `pickFromCombobox` doc comment and `e2e/specs/03-products.spec.ts` through
+> `07-reports.spec.ts` for the current pattern. Setup/cleanup for
+> category+product now goes through `createCategory`/`removeCategory`/
+> `createProduct`/`removeProduct`/`createCustomer` in `e2e/helpers.ts` rather
+> than the inline blocks shown in the per-task snippets below.
+
 **Goal:** Give novapos a working Playwright + WebView2 CDP end-to-end test suite that drives the real compiled Tauri binary, covering login/logout, categories, products, POS sales, customer credit, purchases, reports, roles, and backup/restore.
 
 **Architecture:** `e2e/global-setup.ts` builds the frontend and a debug Tauri binary under an isolated bundle identifier, launches it with WebView2's CDP remote-debugging port open, and returns a teardown function. `e2e/playwright.config.ts` runs specs serially against that one running instance. `e2e/helpers.ts` provides `connectToApp`/`login`/`logout`/`navigateTo`/`pickFromCombobox`. Each spec in `e2e/specs/` drives one feature area through the real UI, using uniquely-named data it creates and (where possible) cleans up itself.
@@ -1071,8 +1083,8 @@ Expected: PASS — 1 passed. If the reconnect-after-restart step is flaky (the o
 
 - [ ] **Step 3: Run the whole e2e suite twice in a row**
 
-Run: `npm run test:e2e` (all 10 spec files, twice back to back)
-Expected: PASS both times — 11 passed each run (01-auth has 2 tests, the other 9 specs have 1 each). Running twice proves specs correctly reset state for each other and aren't relying on a fresh-database first run to pass.
+Run: `npm run test:e2e` (all 9 spec files, twice back to back)
+Expected: PASS both times — 10 passed each run (01-auth has 2 tests, the other 8 specs have 1 each). Running twice proves specs correctly reset state for each other and aren't relying on a fresh-database first run to pass.
 
 - [ ] **Step 4: Run the existing suites once more to confirm no regressions**
 

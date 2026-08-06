@@ -1,5 +1,15 @@
 import { test, expect } from "@playwright/test";
-import { connectToApp, login, navigateTo, pickFromCombobox, fillMoneyField } from "../helpers";
+import {
+  connectToApp,
+  login,
+  navigateTo,
+  pickFromCombobox,
+  createCategory,
+  createProduct,
+  createCustomer,
+  removeProduct,
+  removeCategory,
+} from "../helpers";
 
 test("completes a full cash sale from product search through payment", async () => {
   const page = await connectToApp();
@@ -7,45 +17,20 @@ test("completes a full cash sale from product search through payment", async () 
 
   // Self-contained setup: category, product, customer.
   const categoryName = `E2E Category ${Date.now()}`;
-  await navigateTo(page, "Categories");
-  await page.getByRole("button", { name: "New category" }).click();
-  await page.getByLabel("Name").fill(categoryName);
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("row", { name: new RegExp(categoryName) })).toBeVisible({ timeout: 10_000 });
+  await createCategory(page, categoryName);
 
   const productName = `E2E Sale Product ${Date.now()}`;
-  await navigateTo(page, "Products");
-  await page.getByRole("button", { name: "New product" }).click();
-  await page.getByLabel("Name").fill(productName);
-  await page.getByLabel("Barcode / SKU").fill(`E2E-SALE-${Date.now()}`);
-  // Type into the search box: the category list is unpaginated and
-  // accumulates "E2E ..." rows across every prior run, so a plain click can
-  // need to scroll a long popover into view -- typing narrows it to one
-  // match and avoids that scroll/timing flakiness.
-  await pickFromCombobox(
-    page,
-    page.getByRole("dialog", { name: "New product" }).getByRole("combobox").first(),
+  await createProduct(page, {
+    name: productName,
+    sku: `E2E-SALE-${Date.now()}`,
     categoryName,
-    "Pick category",
-  );
-  await fillMoneyField(page, "Retail price", "100.00");
-  await fillMoneyField(page, "Wholesale price", "80.00");
-  await page.getByLabel("Opening stock").fill("20");
-  await page.getByRole("button", { name: "Save" }).click();
-  // Products' listPage is ordered by name, so accumulated "E2E ..." rows
-  // from prior runs can push a fresh one off the first unfiltered page.
-  await page.getByPlaceholder("Search name…").fill(productName);
-  await expect(page.getByRole("row", { name: new RegExp(productName) })).toBeVisible({ timeout: 10_000 });
+    retailPrice: "100.00",
+    wholesalePrice: "80.00",
+    openingStock: "20",
+  });
 
   const customerName = `E2E Sale Customer ${Date.now()}`;
-  await navigateTo(page, "Customers");
-  await page.getByRole("button", { name: "New customer" }).click();
-  await page.getByLabel("Name").fill(customerName);
-  await page.getByLabel("Phone").fill("555-0100");
-  await page.getByRole("button", { name: "Save" }).click();
-  // Same accumulation risk as Products above.
-  await page.getByPlaceholder("Search name…").fill(customerName);
-  await expect(page.getByRole("row", { name: new RegExp(customerName) })).toBeVisible({ timeout: 10_000 });
+  await createCustomer(page, customerName, "555-0100");
 
   // Make the sale.
   await navigateTo(page, "POS");
@@ -69,11 +54,19 @@ test("completes a full cash sale from product search through payment", async () 
   // PosPage navigates to /invoices?justSold=<id> on success, and
   // InvoicesPage auto-opens the sale's detail dialog.
   await expect(page.getByRole("dialog")).toBeVisible({ timeout: 15_000 });
-  await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible();
+  // The dialog renders via a Portal, so its visibility alone doesn't prove
+  // InvoicesPage's own header has mounted (it can still be behind its own
+  // data-loading state) -- no explicit timeout here previously meant this
+  // used Playwright's 5s default, tight enough to flake under ordinary
+  // timing variance even after the sale genuinely succeeded.
+  await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible({ timeout: 10_000 });
 
   // Close the dialog -- specs run serially against one shared app instance,
   // and a left-open modal blocks the next spec's nav-bar clicks and other
   // interactions from the moment it starts.
   await page.getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible({ timeout: 5_000 });
+
+  await removeProduct(page, productName);
+  await removeCategory(page, categoryName);
 });

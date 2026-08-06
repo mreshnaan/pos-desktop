@@ -25,7 +25,17 @@ pub(crate) async fn test_remote_pool() -> PgPool {
     PgPoolOptions::new().max_connections(2).connect(&database_url).await.expect("connect to dev postgres")
 }
 
+// products.category_id REFERENCES categories(id) -- this app's e2e suite
+// (Playwright, e2e/) shares this same dev Postgres and runs real product
+// creation against real categories, so a plain DELETE FROM categories can
+// hit a live FK violation from e2e-created data even when this crate's own
+// tests never touch categories/products together. cleanup_products cascades
+// through every other table that ultimately references categories
+// transitively (sales, purchases, stock_movements, summaries), so calling
+// it here is the only way to make this safe against real accumulated data,
+// not just this file's own fixtures.
 pub(crate) async fn cleanup_categories(pool: &PgPool) {
+    cleanup_products(pool).await;
     sqlx::query("DELETE FROM categories").execute(pool).await.unwrap();
 }
 
@@ -41,13 +51,24 @@ pub(crate) async fn cleanup_summaries(pool: &PgPool) {
     sqlx::query("DELETE FROM summaries").execute(pool).await.unwrap();
 }
 
+// sale_lines.product_id and purchase_lines.product_id both REFERENCE
+// products(id) too -- both tables now also pick up real rows from the e2e
+// suite (which shares this same Postgres and completes real POS sales and
+// stock-in purchases), not just from this crate's own tests, so
+// cleanup_sales/cleanup_purchases must run here even though no test in this
+// file directly creates a sale or purchase itself.
 pub(crate) async fn cleanup_products(pool: &PgPool) {
     cleanup_summaries(pool).await;
+    cleanup_sales(pool).await;
+    cleanup_purchases(pool).await;
     sqlx::query("DELETE FROM stock_movements").execute(pool).await.unwrap();
     sqlx::query("DELETE FROM products").execute(pool).await.unwrap();
 }
 
+// sales.customer_id REFERENCES customers(id) too -- same real-e2e-data
+// concern as cleanup_products' call to cleanup_sales below.
 pub(crate) async fn cleanup_customers(pool: &PgPool) {
+    cleanup_sales(pool).await;
     sqlx::query("DELETE FROM ledger").execute(pool).await.unwrap();
     sqlx::query("DELETE FROM payments").execute(pool).await.unwrap();
     sqlx::query("DELETE FROM customers").execute(pool).await.unwrap();
@@ -61,7 +82,10 @@ pub(crate) async fn cleanup_sales(pool: &PgPool) {
     sqlx::query("DELETE FROM sales").execute(pool).await.unwrap();
 }
 
+// purchases.supplier_id REFERENCES suppliers(id) too -- same real-e2e-data
+// concern as cleanup_customers' call to cleanup_sales above.
 pub(crate) async fn cleanup_suppliers(pool: &PgPool) {
+    cleanup_purchases(pool).await;
     sqlx::query("DELETE FROM suppliers").execute(pool).await.unwrap();
 }
 

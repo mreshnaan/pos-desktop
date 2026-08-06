@@ -51,14 +51,20 @@ cd src-tauri
 cargo run --bin seed
 ```
 
-Inserts a demo admin user (`admin@novapos.test` / `admin123`) plus a sample category,
+Inserts a demo admin user (username `admin`, PIN `1234`) plus a sample category,
 product, and customer directly into Postgres — idempotent, safe to re-run.
 
 ## Testing
 
 - `npm test` — Vitest unit/component suite (frontend).
 - `npm run lint` — oxlint.
-- `cd src-tauri && cargo test --lib` — Rust unit/integration test suite.
+- `cd src-tauri && cargo test --lib` — Rust unit/integration test suite. Uses a
+  shared local Postgres also touched by seeding and e2e; if a login-dependent
+  test fails unexpectedly, re-seed (`cargo run --bin seed`) and retry.
+- `npm run test:e2e` — Playwright suite driving the real compiled Tauri binary
+  over WebView2's CDP debugging port. One-time setup:
+  `npx playwright install chromium`. Each run rebuilds the Rust binary before
+  testing, so expect it to take a few minutes.
 
 ## Build
 

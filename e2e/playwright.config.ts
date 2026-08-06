@@ -11,6 +11,13 @@ export default defineConfig({
   fullyParallel: false,
   workers: 1,
   retries: 0,
-  timeout: 30_000,
+  // Each spec now does several sequential creates plus cleanup (deactivate
+  // category/product) against a real Postgres round-trip per step -- 30s
+  // left no headroom for the heavier specs under ordinary timing variance.
+  timeout: 45_000,
   globalSetup: "./global-setup.ts",
+  // Reproducing a failure here costs a full Rust rebuild (global-setup.ts),
+  // so capture a trace on the first retry-worthy failure instead of relying
+  // on a re-run to catch it a second time.
+  use: { trace: "retain-on-failure" },
 });

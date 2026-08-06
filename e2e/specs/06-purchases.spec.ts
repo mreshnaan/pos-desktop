@@ -1,45 +1,31 @@
 import { test, expect } from "@playwright/test";
-import { connectToApp, login, navigateTo, pickFromCombobox, fillMoneyField } from "../helpers";
+import {
+  connectToApp,
+  login,
+  navigateTo,
+  pickFromCombobox,
+  createCategory,
+  createProduct,
+  removeProduct,
+  removeCategory,
+} from "../helpers";
 
 test("recording a purchase adds stock and appears in the purchases list", async () => {
   const page = await connectToApp();
   await login(page);
 
   const categoryName = `E2E Purchase Category ${Date.now()}`;
-  await navigateTo(page, "Categories");
-  await page.getByRole("button", { name: "New category" }).click();
-  await page.getByLabel("Name").fill(categoryName);
-  await page.getByRole("button", { name: "Save" }).click();
-  await expect(page.getByRole("row", { name: new RegExp(categoryName) })).toBeVisible({
-    timeout: 10_000,
-  });
+  await createCategory(page, categoryName);
 
   const productName = `E2E Purchase Product ${Date.now()}`;
-  await navigateTo(page, "Products");
-  await page.getByRole("button", { name: "New product" }).click();
-  await page.getByLabel("Name").fill(productName);
-  await page.getByLabel("Barcode / SKU").fill(`E2E-PURCHASE-${Date.now()}`);
-  // Type into the search box: the category list is unpaginated and
-  // accumulates "E2E ..." rows across every prior run, so a plain click can
-  // need to scroll a long popover into view -- typing narrows it to one
-  // match and avoids that scroll/timing flakiness.
-  await pickFromCombobox(
-    page,
-    page.getByRole("dialog", { name: "New product" }).getByRole("combobox").first(),
+  await createProduct(page, {
+    name: productName,
+    sku: `E2E-PURCHASE-${Date.now()}`,
     categoryName,
-    "Pick category",
-  );
-  await fillMoneyField(page, "Cost price", "300.00");
-  await fillMoneyField(page, "Retail price", "500.00");
-  await fillMoneyField(page, "Wholesale price", "400.00");
-  await page.getByLabel("Opening stock").fill("0");
-  await page.getByRole("button", { name: "Save" }).click();
-  // Products' listPage is ordered alphabetically by name (not by creation time),
-  // so accumulated "E2E ..." rows from prior runs can push a fresh one off the
-  // first page -- filter by the (unique, timestamped) name first.
-  await page.getByPlaceholder("Search name…").fill(productName);
-  await expect(page.getByRole("row", { name: new RegExp(productName) })).toBeVisible({
-    timeout: 10_000,
+    costPrice: "300.00",
+    retailPrice: "500.00",
+    wholesalePrice: "400.00",
+    openingStock: "0",
   });
 
   const supplierName = `E2E Supplier ${Date.now()}`;
@@ -103,4 +89,7 @@ test("recording a purchase adds stock and appears in the purchases list", async 
   // coincidentally match digits elsewhere in the row even if stock were
   // actually wrong -- silently defeating the whole point of this assertion.
   await expect(productRow.getByRole("cell").nth(5)).toHaveText("20", { timeout: 10_000 });
+
+  await removeProduct(page, productName);
+  await removeCategory(page, categoryName);
 });

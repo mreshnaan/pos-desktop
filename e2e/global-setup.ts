@@ -86,7 +86,33 @@ async function wipeE2eAppData(): Promise<void> {
   }
 }
 
+async function isPortAnswering(url: string): Promise<boolean> {
+  try {
+    const res = await fetch(url, { signal: AbortSignal.timeout(1_000) });
+    return res.ok;
+  } catch {
+    return false;
+  }
+}
+
 export default async function globalSetup() {
+  const exePath = path.join(SRC_TAURI_DIR, "target/debug/novapos-desktop.exe");
+  const cdpUrl = `http://127.0.0.1:${CDP_PORT}/json/version`;
+
+  // A prior run that skipped teardown (Ctrl-C, crash, IDE kill) can leave the
+  // exe still running -- holding an EBUSY lock on the e2e AppData dir below,
+  // and/or still bound to CDP_PORT, which would let step 3's waitFor()
+  // succeed against that stale process instead of the binary this run is
+  // about to build, silently testing old code. Kill it before doing
+  // anything else, then confirm the port is actually free.
+  killByExePath(exePath);
+  if (await isPortAnswering(cdpUrl)) {
+    throw new Error(
+      `Something is already answering on CDP port ${CDP_PORT} and isn't novapos-desktop.exe at ` +
+        `${exePath} -- close it before running the e2e suite.`,
+    );
+  }
+
   // 1. Build the frontend (matches the real production build exactly).
   execFileSync("npm", ["run", "build"], { cwd: REPO_ROOT, stdio: "inherit", shell: true });
 
@@ -99,7 +125,6 @@ export default async function globalSetup() {
     { cwd: REPO_ROOT, stdio: "inherit", shell: true },
   );
 
-  const exePath = path.join(SRC_TAURI_DIR, "target/debug/novapos-desktop.exe");
   if (!existsSync(exePath)) {
     throw new Error(`${exePath} not found after tauri build`);
   }
@@ -114,7 +139,7 @@ export default async function globalSetup() {
     stdio: "inherit",
   });
 
-  await waitFor(`http://localhost:${CDP_PORT}/json/version`, 30_000, "the desktop app (CDP)");
+  await waitFor(cdpUrl, 30_000, "the desktop app (CDP)");
 
   return async function globalTeardown() {
     killTree(appProcess.pid);

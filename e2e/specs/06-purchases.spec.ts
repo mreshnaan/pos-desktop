@@ -86,5 +86,12 @@ test("recording a purchase adds stock and appears in the purchases list", async 
   await navigateTo(page, "Products");
   await page.getByPlaceholder("Search name…").fill(productName);
   const productRow = page.getByRole("row", { name: new RegExp(productName) });
-  await expect(productRow).toContainText("20", { timeout: 10_000 });
+  // Scoped to the Stock cell specifically (columns: Name, SKU, Cost, Retail,
+  // Wholesale, Stock, Actions -- index 5), not a row-wide text match. The
+  // row's raw textContent concatenates adjacent cells with no separator
+  // (e.g. "Rs 400.0020"), and productName/its SKU both embed a 13-digit
+  // Unix-ms timestamp, so a row-wide substring or regex check for "20" could
+  // coincidentally match digits elsewhere in the row even if stock were
+  // actually wrong -- silently defeating the whole point of this assertion.
+  await expect(productRow.getByRole("cell").nth(5)).toHaveText("20", { timeout: 10_000 });
 });

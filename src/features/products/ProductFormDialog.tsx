@@ -9,14 +9,23 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
-import {
-  Select,
-  SelectContent,
-  SelectItem,
-  SelectTrigger,
-  SelectValue,
-} from "@/components/ui/select";
 import { MoneyInput } from "@/ui/money";
+import { SearchCombobox } from "@/ui/SearchCombobox";
+
+// Fixed list, not DB-backed -- the `unit` column has no enum constraint, so
+// extending this list later is a one-line code change, never a migration.
+const UNIT_OPTIONS: { id: string; name: string }[] = [
+  "pcs",
+  "kg",
+  "g",
+  "L",
+  "ml",
+  "box",
+  "dozen",
+  "pack",
+  "bag",
+  "bottle",
+].map((u) => ({ id: u, name: u }));
 
 const EMPTY: Omit<ProductDoc, "nameLower" | "stockValueCents"> = {
   name: "",
@@ -110,25 +119,43 @@ export function ProductFormDialog({
               name="categoryId"
               control={form.control}
               render={({ field }) => (
-                <Select value={field.value} onValueChange={field.onChange}>
-                  <SelectTrigger>
-                    <SelectValue placeholder="Pick category" />
-                  </SelectTrigger>
-                  <SelectContent>
-                    {categories.map((c) => (
-                      <SelectItem key={c.id} value={c.id}>
-                        {c.name}
-                      </SelectItem>
-                    ))}
-                  </SelectContent>
-                </Select>
+                <SearchCombobox<WithId<CategoryDoc>>
+                  value={categories.find((c) => c.id === field.value) ?? null}
+                  onSelect={(c) => field.onChange(c?.id ?? "")}
+                  // Client-side filter, deliberately uncapped -- `categories` is
+                  // already fully loaded (unpaginated), matching the plain
+                  // Select this replaces.
+                  search={(prefix) =>
+                    Promise.resolve(
+                      categories.filter((c) => c.name.toLowerCase().includes(prefix.toLowerCase())),
+                    )
+                  }
+                  getLabel={(c) => c.name}
+                  placeholder="Pick category"
+                />
               )}
             />
             {err.categoryId && <p className="text-sm text-red-600">Required</p>}
           </div>
           <div>
-            <Label htmlFor="unit">Unit</Label>
-            <Input id="unit" {...form.register("unit")} placeholder="pcs / kg" />
+            <Label>Unit</Label>
+            <Controller
+              name="unit"
+              control={form.control}
+              render={({ field }) => (
+                <SearchCombobox<{ id: string; name: string }>
+                  value={field.value ? { id: field.value, name: field.value } : null}
+                  onSelect={(u) => field.onChange(u?.id ?? "")}
+                  search={(prefix) =>
+                    Promise.resolve(
+                      UNIT_OPTIONS.filter((u) => u.name.toLowerCase().includes(prefix.toLowerCase())),
+                    )
+                  }
+                  getLabel={(u) => u.name}
+                  placeholder="Pick unit"
+                />
+              )}
+            />
           </div>
           <div>
             <Label htmlFor="lowStockThreshold">Low-stock alert at</Label>

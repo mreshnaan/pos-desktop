@@ -1,20 +1,11 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ProductFormDialog } from "./ProductFormDialog";
 import type { CategoryDoc, ProductDoc } from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
-
-// jsdom has no pointer-capture/scrollIntoView APIs; Radix Select's item
-// selection (this is the only dialog test in the suite that actually picks a
-// Select option rather than just rendering the trigger) touches them via
-// userEvent's pointer event sequence.
-beforeAll(() => {
-  Element.prototype.hasPointerCapture ??= () => false;
-  Element.prototype.releasePointerCapture ??= () => {};
-  Element.prototype.scrollIntoView ??= () => {};
-});
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
@@ -24,6 +15,13 @@ const categoryA: WithId<CategoryDoc> = {
   id: "cccccccc-0000-0000-0000-000000000001",
   name: "Grocery",
   sortOrder: 0,
+  active: true,
+};
+
+const categoryB: WithId<CategoryDoc> = {
+  id: "cccccccc-0000-0000-0000-000000000002",
+  name: "Hardware",
+  sortOrder: 1,
   active: true,
 };
 
@@ -75,9 +73,18 @@ function Harness() {
         open={open}
         onClose={() => setOpen(false)}
         editing={editing}
-        categories={[categoryA]}
+        categories={[categoryA, categoryB]}
       />
     </>
+  );
+}
+
+function renderHarness() {
+  const qc = new QueryClient();
+  render(
+    <QueryClientProvider client={qc}>
+      <Harness />
+    </QueryClientProvider>,
   );
 }
 
@@ -109,14 +116,17 @@ describe("ProductFormDialog", () => {
 
   it("does not carry a previously-created product's name/sku into the next 'new product' dialog", async () => {
     const user = userEvent.setup();
-    render(<Harness />);
+    renderHarness();
 
     fireEvent.click(screen.getByText("new-product"));
     const nameInput = await screen.findByLabelText("Name");
     const skuInput = screen.getByLabelText("Barcode / SKU");
     fireEvent.change(nameInput, { target: { value: "Widget" } });
     fireEvent.change(skuInput, { target: { value: "SKU-NEW" } });
-    await user.click(screen.getByRole("combobox"));
+    // Category and Unit are both SearchCombobox triggers now (role="combobox"
+    // each) -- Category renders first in the form.
+    const [categoryCombobox] = screen.getAllByRole("combobox");
+    await user.click(categoryCombobox);
     const listbox = await screen.findByRole("listbox");
     await user.click(within(listbox).getByText("Grocery"));
 
@@ -148,7 +158,7 @@ describe("ProductFormDialog", () => {
   });
 
   it("discards an unsaved edit when the same product's dialog is reopened", async () => {
-    render(<Harness />);
+    renderHarness();
 
     fireEvent.click(screen.getByText("edit-A"));
     const nameInput = (await screen.findByLabelText("Name")) as HTMLInputElement;
@@ -166,5 +176,55 @@ describe("ProductFormDialog", () => {
     const reopenedName = (await screen.findByLabelText("Name")) as HTMLInputElement;
     expect(reopenedName.value).toBe("Product A");
     expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("filters the category list by typing", async () => {
+    const user = userEvent.setup();
+    renderHarness();
+
+    fireEvent.click(screen.getByText("new-product"));
+    await screen.findByLabelText("Name");
+
+    const [categoryCombobox] = screen.getAllByRole("combobox");
+    await user.click(categoryCombobox);
+    expect(within(await screen.findByRole("listbox")).getByText("Grocery")).toBeInTheDocument();
+    expect(within(screen.getByRole("listbox")).getByText("Hardware")).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText("Pick category"), "Hard");
+    // useDebounced delays the search query by 300ms, and there's a brief
+    // in-between render (query refetching, "Searching…" shown, neither item
+    // present) -- both conditions must be checked in the SAME poll, not two
+    // separate waitFor calls, or the assertion can land in that gap.
+    await waitFor(() => {
+      const listbox = screen.getByRole("listbox");
+      expect(within(listbox).getByText("Hardware")).toBeInTheDocument();
+      expect(within(listbox).queryByText("Grocery")).not.toBeInTheDocument();
+    });
+
+    await user.click(within(screen.getByRole("listbox")).getByText("Hardware"));
+    expect(screen.getByText("Hardware")).toBeInTheDocument();
+  });
+
+  it("filters the unit list by typing and selects a unit", async () => {
+    const user = userEvent.setup();
+    renderHarness();
+
+    fireEvent.click(screen.getByText("new-product"));
+    await screen.findByLabelText("Name");
+
+    const [, unitCombobox] = screen.getAllByRole("combobox");
+    await user.click(unitCombobox);
+    expect(within(await screen.findByRole("listbox")).getByText("pcs")).toBeInTheDocument();
+    expect(within(screen.getByRole("listbox")).getByText("kg")).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText("Pick unit"), "kg");
+    await waitFor(() => {
+      const listbox = screen.getByRole("listbox");
+      expect(within(listbox).getByText("kg")).toBeInTheDocument();
+      expect(within(listbox).queryByText("pcs")).not.toBeInTheDocument();
+    });
+
+    await user.click(within(screen.getByRole("listbox")).getByText("kg"));
+    expect(screen.getByText("kg")).toBeInTheDocument();
   });
 });

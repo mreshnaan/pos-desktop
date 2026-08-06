@@ -67,7 +67,7 @@ function toDoc(row: ProductRustRow): WithId<ProductDoc> {
 // phase's core "zero changes to feature code" promise).
 //
 // Instead this reads the SAME source AuthProvider itself resolves "who was
-// last signed in" from: the OS-keyring-backed get_remembered_user command
+// last signed in" from: the local-SQLite-backed get_remembered_user command
 // (src-tauri/src/auth.rs). signIn() calls `remember_user(loggedIn.id)` --
 // awaited, with a real Postgres users.id -- before the app can navigate
 // anywhere a product create is reachable from, so in every real flow this

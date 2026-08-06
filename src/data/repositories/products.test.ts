@@ -106,7 +106,7 @@ describe("productsRepo (Tauri-backed)", () => {
     // discarded -- create_product's stock_qty was hardcoded to 0 server-side
     // and this call never even sent stockQty. This asserts a nonzero
     // stockQty is now forwarded as initialStockQty, alongside createdBy
-    // resolved from the OS-keyring-backed get_remembered_user command (see
+    // resolved from the local-SQLite-backed get_remembered_user command (see
     // resolveCreatedByForOpeningStock in products.ts).
     invokeMock.mockImplementation((command: string) => {
       if (command === "get_remembered_user") return Promise.resolve("user-42");

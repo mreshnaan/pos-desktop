@@ -1,6 +1,13 @@
 import { chromium, type Locator, type Page } from "@playwright/test";
 
-const CDP_URL = "http://localhost:9222";
+// 127.0.0.1, not "localhost" -- this machine's DNS resolves "localhost" to
+// ::1 (IPv6) first, and WebView2's CDP server only ever binds the IPv4
+// loopback. Node's fetch() silently falls back across both (Happy Eyeballs),
+// masking the mismatch, but playwright-core's connectOverCDP does not --  it
+// fails outright with ECONNREFUSED on ::1 whenever "localhost" resolves that
+// way, which is far more likely to surface right after a reconnect (see
+// 09-backup-restore.spec.ts) than at each spec's initial connect.
+const CDP_URL = "http://127.0.0.1:9222";
 
 export const E2E_ADMIN_USERNAME = "admin";
 export const E2E_ADMIN_PIN = "1234";

@@ -31,6 +31,34 @@ function killTree(pid: number | undefined) {
   }
 }
 
+// restore_backup's restart_app() (backup.rs) spawns a brand-new process at
+// the same exe path and exits the original -- by teardown time the original
+// PID is already dead, so killTree(appProcess.pid) can't reach the
+// replacement (it was never a child of that PID's tree; the parent exited
+// before the child could be reparented under it). Left alive, that orphan
+// holds an open handle on the e2e AppData dir (EBUSY/EPERM on the next
+// wipeE2eAppData()) and, since it inherited stdio from this same npm
+// process, keeps that pipe open indefinitely -- which can make a wrapping
+// shell command look hung long after the actual test run has finished.
+// Killing by exact executable path instead of PID/tree catches both the
+// original process and any restart_app()-spawned replacement.
+function killByExePath(exePath: string) {
+  const escaped = exePath.replace(/'/g, "''");
+  try {
+    execFileSync(
+      "powershell",
+      [
+        "-NoProfile",
+        "-Command",
+        `Get-CimInstance Win32_Process -Filter "Name='novapos-desktop.exe'" | Where-Object { $_.ExecutablePath -eq '${escaped}' } | ForEach-Object { Stop-Process -Id $_.ProcessId -Force -ErrorAction SilentlyContinue }`,
+      ],
+      { stdio: "ignore" },
+    );
+  } catch {
+    // Already dead -- fine.
+  }
+}
+
 // tauri.e2e.conf.json's isolated bundle id keeps this from ever touching the
 // real dev app's local SQLite file / AppData folder.
 //
@@ -90,6 +118,7 @@ export default async function globalSetup() {
 
   return async function globalTeardown() {
     killTree(appProcess.pid);
+    killByExePath(exePath);
     await wipeE2eAppData();
   };
 }

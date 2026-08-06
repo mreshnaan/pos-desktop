@@ -17,7 +17,7 @@
 - Running any spec (`npm run test:e2e -- e2e/specs/0N-name.spec.ts`) triggers `global-setup.ts`, which rebuilds the frontend and the debug Tauri binary from scratch every time — this takes real minutes, not seconds. This is expected, not a bug.
 - The 09-backup-restore spec MUST run last — `restore_backup` force-restarts the whole app process.
 - Existing suites (`cargo test`, `npm test`, `npm run build`) must stay green throughout — this plan only adds new files plus one nav button and one ARIA attribute.
-- Radix Select triggers (`ProductFormDialog`'s Category field, and any other shadcn `Select`) do NOT expose their rendered `SelectValue` text as an accessible name in a real browser (confirmed empirically — `page.getByRole("combobox", { name: "..." })` matches zero elements against a real Radix Select trigger, unlike this app's own vitest/jsdom tests, which only ever query it by role with no name filter). Always target these via `page.getByRole("dialog").getByRole("combobox").first()` (or otherwise scoped/indexed, never name-filtered) — this does NOT apply to `SearchCombobox`-based triggers (customer/supplier/product search), which are plain buttons and DO expose their placeholder/value text as a real accessible name.
+- `role="combobox"` is NOT a "name from content" role per the ARIA accname spec, so `page.getByRole("combobox", { name: "..." })` matches ZERO elements in a real browser against every combobox trigger in this app — both Radix `Select` (e.g. `ProductFormDialog`'s Category field) AND this app's own `SearchCombobox` (customer/supplier/product search), confirmed empirically for both. This app's own vitest/jsdom tests never hit this because they only ever query by role with no name filter. Always target comboboxes unfiltered-by-name — `page.getByRole("combobox")` (optionally `.first()`/`.last()`, or scoped to `page.getByRole("dialog")` first) — and disambiguate multiple comboboxes on the same screen by DOM order/position, never by an expected accessible name.
 - `remember_user`/`get_remembered_user` moved off the OS keyring onto local SQLite's `sync_state` table (fixed during this plan's execution — see the "fix(desktop): store remembered-user id in local SQLite" commit) — no action needed in later tasks, just don't be surprised if you see this in `git log`.
 - If a spec's login fails with "Invalid username or PIN" unexpectedly, check whether `cargo test` was run since the last seed — `auth::tests::*`'s cleanup does `DELETE FROM users` against the same shared local Postgres this app uses, wiping the seeded `admin` user as a side effect. Fix: `cd src-tauri && cargo run --bin seed` from the main checkout.
 
@@ -625,7 +625,7 @@ test("completes a full cash sale from product search through payment", async () 
   await page.getByPlaceholder("Scan barcode or type product name… (F2)").fill(productName);
   await page.getByRole("button", { name: new RegExp(productName) }).click();
 
-  await pickFromCombobox(page, page.getByRole("combobox", { name: "Search customer…" }), `${customerName} (retail)`);
+  await pickFromCombobox(page, page.getByRole("combobox").first(), `${customerName} (retail)`);
 
   await page.getByRole("button", { name: "Pay (F9)" }).click();
   await page.getByRole("button", { name: "CASH" }).click();
@@ -706,7 +706,7 @@ test("a credit sale increases a customer's due balance and receiving payment red
   await navigateTo(page, "POS");
   await page.getByPlaceholder("Scan barcode or type product name… (F2)").fill(productName);
   await page.getByRole("button", { name: new RegExp(productName) }).click();
-  await pickFromCombobox(page, page.getByRole("combobox", { name: "Search customer…" }), `${customerName} (retail)`);
+  await pickFromCombobox(page, page.getByRole("combobox").first(), `${customerName} (retail)`);
   await page.getByRole("button", { name: "Pay (F9)" }).click();
   await page.getByRole("button", { name: "CREDIT" }).click();
   await page.getByRole("button", { name: "Complete sale (Enter)" }).click();
@@ -787,7 +787,7 @@ test("recording a purchase increases the product's stock quantity", async () => 
   await navigateTo(page, "Purchases");
   await page.getByRole("button", { name: "New purchase" }).click();
   await page.getByRole("button", { name: "+ Add line" }).click();
-  await pickFromCombobox(page, page.getByRole("combobox", { name: "Search product…" }), productName);
+  await pickFromCombobox(page, page.getByRole("dialog").getByRole("combobox").last(), productName);
   await page.getByPlaceholder("Qty").fill(String(purchasedQty));
   await page.getByRole("button", { name: "Record purchase" }).click();
 
@@ -879,7 +879,7 @@ test("a completed sale increases today's Sales count and Revenue on the Reports 
   await navigateTo(page, "POS");
   await page.getByPlaceholder("Scan barcode or type product name… (F2)").fill(productName);
   await page.getByRole("button", { name: new RegExp(productName) }).click();
-  await pickFromCombobox(page, page.getByRole("combobox", { name: "Search customer…" }), `${customerName} (retail)`);
+  await pickFromCombobox(page, page.getByRole("combobox").first(), `${customerName} (retail)`);
   await page.getByRole("button", { name: "Pay (F9)" }).click();
   await page.getByRole("button", { name: "CASH" }).click();
   await page.locator("#amount-tendered").fill("250.00");

@@ -44,15 +44,23 @@ export default function ReportsPage() {
 
   // Reports read via a single DB-side aggregate query (get_summary_range) that sums and groups
   // across the whole date range in SQL — not a per-day read loop, never a scan of raw sales.
+  //
+  // refetchOnMount: "always" -- these figures are mutated from other parts of the app (a POS
+  // sale changes sales/revenue and stock; a credit sale changes customer dues) that have no
+  // reference to this page's query keys to invalidate them. Without forcing a refetch on every
+  // mount, the global 60s staleTime (App.tsx's QueryClient) would silently serve a stale
+  // snapshot for up to a minute after leaving and re-entering this page.
   const reportsQuery = useQuery({
     queryKey: ["reports", fromKey, toKey],
     queryFn: () => summariesRepo.getSummaryRange(fromKey, toKey),
+    refetchOnMount: "always",
   });
   const merged = reportsQuery.data ?? EMPTY_PERIOD_SUMMARY;
 
   const duesQuery = useQuery({
     queryKey: ["dues"],
     queryFn: () => customersRepo.listWithDues(),
+    refetchOnMount: "always",
   });
 
   // The grand total is now a single SQL aggregate read (SUM over stock_value_cents, a generated
@@ -62,6 +70,7 @@ export default function ReportsPage() {
   const stockTotalQuery = useQuery({
     queryKey: ["stock-value-total"],
     queryFn: () => productsRepo.getTotalStockValue(),
+    refetchOnMount: "always",
   });
 
   // productsRepo.iterateAll() walks the whole catalog page by page for the per-product breakdown

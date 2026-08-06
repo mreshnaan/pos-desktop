@@ -1,20 +1,11 @@
-import { describe, it, expect, vi, beforeEach, beforeAll } from "vitest";
+import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor, within } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { ProductFormDialog } from "./ProductFormDialog";
 import type { CategoryDoc, ProductDoc } from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
-
-// jsdom has no pointer-capture/scrollIntoView APIs; Radix Select's item
-// selection (this is the only dialog test in the suite that actually picks a
-// Select option rather than just rendering the trigger) touches them via
-// userEvent's pointer event sequence.
-beforeAll(() => {
-  Element.prototype.hasPointerCapture ??= () => false;
-  Element.prototype.releasePointerCapture ??= () => {};
-  Element.prototype.scrollIntoView ??= () => {};
-});
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
@@ -81,6 +72,15 @@ function Harness() {
   );
 }
 
+function renderHarness() {
+  const qc = new QueryClient();
+  render(
+    <QueryClientProvider client={qc}>
+      <Harness />
+    </QueryClientProvider>,
+  );
+}
+
 describe("ProductFormDialog", () => {
   beforeEach(() => {
     invokeMock.mockReset();
@@ -109,14 +109,17 @@ describe("ProductFormDialog", () => {
 
   it("does not carry a previously-created product's name/sku into the next 'new product' dialog", async () => {
     const user = userEvent.setup();
-    render(<Harness />);
+    renderHarness();
 
     fireEvent.click(screen.getByText("new-product"));
     const nameInput = await screen.findByLabelText("Name");
     const skuInput = screen.getByLabelText("Barcode / SKU");
     fireEvent.change(nameInput, { target: { value: "Widget" } });
     fireEvent.change(skuInput, { target: { value: "SKU-NEW" } });
-    await user.click(screen.getByRole("combobox"));
+    // Category and Unit are both SearchCombobox triggers now (role="combobox"
+    // each) -- Category renders first in the form.
+    const [categoryCombobox] = screen.getAllByRole("combobox");
+    await user.click(categoryCombobox);
     const listbox = await screen.findByRole("listbox");
     await user.click(within(listbox).getByText("Grocery"));
 
@@ -148,7 +151,7 @@ describe("ProductFormDialog", () => {
   });
 
   it("discards an unsaved edit when the same product's dialog is reopened", async () => {
-    render(<Harness />);
+    renderHarness();
 
     fireEvent.click(screen.getByText("edit-A"));
     const nameInput = (await screen.findByLabelText("Name")) as HTMLInputElement;

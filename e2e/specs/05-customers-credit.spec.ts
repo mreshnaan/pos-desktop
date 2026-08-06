@@ -1,11 +1,10 @@
 import { test, expect } from "@playwright/test";
-import { connectToApp, login, navigateTo, pickFromCombobox } from "../helpers";
+import { connectToApp, login, navigateTo, pickFromCombobox, fillMoneyField } from "../helpers";
 
-test("records a credit sale and verifies payment status", async () => {
+test("a credit sale increases a customer's due balance and receiving payment reduces it", async () => {
   const page = await connectToApp();
   await login(page);
 
-  // Self-contained setup: category, product, customer.
   const categoryName = `E2E Category ${Date.now()}`;
   await navigateTo(page, "Categories");
   await page.getByRole("button", { name: "New category" }).click();
@@ -19,10 +18,9 @@ test("records a credit sale and verifies payment status", async () => {
   await page.getByLabel("Name").fill(productName);
   await page.getByLabel("Barcode / SKU").fill(`E2E-CREDIT-${Date.now()}`);
   await pickFromCombobox(page, page.getByRole("dialog").getByRole("combobox").first(), categoryName);
-  // Use fillMoneyField pattern: walk from label text to next <input> sibling
-  await page.getByText("Retail price", { exact: true }).locator("xpath=following-sibling::input[1]").fill("500.00");
-  await page.getByText("Wholesale price", { exact: true }).locator("xpath=following-sibling::input[1]").fill("400.00");
-  await page.getByLabel("Opening stock").fill("50");
+  await fillMoneyField(page, "Retail price", "500.00");
+  await fillMoneyField(page, "Wholesale price", "400.00");
+  await page.getByLabel("Opening stock").fill("10");
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("row", { name: new RegExp(productName) })).toBeVisible({ timeout: 10_000 });
 
@@ -34,38 +32,42 @@ test("records a credit sale and verifies payment status", async () => {
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByRole("row", { name: new RegExp(customerName) })).toBeVisible({ timeout: 10_000 });
 
-  // Record a credit sale via POS.
+  // Full-credit sale: pay via CREDIT (no cash tendered).
   await navigateTo(page, "POS");
   await page.getByPlaceholder("Scan barcode or type product name… (F2)").fill(productName);
   await page.getByRole("button", { name: new RegExp(productName) }).click();
-  await expect(page.getByRole("row", { name: new RegExp(productName) })).toBeVisible({ timeout: 10_000 });
-
-  // Select customer from the POS page combobox (unfiltered, as the first combobox on the page).
-  const customerCombobox = page.getByRole("combobox").first();
-  await pickFromCombobox(page, customerCombobox, `${customerName} (retail)`);
-
-  // Open payment dialog and select CREDIT payment method (no cash payment).
+  // The customer field is a server-searched combobox that only shows its first
+  // page of results (unfiltered) until you type -- with many customers already
+  // in the database, the one just created can fall outside that default page,
+  // so type its (unique, timestamped) name to search for it directly instead
+  // of relying on pickFromCombobox's plain "open and click" pattern.
+  await page.getByRole("combobox").first().click();
+  await page.getByPlaceholder("Search customer…").fill(customerName);
+  await page
+    .getByRole("listbox")
+    .getByText(`${customerName} (retail)`, { exact: true })
+    .click();
   await page.getByRole("button", { name: "Pay (F9)" }).click();
   await page.getByRole("button", { name: "CREDIT" }).click();
   await page.getByRole("button", { name: "Complete sale (Enter)" }).click();
-
-  // After successful credit sale, the page navigates to /invoices?justSold=<id>
-  // and auto-opens the sale's detail dialog.
   await expect(page.getByRole("dialog")).toBeVisible({ timeout: 15_000 });
 
-  // Verify the invoice is showing with correct details (already visible in the dialog).
-  // The dialog shows the invoice details including customer name, total, and paid/due amounts.
-  const dialog = page.getByRole("dialog");
-  await expect(dialog.getByRole("heading")).toBeVisible(); // Invoice heading
-
-  // Verify the invoice shows the payment status and amount in the dialog.
-  // For a credit sale: Total should be Rs 500.00, Paid should be Rs 0.00, Due should be Rs 500.00.
-  await expect(dialog).toContainText(customerName); // Customer name
-  await expect(dialog).toContainText("Rs 500.00"); // Total amount
-  await expect(dialog).toContainText("CREDIT"); // Payment method/status
-  await expect(dialog).toContainText("Due"); // Due label
-
-  // Close the sale detail dialog.
+  // Close the invoice detail dialog -- it's a modal that blocks the nav bar.
   await page.getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible({ timeout: 5_000 });
+
+  // Balance now shows Rs 500.00 due. Search by the (unique, timestamped) name
+  // so the row is found regardless of how many other customers/pages exist.
+  await navigateTo(page, "Customers");
+  await page.getByPlaceholder("Search name…").fill(customerName);
+  const row = page.getByRole("row", { name: new RegExp(customerName) });
+  await expect(row).toContainText("500.00", { timeout: 10_000 });
+
+  // Receive a partial payment and confirm the due amount drops.
+  await row.getByRole("button", { name: "Receive payment" }).click();
+  await expect(page.getByRole("dialog")).toBeVisible();
+  await fillMoneyField(page, "Amount", "200.00");
+  await page.getByRole("button", { name: "Record payment" }).click();
+
+  await expect(row).toContainText("300.00", { timeout: 10_000 });
 });

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { connectToApp, login, navigateTo, fillMoneyField } from "../helpers";
+import { connectToApp, login, navigateTo, pickFromCombobox, fillMoneyField } from "../helpers";
 
 test("an admin can create a product under a category and find it from the POS search", async () => {
   const page = await connectToApp();
@@ -21,17 +21,13 @@ test("an admin can create a product under a category and find it from the POS se
   await page.getByRole("button", { name: "New product" }).click();
   await page.getByLabel("Name").fill(productName);
   await page.getByLabel("Barcode / SKU").fill(sku);
-
-  // Select the category - find the combobox trigger in the dialog and open dropdown
-  const dialog = page.locator('[role="dialog"]');
-  const categoryCombobox = dialog.locator('button[role="combobox"]').first();
-  await categoryCombobox.click();
-
-  // Wait for listbox to appear and select the category
-  const listbox = page.getByRole("listbox");
-  await listbox.waitFor({ state: "visible", timeout: 5_000 });
-  await listbox.getByText(categoryName, { exact: true }).click();
-
+  // Radix Select's trigger doesn't expose its rendered SelectValue text as
+  // its accessible name in a real browser (confirmed empirically -- a
+  // name-filtered getByRole("combobox", { name: "Pick category" }) matches
+  // zero elements here, unlike jsdom/vitest where this component is only
+  // ever queried by role with no name filter). Scope to the open dialog's
+  // one combobox instead, matching the plan's own established pattern.
+  await pickFromCombobox(page, page.getByRole("dialog").getByRole("combobox").first(), categoryName);
   await fillMoneyField(page, "Retail price", "120.00");
   await fillMoneyField(page, "Wholesale price", "100.00");
   await page.getByLabel("Opening stock").fill("50");

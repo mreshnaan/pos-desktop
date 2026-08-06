@@ -17,6 +17,9 @@
 - Running any spec (`npm run test:e2e -- e2e/specs/0N-name.spec.ts`) triggers `global-setup.ts`, which rebuilds the frontend and the debug Tauri binary from scratch every time — this takes real minutes, not seconds. This is expected, not a bug.
 - The 09-backup-restore spec MUST run last — `restore_backup` force-restarts the whole app process.
 - Existing suites (`cargo test`, `npm test`, `npm run build`) must stay green throughout — this plan only adds new files plus one nav button and one ARIA attribute.
+- Radix Select triggers (`ProductFormDialog`'s Category field, and any other shadcn `Select`) do NOT expose their rendered `SelectValue` text as an accessible name in a real browser (confirmed empirically — `page.getByRole("combobox", { name: "..." })` matches zero elements against a real Radix Select trigger, unlike this app's own vitest/jsdom tests, which only ever query it by role with no name filter). Always target these via `page.getByRole("dialog").getByRole("combobox").first()` (or otherwise scoped/indexed, never name-filtered) — this does NOT apply to `SearchCombobox`-based triggers (customer/supplier/product search), which are plain buttons and DO expose their placeholder/value text as a real accessible name.
+- `remember_user`/`get_remembered_user` moved off the OS keyring onto local SQLite's `sync_state` table (fixed during this plan's execution — see the "fix(desktop): store remembered-user id in local SQLite" commit) — no action needed in later tasks, just don't be surprised if you see this in `git log`.
+- If a spec's login fails with "Invalid username or PIN" unexpectedly, check whether `cargo test` was run since the last seed — `auth::tests::*`'s cleanup does `DELETE FROM users` against the same shared local Postgres this app uses, wiping the seeded `admin` user as a side effect. Fix: `cd src-tauri && cargo run --bin seed` from the main checkout.
 
 ---
 
@@ -533,7 +536,7 @@ test("an admin can create a product under a category and find it from the POS se
   await page.getByRole("button", { name: "New product" }).click();
   await page.getByLabel("Name").fill(productName);
   await page.getByLabel("Barcode / SKU").fill(sku);
-  await pickFromCombobox(page, page.getByRole("combobox", { name: "Pick category" }), categoryName);
+  await pickFromCombobox(page, page.getByRole("dialog").getByRole("combobox").first(), categoryName);
   await fillMoneyField(page, "Retail price", "120.00");
   await fillMoneyField(page, "Wholesale price", "100.00");
   await page.getByLabel("Opening stock").fill("50");
@@ -602,7 +605,7 @@ test("completes a full cash sale from product search through payment", async () 
   await page.getByRole("button", { name: "New product" }).click();
   await page.getByLabel("Name").fill(productName);
   await page.getByLabel("Barcode / SKU").fill(`E2E-SALE-${Date.now()}`);
-  await pickFromCombobox(page, page.getByRole("combobox", { name: "Pick category" }), categoryName);
+  await pickFromCombobox(page, page.getByRole("dialog").getByRole("combobox").first(), categoryName);
   await fillMoneyField(page, "Retail price", "100.00");
   await fillMoneyField(page, "Wholesale price", "80.00");
   await page.getByLabel("Opening stock").fill("20");
@@ -684,7 +687,7 @@ test("a credit sale increases a customer's due balance and receiving payment red
   await page.getByRole("button", { name: "New product" }).click();
   await page.getByLabel("Name").fill(productName);
   await page.getByLabel("Barcode / SKU").fill(`E2E-CREDIT-${Date.now()}`);
-  await pickFromCombobox(page, page.getByRole("combobox", { name: "Pick category" }), categoryName);
+  await pickFromCombobox(page, page.getByRole("dialog").getByRole("combobox").first(), categoryName);
   await fillMoneyField(page, "Retail price", "500.00");
   await fillMoneyField(page, "Wholesale price", "400.00");
   await page.getByLabel("Opening stock").fill("10");
@@ -773,7 +776,7 @@ test("recording a purchase increases the product's stock quantity", async () => 
   await page.getByRole("button", { name: "New product" }).click();
   await page.getByLabel("Name").fill(productName);
   await page.getByLabel("Barcode / SKU").fill(`E2E-PURCHASE-${Date.now()}`);
-  await pickFromCombobox(page, page.getByRole("combobox", { name: "Pick category" }), categoryName);
+  await pickFromCombobox(page, page.getByRole("dialog").getByRole("combobox").first(), categoryName);
   await fillMoneyField(page, "Retail price", "50.00");
   await fillMoneyField(page, "Wholesale price", "40.00");
   await page.getByLabel("Opening stock").fill(String(openingStock));
@@ -858,7 +861,7 @@ test("a completed sale increases today's Sales count and Revenue on the Reports 
   await page.getByRole("button", { name: "New product" }).click();
   await page.getByLabel("Name").fill(productName);
   await page.getByLabel("Barcode / SKU").fill(`E2E-REPORT-${Date.now()}`);
-  await pickFromCombobox(page, page.getByRole("combobox", { name: "Pick category" }), categoryName);
+  await pickFromCombobox(page, page.getByRole("dialog").getByRole("combobox").first(), categoryName);
   await fillMoneyField(page, "Retail price", "250.00");
   await fillMoneyField(page, "Wholesale price", "200.00");
   await page.getByLabel("Opening stock").fill("5");

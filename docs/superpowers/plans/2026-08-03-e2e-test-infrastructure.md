@@ -625,7 +625,7 @@ test("completes a full cash sale from product search through payment", async () 
   await page.getByPlaceholder("Scan barcode or type product name… (F2)").fill(productName);
   await page.getByRole("button", { name: new RegExp(productName) }).click();
 
-  await pickFromCombobox(page, page.getByRole("combobox").first(), `${customerName} (retail)`);
+  await pickFromCombobox(page, page.getByRole("combobox").first(), `${customerName} (retail)`, "Search customer…", customerName);
 
   await page.getByRole("button", { name: "Pay (F9)" }).click();
   await page.getByRole("button", { name: "CASH" }).click();
@@ -636,6 +636,12 @@ test("completes a full cash sale from product search through payment", async () 
   // InvoicesPage auto-opens the sale's detail dialog.
   await expect(page.getByRole("dialog")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible();
+
+  // Close it -- specs run serially against one shared app instance, and a
+  // left-open modal blocks the next spec's nav-bar clicks and other
+  // interactions from the moment it starts.
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).not.toBeVisible({ timeout: 5_000 });
 });
 ```
 
@@ -706,14 +712,21 @@ test("a credit sale increases a customer's due balance and receiving payment red
   await navigateTo(page, "POS");
   await page.getByPlaceholder("Scan barcode or type product name… (F2)").fill(productName);
   await page.getByRole("button", { name: new RegExp(productName) }).click();
-  await pickFromCombobox(page, page.getByRole("combobox").first(), `${customerName} (retail)`);
+  await pickFromCombobox(page, page.getByRole("combobox").first(), `${customerName} (retail)`, "Search customer…", customerName);
   await page.getByRole("button", { name: "Pay (F9)" }).click();
   await page.getByRole("button", { name: "CREDIT" }).click();
   await page.getByRole("button", { name: "Complete sale (Enter)" }).click();
   await expect(page.getByRole("dialog")).toBeVisible({ timeout: 15_000 });
+  // Close it -- it's a modal blocking the nav bar (and the next spec's
+  // clicks, since specs share one running app instance).
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).not.toBeVisible({ timeout: 5_000 });
 
-  // Balance now shows Rs 500.00 due.
+  // Balance now shows Rs 500.00 due. Search by the (unique, timestamped)
+  // name -- accumulated E2E test customers from prior runs mean the
+  // unfiltered default page may not include this one.
   await navigateTo(page, "Customers");
+  await page.getByPlaceholder("Search name…").fill(customerName);
   const row = page.getByRole("row", { name: new RegExp(customerName) });
   await expect(row).toContainText("500.00", { timeout: 10_000 });
 
@@ -879,12 +892,16 @@ test("a completed sale increases today's Sales count and Revenue on the Reports 
   await navigateTo(page, "POS");
   await page.getByPlaceholder("Scan barcode or type product name… (F2)").fill(productName);
   await page.getByRole("button", { name: new RegExp(productName) }).click();
-  await pickFromCombobox(page, page.getByRole("combobox").first(), `${customerName} (retail)`);
+  await pickFromCombobox(page, page.getByRole("combobox").first(), `${customerName} (retail)`, "Search customer…", customerName);
   await page.getByRole("button", { name: "Pay (F9)" }).click();
   await page.getByRole("button", { name: "CASH" }).click();
   await page.locator("#amount-tendered").fill("250.00");
   await page.getByRole("button", { name: "Complete sale (Enter)" }).click();
   await expect(page.getByRole("dialog")).toBeVisible({ timeout: 15_000 });
+  // Close it -- it's a modal blocking the nav bar (and the next spec's
+  // clicks, since specs share one running app instance).
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).not.toBeVisible({ timeout: 5_000 });
 
   await navigateTo(page, "Reports");
   await expect(async () => {

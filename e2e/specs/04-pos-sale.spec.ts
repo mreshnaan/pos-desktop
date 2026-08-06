@@ -39,10 +39,13 @@ test("completes a full cash sale from product search through payment", async () 
   await page.getByRole("button", { name: new RegExp(productName) }).click();
   await expect(page.getByRole("row", { name: new RegExp(productName) })).toBeVisible({ timeout: 10_000 });
 
-  // The customer combobox placeholder text doesn't expose as an accessible name
-  // in Radix, so just get the combobox by role (should be the only one on POS page).
+  // The customer combobox's placeholder text doesn't expose as an accessible
+  // name in a real browser, so just get the combobox by role (should be the
+  // only one on the POS page). Search by name -- accumulated E2E test
+  // customers from prior runs can push a freshly-created one off the
+  // combobox's default unfiltered first page.
   const customerCombobox = page.getByRole("combobox").first();
-  await pickFromCombobox(page, customerCombobox, `${customerName} (retail)`);
+  await pickFromCombobox(page, customerCombobox, `${customerName} (retail)`, "Search customer…", customerName);
 
   await page.getByRole("button", { name: "Pay (F9)" }).click();
   await page.getByRole("button", { name: "CASH" }).click();
@@ -53,4 +56,10 @@ test("completes a full cash sale from product search through payment", async () 
   // InvoicesPage auto-opens the sale's detail dialog.
   await expect(page.getByRole("dialog")).toBeVisible({ timeout: 15_000 });
   await expect(page.getByRole("heading", { name: "Invoices" })).toBeVisible();
+
+  // Close the dialog -- specs run serially against one shared app instance,
+  // and a left-open modal blocks the next spec's nav-bar clicks and other
+  // interactions from the moment it starts.
+  await page.getByRole("button", { name: "Close" }).click();
+  await expect(page.getByRole("dialog")).not.toBeVisible({ timeout: 5_000 });
 });

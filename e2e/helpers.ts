@@ -55,8 +55,36 @@ export async function navigateTo(page: Page, label: string): Promise<void> {
 // role-less text items -- clicking the option's visible text is the proven
 // pattern this app's own vitest suite already uses (see
 // ProductFormDialog.test.tsx / PurchaseFormDialog.test.tsx).
-export async function pickFromCombobox(page: Page, trigger: Locator, optionText: string): Promise<void> {
+//
+// SearchCombobox's popover shows only its first unfiltered page of results
+// until something is typed into its search input -- and this app's local
+// Postgres accumulates "E2E ..." test rows across every e2e run (customers
+// have no deactivate/delete UI at all, matching this plan's own Data
+// Isolation section), so a freshly-created row can easily fall outside that
+// default page. Pass `searchPlaceholder` (the combobox's own placeholder
+// text, e.g. "Search customer…") for any SearchCombobox-backed trigger to
+// type into its search input first, so the match is always findable
+// regardless of how much prior test data has piled up. Omit it for Radix
+// Select triggers (e.g. the Category field), which have no search input and
+// always show their full fixed option list.
+//
+// `searchText` defaults to `optionText` but can be passed separately when
+// they differ -- e.g. the customer combobox's listbox entries read
+// "Name (retail)"/"Name (wholesale)" (SearchCombobox.tsx's getLabel), but
+// the search itself is a server-side prefix match on the raw customer name
+// alone (do_search_customers_by_name: `name LIKE '{prefix}%'`), so typing
+// the full "Name (retail)" string would never match anything.
+export async function pickFromCombobox(
+  page: Page,
+  trigger: Locator,
+  optionText: string,
+  searchPlaceholder?: string,
+  searchText: string = optionText,
+): Promise<void> {
   await trigger.click();
+  if (searchPlaceholder) {
+    await page.getByPlaceholder(searchPlaceholder).fill(searchText);
+  }
   await page.getByRole("listbox").getByText(optionText, { exact: true }).click();
 }
 

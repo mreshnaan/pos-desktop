@@ -36,17 +36,15 @@ test("a credit sale increases a customer's due balance and receiving payment red
   await navigateTo(page, "POS");
   await page.getByPlaceholder("Scan barcode or type product name… (F2)").fill(productName);
   await page.getByRole("button", { name: new RegExp(productName) }).click();
-  // The customer field is a server-searched combobox that only shows its first
-  // page of results (unfiltered) until you type -- with many customers already
-  // in the database, the one just created can fall outside that default page,
-  // so type its (unique, timestamped) name to search for it directly instead
-  // of relying on pickFromCombobox's plain "open and click" pattern.
-  await page.getByRole("combobox").first().click();
-  await page.getByPlaceholder("Search customer…").fill(customerName);
-  await page
-    .getByRole("listbox")
-    .getByText(`${customerName} (retail)`, { exact: true })
-    .click();
+  // Search by name -- accumulated E2E test customers from prior runs can push
+  // a freshly-created one off the combobox's default unfiltered first page.
+  await pickFromCombobox(
+    page,
+    page.getByRole("combobox").first(),
+    `${customerName} (retail)`,
+    "Search customer…",
+    customerName,
+  );
   await page.getByRole("button", { name: "Pay (F9)" }).click();
   await page.getByRole("button", { name: "CREDIT" }).click();
   await page.getByRole("button", { name: "Complete sale (Enter)" }).click();

@@ -18,6 +18,13 @@ const categoryA: WithId<CategoryDoc> = {
   active: true,
 };
 
+const categoryB: WithId<CategoryDoc> = {
+  id: "cccccccc-0000-0000-0000-000000000002",
+  name: "Hardware",
+  sortOrder: 1,
+  active: true,
+};
+
 const productA: WithId<ProductDoc> = {
   id: "aaaaaaaa-0000-0000-0000-000000000001",
   name: "Product A",
@@ -66,7 +73,7 @@ function Harness() {
         open={open}
         onClose={() => setOpen(false)}
         editing={editing}
-        categories={[categoryA]}
+        categories={[categoryA, categoryB]}
       />
     </>
   );
@@ -169,5 +176,55 @@ describe("ProductFormDialog", () => {
     const reopenedName = (await screen.findByLabelText("Name")) as HTMLInputElement;
     expect(reopenedName.value).toBe("Product A");
     expect(invokeMock).not.toHaveBeenCalled();
+  });
+
+  it("filters the category list by typing", async () => {
+    const user = userEvent.setup();
+    renderHarness();
+
+    fireEvent.click(screen.getByText("new-product"));
+    await screen.findByLabelText("Name");
+
+    const [categoryCombobox] = screen.getAllByRole("combobox");
+    await user.click(categoryCombobox);
+    expect(within(await screen.findByRole("listbox")).getByText("Grocery")).toBeInTheDocument();
+    expect(within(screen.getByRole("listbox")).getByText("Hardware")).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText("Pick category"), "Hard");
+    // useDebounced delays the search query by 300ms, and there's a brief
+    // in-between render (query refetching, "Searching…" shown, neither item
+    // present) -- both conditions must be checked in the SAME poll, not two
+    // separate waitFor calls, or the assertion can land in that gap.
+    await waitFor(() => {
+      const listbox = screen.getByRole("listbox");
+      expect(within(listbox).getByText("Hardware")).toBeInTheDocument();
+      expect(within(listbox).queryByText("Grocery")).not.toBeInTheDocument();
+    });
+
+    await user.click(within(screen.getByRole("listbox")).getByText("Hardware"));
+    expect(screen.getByText("Hardware")).toBeInTheDocument();
+  });
+
+  it("filters the unit list by typing and selects a unit", async () => {
+    const user = userEvent.setup();
+    renderHarness();
+
+    fireEvent.click(screen.getByText("new-product"));
+    await screen.findByLabelText("Name");
+
+    const [, unitCombobox] = screen.getAllByRole("combobox");
+    await user.click(unitCombobox);
+    expect(within(await screen.findByRole("listbox")).getByText("pcs")).toBeInTheDocument();
+    expect(within(screen.getByRole("listbox")).getByText("kg")).toBeInTheDocument();
+
+    await user.type(screen.getByPlaceholderText("Pick unit"), "kg");
+    await waitFor(() => {
+      const listbox = screen.getByRole("listbox");
+      expect(within(listbox).getByText("kg")).toBeInTheDocument();
+      expect(within(listbox).queryByText("pcs")).not.toBeInTheDocument();
+    });
+
+    await user.click(within(screen.getByRole("listbox")).getByText("kg"));
+    expect(screen.getByText("kg")).toBeInTheDocument();
   });
 });

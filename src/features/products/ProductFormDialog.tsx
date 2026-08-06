@@ -122,11 +122,9 @@ export function ProductFormDialog({
                 <SearchCombobox<WithId<CategoryDoc>>
                   value={categories.find((c) => c.id === field.value) ?? null}
                   onSelect={(c) => field.onChange(c?.id ?? "")}
-                  // Client-side filter over the already-fully-loaded `categories`
-                  // prop (ProductsPage.tsx passes every category, unpaginated) --
-                  // not a network/local-SQLite round-trip, and deliberately
-                  // uncapped so every match always shows, matching the plain
-                  // Select this replaces (which also always showed the full list).
+                  // Client-side filter, deliberately uncapped -- `categories` is
+                  // already fully loaded (unpaginated), matching the plain
+                  // Select this replaces.
                   search={(prefix) =>
                     Promise.resolve(
                       categories.filter((c) => c.name.toLowerCase().includes(prefix.toLowerCase())),

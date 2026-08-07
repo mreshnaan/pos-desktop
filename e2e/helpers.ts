@@ -6,7 +6,7 @@ import { chromium, expect, type Locator, type Page } from "@playwright/test";
 // masking the mismatch, but playwright-core's connectOverCDP does not --  it
 // fails outright with ECONNREFUSED on ::1 whenever "localhost" resolves that
 // way, which is far more likely to surface right after a reconnect (see
-// 09-backup-restore.spec.ts) than at each spec's initial connect.
+// 10-backup-restore.spec.ts) than at each spec's initial connect.
 const CDP_URL = "http://127.0.0.1:9222";
 
 export const E2E_ADMIN_USERNAME = "admin";

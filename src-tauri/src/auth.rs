@@ -65,37 +65,72 @@ fn verify_pin(pin: &str, hash: &str) -> Result<bool, String> {
     Ok(argon2_instance().verify_password(pin.as_bytes(), &parsed).is_ok())
 }
 
-pub(crate) async fn do_login(pool: &PgPool, username: &str, pin: &str) -> Result<CurrentUser, String> {
+pub(crate) async fn do_login(
+    local: &SqlitePool,
+    remote: Option<&PgPool>,
+    username: &str,
+    pin: &str,
+) -> Result<CurrentUser, String> {
     let username = username.trim();
+
+    let local_row: Option<(String, String, String, bool, Option<String>)> = sqlx::query_as(
+        "SELECT id, name, role, active, pin_hash FROM users WHERE lower(username) = lower(?)",
+    )
+    .bind(username)
+    .fetch_optional(local)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    if let Some((id, name, role, active, Some(pin_hash))) = local_row {
+        if !active || !verify_pin(pin, &pin_hash)? {
+            return Err("Invalid username or PIN".to_string());
+        }
+        return Ok(CurrentUser { id, name, role, active });
+    }
+
+    let Some(remote) = remote else {
+        return Err("This device hasn't synced that user yet -- connect to the internet once to set it up.".to_string());
+    };
+
     let row: Option<(String, String, String, String, bool)> = sqlx::query_as(
         "SELECT id::text, pin_hash, name, role, active FROM users WHERE lower(username) = lower($1)",
     )
     .bind(username)
-    .fetch_optional(pool)
+    .fetch_optional(remote)
     .await
     .map_err(|e| e.to_string())?;
 
     let Some((id, pin_hash, name, role, active)) = row else {
         return Err("Invalid username or PIN".to_string());
     };
-    if !active {
+    if !active || !verify_pin(pin, &pin_hash)? {
         return Err("Invalid username or PIN".to_string());
     }
-    if !verify_pin(pin, &pin_hash)? {
-        return Err("Invalid username or PIN".to_string());
-    }
+
+    sqlx::query(
+        "INSERT INTO users (id, username, name, role, active, pin_hash, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+         ON CONFLICT(id) DO UPDATE SET username = excluded.username, name = excluded.name,
+           role = excluded.role, active = excluded.active, pin_hash = excluded.pin_hash, updated_at = excluded.updated_at",
+    )
+    .bind(&id).bind(username).bind(&name).bind(&role).bind(active).bind(&pin_hash)
+    .bind(chrono::Utc::now().to_rfc3339())
+    .execute(local)
+    .await
+    .map_err(|e| e.to_string())?;
 
     Ok(CurrentUser { id, name, role, active })
 }
 
 #[tauri::command]
 pub async fn login(
-    pool: State<'_, PgPool>,
+    local: State<'_, SqlitePool>,
+    remote: State<'_, crate::db::RemotePool>,
     session: State<'_, SessionState>,
     username: String,
     pin: String,
 ) -> Result<CurrentUser, String> {
-    let user = do_login(pool.inner(), &username, &pin).await?;
+    let remote_pool = remote.0.lock().unwrap().clone();
+    let user = do_login(local.inner(), remote_pool.as_ref(), &username, &pin).await?;
     *session.0.lock().unwrap() = Some(user.clone());
     Ok(user)
 }
@@ -208,6 +243,7 @@ mod tests {
 
     #[tokio::test]
     async fn do_login_succeeds_for_a_correct_active_user() {
+        let local = crate::db::test_helpers::setup_test_db().await;
         let pool = test_pool().await;
         cleanup_users(&pool).await;
         let hash = hash_pin("4821").unwrap();
@@ -223,7 +259,7 @@ mod tests {
         .await
         .unwrap();
 
-        let user = do_login(&pool, "admin", "4821").await.unwrap();
+        let user = do_login(&local, Some(&pool), "admin", "4821").await.unwrap();
 
         assert_eq!(user.name, "Admin");
         assert_eq!(user.role, "admin");
@@ -232,6 +268,7 @@ mod tests {
 
     #[tokio::test]
     async fn do_login_rejects_a_deactivated_user_even_with_the_correct_pin() {
+        let local = crate::db::test_helpers::setup_test_db().await;
         let pool = test_pool().await;
         cleanup_users(&pool).await;
         let hash = hash_pin("7734").unwrap();
@@ -247,7 +284,7 @@ mod tests {
         .await
         .unwrap();
 
-        let result = do_login(&pool, "inactive", "7734").await;
+        let result = do_login(&local, Some(&pool), "inactive", "7734").await;
 
         assert!(result.is_err());
         cleanup_users(&pool).await;
@@ -255,16 +292,18 @@ mod tests {
 
     #[tokio::test]
     async fn do_login_rejects_an_unknown_username() {
+        let local = crate::db::test_helpers::setup_test_db().await;
         let pool = test_pool().await;
         cleanup_users(&pool).await;
 
-        let result = do_login(&pool, "nobody", "0000").await;
+        let result = do_login(&local, Some(&pool), "nobody", "0000").await;
 
         assert!(result.is_err());
     }
 
     #[tokio::test]
     async fn do_login_succeeds_when_username_has_leading_or_trailing_whitespace() {
+        let local = crate::db::test_helpers::setup_test_db().await;
         let pool = test_pool().await;
         cleanup_users(&pool).await;
         let hash = hash_pin("1234").unwrap();
@@ -280,11 +319,64 @@ mod tests {
         .await
         .unwrap();
 
-        let user = do_login(&pool, "  admin  ", "1234").await.unwrap();
+        let user = do_login(&local, Some(&pool), "  admin  ", "1234").await.unwrap();
 
         assert_eq!(user.name, "Admin");
         assert_eq!(user.role, "admin");
         cleanup_users(&pool).await;
+    }
+
+    #[tokio::test]
+    async fn do_login_succeeds_fully_offline_when_the_user_is_cached_locally() {
+        let local = crate::db::test_helpers::setup_test_db().await;
+        let hash = hash_pin("4821").unwrap();
+        sqlx::query(
+            "INSERT INTO users (id, username, name, role, active, pin_hash, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
+        )
+        .bind("local-user-1").bind("localadmin").bind("Local Admin").bind("admin").bind(true).bind(&hash)
+        .bind(chrono::Utc::now().to_rfc3339())
+        .execute(&local)
+        .await
+        .unwrap();
+
+        // remote: None -- this must succeed with zero network activity.
+        let user = do_login(&local, None, "localadmin", "4821").await.unwrap();
+
+        assert_eq!(user.name, "Local Admin");
+        assert_eq!(user.role, "admin");
+    }
+
+    #[tokio::test]
+    async fn do_login_falls_back_to_remote_when_not_cached_locally_and_caches_the_result() {
+        let local = crate::db::test_helpers::setup_test_db().await;
+        let remote = test_pool().await;
+        cleanup_users(&remote).await;
+        let hash = hash_pin("9012").unwrap();
+        sqlx::query("INSERT INTO users (username, pin_hash, name, role, active) VALUES ($1, $2, $3, $4, $5)")
+            .bind("remoteonly").bind(&hash).bind("Remote Only").bind("cashier").bind(true)
+            .execute(&remote)
+            .await
+            .unwrap();
+
+        // Not in local SQLite at all yet.
+        let user = do_login(&local, Some(&remote), "remoteonly", "9012").await.unwrap();
+        assert_eq!(user.name, "Remote Only");
+
+        // Now cached locally -- a second login with remote: None must also succeed.
+        let cached = do_login(&local, None, "remoteonly", "9012").await.unwrap();
+        assert_eq!(cached.name, "Remote Only");
+
+        cleanup_users(&remote).await;
+    }
+
+    #[tokio::test]
+    async fn do_login_gives_a_clear_error_when_unknown_locally_and_no_remote_configured() {
+        let local = crate::db::test_helpers::setup_test_db().await;
+
+        let result = do_login(&local, None, "nobody", "0000").await;
+
+        assert!(result.is_err());
+        assert!(result.unwrap_err().contains("hasn't synced"));
     }
 
     fn admin() -> CurrentUser {

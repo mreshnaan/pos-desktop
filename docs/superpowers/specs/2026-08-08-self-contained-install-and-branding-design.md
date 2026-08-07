@@ -13,7 +13,7 @@ This came up while comparing novapos against a related project (pool-management)
 
 ## Goals
 
-1. Centralize app branding (display name, short name for filenames, db filename, backup subfolder name) into exactly one Rust file and one TypeScript file, each the single source of truth for its runtime.
+1. Centralize app branding (display name, short name for filenames, db filename, backup subfolder name) into one Rust constants file (new) and reuse the existing `src/config/branding.ts` on the frontend, each the single source of truth for its runtime.
 2. Move the live SQLite database and its backups out of AppData into a `data/` folder next to the running executable, resolved at runtime (not hardcoded to any specific drive/path), so the install location the user chooses is authoritative.
 3. Configure the Windows installer (NSIS) for a per-machine install with a visible/choosable install directory, granting the `data/` subfolder write access to normal users post-install so the app never needs to run elevated.
 4. Add an uninstaller checkbox, unchecked by default, that optionally deletes the `data/` folder (database + backups) on uninstall.
@@ -45,11 +45,16 @@ Every current hardcoded use switches to this module:
 - `backup.rs`'s `format!("novapos-backup-{timestamp}.sqlite", ...)` and `format!("pre-restore-{timestamp}.sqlite", ...)` become `format!("{}-backup-{timestamp}.sqlite", crate::branding::APP_SHORT_NAME)` (the `pre-restore-` prefix is not brand-specific, stays literal).
 - `tauri.conf.json`'s `productName`/window `title` stay as-is — Tauri requires these as static JSON, they cannot import a Rust constant. They are the one place branding still needs a manual second edit on a rename; this is an accepted, unavoidable exception (documented in the module doc comment on `branding.rs`).
 
-**`src/branding.ts`** (new file):
+**Frontend — no new file needed.** `src/config/branding.ts` already exists (from the earlier sidebar-nav-theming work) with exactly this shape:
 ```typescript
-export const APP_NAME = "NovaPOS";
+export interface Branding {
+  appName: string;
+  appShortName: string;
+  logo: LogoConfig;
+}
+export const branding: Branding = { appName: "NovaPOS", appShortName: "NP", logo: { type: "placeholder" } };
 ```
-Replaces hardcoded UI strings — e.g. `BackupTab.tsx`'s `"NovaPOS will restart automatically in a moment"` becomes a template using `APP_NAME`. Any other component with a hardcoded "NovaPOS" string (grep `"NovaPOS"` across `src/`) is updated the same way. Only the display name is needed on the frontend — filenames/db names are backend-only concerns the frontend never constructs itself (it receives filenames like `BackupInfo.filename` from the backend, it doesn't build them).
+`appShortName` here already means something else (2-letter logo-placeholder initials, not a filename prefix) — it is not reused for anything filename-related. The only change needed is replacing hardcoded `"NovaPOS"` string literals with `branding.appName`: `BackupTab.tsx:65` and `:141` (both "NovaPOS will restart automatically..."). `Logo.test.tsx:18` and `App.test.tsx:69` already assert the *rendered* text "NovaPOS" (which itself already flows from `branding.appName` via whatever component renders the app title/logo) — those tests are unaffected since they test output, not the literal string's location in source.
 
 ### 2. Self-contained data layout
 

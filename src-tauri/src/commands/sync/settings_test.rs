@@ -1,5 +1,6 @@
 #![cfg(test)]
 
+use super::settings::*;
 use super::test_support::*;
 use super::{do_drain_and_push, do_pull_and_apply};
 use crate::db::test_helpers::setup_test_db;
@@ -96,6 +97,35 @@ async fn pull_and_apply_brings_a_remote_only_invoicing_settings_row_into_local_s
         .await
         .unwrap();
     assert_eq!(prefix, "REMOTE");
+
+    cleanup_invoicing_settings(&remote).await;
+}
+
+#[tokio::test]
+async fn push_invoicing_settings_upsert_writes_the_new_style_fields() {
+    let _guard = categories_test_lock().lock().await;
+    let remote = test_remote_pool().await;
+    cleanup_invoicing_settings(&remote).await;
+
+    let payload = serde_json::json!({
+        "template": "formal", "prefix": "INV", "taxEnabled": true, "taxRatePct": 10.0,
+        "currency": "LKR", "accentColor": "#ff5500", "fontFamily": "serif",
+        "showBusinessContact": false, "showFooterNote": false,
+        "showTaxBreakdown": false, "showCashierName": false,
+        "updatedAt": "2026-01-01T00:00:00Z",
+    });
+
+    push_invoicing_settings_upsert(&remote, "invoicing", &payload).await.unwrap();
+
+    let (accent_color, font_family, show_business_contact, show_cashier_name): (String, String, bool, bool) =
+        sqlx::query_as("SELECT accent_color, font_family, show_business_contact, show_cashier_name FROM invoicing_settings WHERE id = 'invoicing'")
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+    assert_eq!(accent_color, "#ff5500");
+    assert_eq!(font_family, "serif");
+    assert!(!show_business_contact);
+    assert!(!show_cashier_name);
 
     cleanup_invoicing_settings(&remote).await;
 }

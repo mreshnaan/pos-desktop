@@ -39,14 +39,26 @@ pub(super) async fn push_invoicing_settings_upsert(remote: &PgPool, entity_id: &
     let tax_enabled = payload["taxEnabled"].as_bool().ok_or_else(|| "invoicing_settings payload missing taxEnabled".to_string())?;
     let tax_rate_pct = payload["taxRatePct"].as_f64().ok_or_else(|| "invoicing_settings payload missing taxRatePct".to_string())?;
     let currency = payload["currency"].as_str().ok_or_else(|| "invoicing_settings payload missing currency".to_string())?;
+    let accent_color = payload["accentColor"].as_str().ok_or_else(|| "invoicing_settings payload missing accentColor".to_string())?;
+    let font_family = payload["fontFamily"].as_str().ok_or_else(|| "invoicing_settings payload missing fontFamily".to_string())?;
+    let show_business_contact = payload["showBusinessContact"].as_bool().ok_or_else(|| "invoicing_settings payload missing showBusinessContact".to_string())?;
+    let show_footer_note = payload["showFooterNote"].as_bool().ok_or_else(|| "invoicing_settings payload missing showFooterNote".to_string())?;
+    let show_tax_breakdown = payload["showTaxBreakdown"].as_bool().ok_or_else(|| "invoicing_settings payload missing showTaxBreakdown".to_string())?;
+    let show_cashier_name = payload["showCashierName"].as_bool().ok_or_else(|| "invoicing_settings payload missing showCashierName".to_string())?;
     let updated_at = payload["updatedAt"].as_str().ok_or_else(|| "invoicing_settings payload missing updatedAt".to_string())?;
 
     sqlx::query(
-        "INSERT INTO invoicing_settings (id, template, prefix, tax_enabled, tax_rate_pct, currency, updated_at)
-         VALUES ($1, $2, $3, $4, $5, $6, $7::timestamptz)
+        "INSERT INTO invoicing_settings
+           (id, template, prefix, tax_enabled, tax_rate_pct, currency,
+            accent_color, font_family, show_business_contact, show_footer_note,
+            show_tax_breakdown, show_cashier_name, updated_at)
+         VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12, $13::timestamptz)
          ON CONFLICT (id) DO UPDATE SET template = excluded.template, prefix = excluded.prefix,
            tax_enabled = excluded.tax_enabled, tax_rate_pct = excluded.tax_rate_pct,
-           currency = excluded.currency, updated_at = excluded.updated_at",
+           currency = excluded.currency, accent_color = excluded.accent_color,
+           font_family = excluded.font_family, show_business_contact = excluded.show_business_contact,
+           show_footer_note = excluded.show_footer_note, show_tax_breakdown = excluded.show_tax_breakdown,
+           show_cashier_name = excluded.show_cashier_name, updated_at = excluded.updated_at",
     )
     .bind(entity_id)
     .bind(template)
@@ -54,6 +66,12 @@ pub(super) async fn push_invoicing_settings_upsert(remote: &PgPool, entity_id: &
     .bind(tax_enabled)
     .bind(tax_rate_pct)
     .bind(currency)
+    .bind(accent_color)
+    .bind(font_family)
+    .bind(show_business_contact)
+    .bind(show_footer_note)
+    .bind(show_tax_breakdown)
+    .bind(show_cashier_name)
     .bind(updated_at)
     .execute(remote)
     .await
@@ -158,6 +176,12 @@ struct InvoicingSettingsPullRow {
     tax_enabled: bool,
     tax_rate_pct: f64,
     currency: String,
+    accent_color: String,
+    font_family: String,
+    show_business_contact: bool,
+    show_footer_note: bool,
+    show_tax_breakdown: bool,
+    show_cashier_name: bool,
     updated_at: DateTime<Utc>,
 }
 
@@ -176,7 +200,9 @@ pub(super) async fn pull_invoicing_settings(local: &SqlitePool, remote: &PgPool)
     };
 
     let rows: Vec<InvoicingSettingsPullRow> = sqlx::query_as(
-        "SELECT template, prefix, tax_enabled, tax_rate_pct, currency, updated_at
+        "SELECT template, prefix, tax_enabled, tax_rate_pct, currency,
+                accent_color, font_family, show_business_contact, show_footer_note,
+                show_tax_breakdown, show_cashier_name, updated_at
          FROM invoicing_settings WHERE id = 'invoicing' AND updated_at > $1 ORDER BY updated_at",
     )
     .bind(since)
@@ -213,16 +239,29 @@ pub(super) async fn pull_invoicing_settings(local: &SqlitePool, remote: &PgPool)
         }
 
         sqlx::query(
-            "INSERT INTO invoicing_settings (id, template, prefix, tax_enabled, tax_rate_pct, currency, updated_at) VALUES ('invoicing', ?, ?, ?, ?, ?, ?)
+            "INSERT INTO invoicing_settings
+               (id, template, prefix, tax_enabled, tax_rate_pct, currency,
+                accent_color, font_family, show_business_contact, show_footer_note,
+                show_tax_breakdown, show_cashier_name, updated_at)
+             VALUES ('invoicing', ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO UPDATE SET template = excluded.template, prefix = excluded.prefix,
                tax_enabled = excluded.tax_enabled, tax_rate_pct = excluded.tax_rate_pct,
-               currency = excluded.currency, updated_at = excluded.updated_at",
+               currency = excluded.currency, accent_color = excluded.accent_color,
+               font_family = excluded.font_family, show_business_contact = excluded.show_business_contact,
+               show_footer_note = excluded.show_footer_note, show_tax_breakdown = excluded.show_tax_breakdown,
+               show_cashier_name = excluded.show_cashier_name, updated_at = excluded.updated_at",
         )
         .bind(&row.template)
         .bind(&row.prefix)
         .bind(row.tax_enabled)
         .bind(row.tax_rate_pct)
         .bind(&row.currency)
+        .bind(&row.accent_color)
+        .bind(&row.font_family)
+        .bind(row.show_business_contact)
+        .bind(row.show_footer_note)
+        .bind(row.show_tax_breakdown)
+        .bind(row.show_cashier_name)
         .bind(row.updated_at.to_rfc3339())
         .execute(local)
         .await

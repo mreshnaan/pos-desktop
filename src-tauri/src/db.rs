@@ -5,6 +5,27 @@ use tauri::{AppHandle, Manager};
 
 pub const LOCAL_DB_FILENAME: &str = "novapos.sqlite";
 
+pub struct RemotePool(pub std::sync::Mutex<Option<sqlx::PgPool>>);
+
+pub(crate) async fn do_get_remote_database_url(local: &SqlitePool) -> Result<Option<String>, String> {
+    let row: Option<(String,)> = sqlx::query_as("SELECT value FROM sync_state WHERE key = 'remote_database_url'")
+        .fetch_optional(local)
+        .await
+        .map_err(|e| e.to_string())?;
+    Ok(row.map(|(v,)| v).filter(|v| !v.is_empty()))
+}
+
+pub(crate) async fn do_save_remote_database_url_raw(local: &SqlitePool, url: Option<&str>) -> Result<(), String> {
+    sqlx::query(
+        "INSERT INTO sync_state (key, value) VALUES ('remote_database_url', ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value",
+    )
+    .bind(url.unwrap_or(""))
+    .execute(local)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 pub async fn init_local_pool(app_handle: &AppHandle) -> Result<SqlitePool, sqlx::Error> {
     let data_dir = app_handle
         .path()
@@ -191,5 +212,22 @@ mod tests {
                 "suppliers", "users",
             ]
         );
+    }
+
+    #[tokio::test]
+    async fn remote_database_url_round_trips_through_local_sqlite() {
+        let local = setup_test_db().await;
+
+        assert_eq!(super::do_get_remote_database_url(&local).await.unwrap(), None);
+
+        super::do_save_remote_database_url_raw(&local, Some("postgres://user:pass@host/db")).await.unwrap();
+        assert_eq!(
+            super::do_get_remote_database_url(&local).await.unwrap(),
+            Some("postgres://user:pass@host/db".to_string())
+        );
+
+        // Clearing it (None) must read back as None, not Some("").
+        super::do_save_remote_database_url_raw(&local, None).await.unwrap();
+        assert_eq!(super::do_get_remote_database_url(&local).await.unwrap(), None);
     }
 }

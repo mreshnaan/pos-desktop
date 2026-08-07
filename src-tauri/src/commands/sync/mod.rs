@@ -114,6 +114,7 @@ pub(crate) async fn do_drain_and_push(local: &SqlitePool, remote: &PgPool) -> Re
             ("summaries", "summary_delta") => summaries::push_summary_delta(remote, &payload).await,
             ("suppliers", "upsert") => suppliers::push_supplier_upsert(remote, &entry.entity_id, &payload).await,
             ("purchases", "upsert") => purchases::push_purchase_upsert(remote, &entry.entity_id, &payload).await,
+            ("users", "upsert") => users::push_users_upsert(remote, &entry.entity_id, &payload).await,
             ("business_settings", "upsert") => settings::push_business_settings_upsert(remote, &entry.entity_id, &payload).await,
             ("invoicing_settings", "upsert") => settings::push_invoicing_settings_upsert(remote, &entry.entity_id, &payload).await,
             (table, op) => Err(format!(

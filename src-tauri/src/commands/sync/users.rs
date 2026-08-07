@@ -7,16 +7,42 @@ const USERS_CURSOR_KEY: &str = "users_last_pulled_at";
 #[derive(Debug, sqlx::FromRow)]
 struct UserPullRow {
     id: String,
+    username: Option<String>,
+    pin_hash: Option<String>,
     name: String,
     role: String,
     active: bool,
     updated_at: DateTime<Utc>,
 }
 
-// Mirrors pull_suppliers's exact structure. Read-only: no push_users_upsert
-// exists (see this plan's Global Constraints) since nothing in this phase
-// writes to users -- a future Users-admin phase will add writes and their
-// own sync, at which point this pull function does not need to change.
+// Unlike every other push_*_upsert in this codebase, username/pinHash are
+// OPTIONAL in the payload: do_create_user's outbox entry includes both, but
+// do_update_user's never does (this app has no rename-user/reset-PIN flow
+// yet, so an update never touches either) -- COALESCE keeps the existing
+// Postgres value when the key is absent, rather than requiring every
+// updater to always know and resend both.
+pub(super) async fn push_users_upsert(remote: &PgPool, entity_id: &str, payload: &serde_json::Value) -> Result<(), String> {
+    let name = payload["name"].as_str().ok_or_else(|| "outbox payload missing name".to_string())?;
+    let role = payload["role"].as_str().ok_or_else(|| "outbox payload missing role".to_string())?;
+    let active = payload["active"].as_bool().ok_or_else(|| "outbox payload missing active".to_string())?;
+    let updated_at = payload["updatedAt"].as_str().ok_or_else(|| "outbox payload missing updatedAt".to_string())?;
+    let username = payload["username"].as_str();
+    let pin_hash = payload["pinHash"].as_str();
+
+    sqlx::query(
+        "INSERT INTO users (id, username, pin_hash, name, role, active, updated_at)
+         VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::timestamptz)
+         ON CONFLICT (id) DO UPDATE SET
+           username = COALESCE($2, users.username), pin_hash = COALESCE($3, users.pin_hash),
+           name = excluded.name, role = excluded.role, active = excluded.active, updated_at = excluded.updated_at",
+    )
+    .bind(entity_id).bind(username).bind(pin_hash).bind(name).bind(role).bind(active).bind(updated_at)
+    .execute(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+    Ok(())
+}
+
 pub(super) async fn pull_users(local: &SqlitePool, remote: &PgPool) -> Result<usize, String> {
     let cursor: Option<(String,)> = sqlx::query_as("SELECT value FROM sync_state WHERE key = ?")
         .bind(USERS_CURSOR_KEY)
@@ -32,7 +58,7 @@ pub(super) async fn pull_users(local: &SqlitePool, remote: &PgPool) -> Result<us
     };
 
     let rows: Vec<UserPullRow> = sqlx::query_as(
-        "SELECT id::text, name, role, active, updated_at
+        "SELECT id::text, username, pin_hash, name, role, active, updated_at
          FROM users WHERE updated_at > $1 ORDER BY updated_at",
     )
     .bind(since)
@@ -71,11 +97,13 @@ pub(super) async fn pull_users(local: &SqlitePool, remote: &PgPool) -> Result<us
         }
 
         sqlx::query(
-            "INSERT INTO users (id, name, role, active, updated_at) VALUES (?, ?, ?, ?, ?)
-             ON CONFLICT(id) DO UPDATE SET name = excluded.name, role = excluded.role,
-               active = excluded.active, updated_at = excluded.updated_at",
+            "INSERT INTO users (id, username, pin_hash, name, role, active, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)
+             ON CONFLICT(id) DO UPDATE SET username = excluded.username, pin_hash = excluded.pin_hash,
+               name = excluded.name, role = excluded.role, active = excluded.active, updated_at = excluded.updated_at",
         )
         .bind(&row.id)
+        .bind(&row.username)
+        .bind(&row.pin_hash)
         .bind(&row.name)
         .bind(&row.role)
         .bind(row.active)

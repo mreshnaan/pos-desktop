@@ -1,8 +1,8 @@
 #![cfg(test)]
 
 use super::do_pull_and_apply;
-use super::push_users_upsert;
 use super::test_support::*;
+use super::users::push_users_upsert;
 use crate::db::test_helpers::setup_test_db;
 
 #[tokio::test]

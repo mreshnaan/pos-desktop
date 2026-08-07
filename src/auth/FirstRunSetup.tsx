@@ -22,6 +22,7 @@ export function FirstRunSetup({ onComplete }: { onComplete: () => void }) {
   const [connectionUrl, setConnectionUrl] = useState("");
   const [connecting, setConnecting] = useState(false);
   const [connectionError, setConnectionError] = useState("");
+  const [submitError, setSubmitError] = useState("");
 
   const form = useForm<FirstAdminForm>({
     resolver: zodResolver(firstAdminSchema),
@@ -36,7 +37,7 @@ export function FirstRunSetup({ onComplete }: { onComplete: () => void }) {
       await remoteConfigRepo.save(connectionUrl);
       setStep("admin");
     } catch (e) {
-      setConnectionError(e instanceof Error ? e.message : "Could not connect");
+      setConnectionError(e instanceof Error ? e.message : String(e));
     } finally {
       setConnecting(false);
     }
@@ -47,8 +48,13 @@ export function FirstRunSetup({ onComplete }: { onComplete: () => void }) {
   }
 
   async function onSubmit(data: FirstAdminForm) {
-    await usersRepo.createWithAuth(data.username, data.pin, { name: data.name, role: "admin", active: true });
-    onComplete();
+    setSubmitError("");
+    try {
+      await usersRepo.createWithAuth(data.username, data.pin, { name: data.name, role: "admin", active: true });
+      onComplete();
+    } catch (e) {
+      setSubmitError(e instanceof Error ? e.message : String(e));
+    }
   }
 
   if (step === "connection") {
@@ -105,6 +111,7 @@ export function FirstRunSetup({ onComplete }: { onComplete: () => void }) {
           />
           {err.pin && <p className="text-sm text-destructive">{err.pin.message}</p>}
         </div>
+        {submitError && <p className="text-sm text-destructive">{submitError}</p>}
         <Button type="submit" className="w-full" disabled={form.formState.isSubmitting}>
           Create admin account
         </Button>

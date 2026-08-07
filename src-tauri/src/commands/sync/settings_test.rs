@@ -53,6 +53,7 @@ async fn pull_and_apply_brings_a_remote_only_business_settings_row_into_local_sq
 
 #[tokio::test]
 async fn drain_and_push_sends_pending_invoicing_settings_to_postgres_and_clears_the_outbox() {
+    let _guard = categories_test_lock().lock().await;
     let local = setup_test_db().await;
     let remote = test_remote_pool().await;
     cleanup_invoicing_settings(&remote).await;

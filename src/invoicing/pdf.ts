@@ -1,6 +1,7 @@
 import pdfMake from "pdfmake/build/pdfmake";
 import pdfFonts from "pdfmake/build/vfs_fonts";
 import type { TDocumentDefinitions, TVirtualFileSystem } from "pdfmake/interfaces";
+import { PT_SERIF_REGULAR_BASE64 } from "./fonts/ptSerifBase64";
 
 // Verified empirically against the installed pdfmake@0.3.11 (see build/vfs_fonts.js,
 // which ends in `module.exports = vfs`): the default export of `pdfmake/build/vfs_fonts`
@@ -12,7 +13,21 @@ import type { TDocumentDefinitions, TVirtualFileSystem } from "pdfmake/interface
 const vfs = ((pdfFonts as any).pdfMake?.vfs ??
   (pdfFonts as any).vfs ??
   pdfFonts) as TVirtualFileSystem;
-pdfMake.addVirtualFileSystem(vfs);
+pdfMake.addVirtualFileSystem({ ...vfs, "PTSerif-Regular.ttf": PT_SERIF_REGULAR_BASE64 });
+pdfMake.addFonts({
+  Roboto: {
+    normal: "Roboto-Regular.ttf",
+    bold: "Roboto-Medium.ttf",
+    italics: "Roboto-Italic.ttf",
+    bolditalics: "Roboto-MediumItalic.ttf",
+  },
+  Serif: {
+    normal: "PTSerif-Regular.ttf",
+    bold: "PTSerif-Regular.ttf",
+    italics: "PTSerif-Regular.ttf",
+    bolditalics: "PTSerif-Regular.ttf",
+  },
+});
 
 export function downloadPdf(def: TDocumentDefinitions, filename: string): void {
   pdfMake.createPdf(def).download(filename);

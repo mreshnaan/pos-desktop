@@ -30,15 +30,17 @@ export function FirstRunSetup({ onComplete }: { onComplete: () => void }) {
   });
   const err = form.formState.errors;
 
+  // A connected remote almost certainly already has users -- proceed to the
+  // normal login screen (do_login's remote fallback handles it) rather than
+  // forcing a brand-new admin, which would just create a duplicate account.
   async function handleConnect() {
     setConnecting(true);
     setConnectionError("");
     try {
       await remoteConfigRepo.save(connectionUrl);
-      setStep("admin");
+      onComplete();
     } catch (e) {
       setConnectionError(e instanceof Error ? e.message : String(e));
-    } finally {
       setConnecting(false);
     }
   }

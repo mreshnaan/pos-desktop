@@ -107,10 +107,14 @@ pub async fn create_user(
     role: String,
     active: bool,
 ) -> Result<User, String> {
-    // First-run bootstrap (Task 7) calls this before any session exists at
-    // all -- only enforce require_admin once a session is already present.
+    // First-run bootstrap (Task 7) calls this before any session exists,
+    // when the local users table is genuinely empty. A logged-out session
+    // (e.g. at the idle login screen) must still require admin -- otherwise
+    // anyone at that screen could mint themselves an account.
     if session.0.lock().unwrap().is_some() {
         require_admin(session.0.lock().unwrap().as_ref())?;
+    } else if crate::commands::remote_config::do_has_any_local_users(local.inner()).await? {
+        return Err("not authenticated".to_string());
     }
     do_create_user(local.inner(), username, pin, name, role, active).await
 }

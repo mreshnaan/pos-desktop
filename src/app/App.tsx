@@ -2,6 +2,7 @@ import { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createHashRouter, Navigate, RouterProvider, type RouteObject } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
+import { Toaster } from "sonner";
 import { AuthProvider } from "@/auth/AuthProvider";
 import { FirstRunSetup } from "@/auth/FirstRunSetup";
 import { RequireRole } from "@/auth/RequireRole";
@@ -97,7 +98,7 @@ function SyncLifecycle() {
 // Needed only when there's no local user AND no remote configured -- a
 // device with a configured remote but an empty local cache should fall
 // through to login instead, where do_login's remote fallback applies.
-function useFirstRunCheck(): "loading" | "needed" | "not-needed" {
+export function useFirstRunCheck(): "loading" | "needed" | "not-needed" {
   const [state, setState] = useState<"loading" | "needed" | "not-needed">("loading");
   useEffect(() => {
     async function check() {
@@ -119,6 +120,7 @@ export function App() {
   if (firstRun === "needed") {
     return (
       <ThemeProvider>
+        <Toaster />
         <FirstRunSetup onComplete={() => window.location.reload()} />
       </ThemeProvider>
     );
@@ -126,6 +128,7 @@ export function App() {
 
   return (
     <ThemeProvider>
+      <Toaster />
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <SyncLifecycle />

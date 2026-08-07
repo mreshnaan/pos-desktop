@@ -37,18 +37,21 @@ describe("FirstRunSetup", () => {
     expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
   });
 
-  it("a successful connection proceeds to the first-admin form", async () => {
+  it("a successful connection completes setup directly, without creating a new admin", async () => {
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "save_remote_database_url") return Promise.resolve(undefined);
       return Promise.resolve(undefined);
     });
+    const onComplete = vi.fn();
     const user = userEvent.setup();
-    render(<FirstRunSetup onComplete={vi.fn()} />);
+    render(<FirstRunSetup onComplete={onComplete} />);
 
     await user.type(screen.getByLabelText(/connection string/i), "postgres://good");
     await user.click(screen.getByRole("button", { name: /connect/i }));
 
-    await waitFor(() => expect(screen.getByLabelText("Username")).toBeInTheDocument());
+    await waitFor(() => expect(onComplete).toHaveBeenCalled());
+    expect(screen.queryByLabelText("Username")).not.toBeInTheDocument();
+    expect(invokeMock).not.toHaveBeenCalledWith("create_user", expect.anything());
   });
 
   it("creating the first admin calls create_user and then onComplete", async () => {

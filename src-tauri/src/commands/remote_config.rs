@@ -37,9 +37,14 @@ pub async fn save_remote_database_url(
     session: State<'_, SessionState>,
     url: Option<String>,
 ) -> Result<(), String> {
-    // First-run (Task 7) calls this before any session exists.
+    // First-run (Task 7) calls this before any session exists, when the
+    // local users table is genuinely empty. A logged-out session (e.g. at
+    // the idle login screen) must still require admin -- otherwise anyone
+    // at that screen could repoint sync at a database of their choosing.
     if session.0.lock().unwrap().is_some() {
         require_admin(session.0.lock().unwrap().as_ref())?;
+    } else if do_has_any_local_users(local.inner()).await? {
+        return Err("not authenticated".to_string());
     }
     do_save_remote_database_url(local.inner(), remote.inner(), url.as_deref()).await
 }

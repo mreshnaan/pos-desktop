@@ -29,9 +29,22 @@ pub(super) async fn push_users_upsert(remote: &PgPool, entity_id: &str, payload:
     let username = payload["username"].as_str();
     let pin_hash = payload["pinHash"].as_str();
 
+    // Postgres validates NOT NULL on the row an INSERT would construct
+    // BEFORE it ever checks for a conflict -- passing a bare NULL for
+    // username/pin_hash in VALUES() fails that check even though the
+    // ON CONFLICT branch below would have COALESCE'd it away. The
+    // subqueries below fall back to the existing row's value up front so
+    // the candidate row is never actually NULL for an update, while a
+    // genuinely new row (no existing row to match) still surfaces the
+    // real NOT NULL violation as before.
     sqlx::query(
         "INSERT INTO users (id, username, pin_hash, name, role, active, updated_at)
-         VALUES ($1::uuid, $2, $3, $4, $5, $6, $7::timestamptz)
+         VALUES (
+           $1::uuid,
+           COALESCE($2, (SELECT username FROM users WHERE id = $1::uuid)),
+           COALESCE($3, (SELECT pin_hash FROM users WHERE id = $1::uuid)),
+           $4, $5, $6, $7::timestamptz
+         )
          ON CONFLICT (id) DO UPDATE SET
            username = COALESCE($2, users.username), pin_hash = COALESCE($3, users.pin_hash),
            name = excluded.name, role = excluded.role, active = excluded.active, updated_at = excluded.updated_at",

@@ -16,13 +16,17 @@ pub fn run() {
                 let local_pool = db::init_local_pool(&handle)
                     .await
                     .expect("failed to initialize local sqlite database");
-                handle.manage(local_pool);
+                handle.manage(local_pool.clone());
 
-                let config = config::load_config();
-                let remote_pool = db::init_remote_pool(&config.database_url)
-                    .await
-                    .expect("failed to connect to remote postgres database");
-                handle.manage(remote_pool);
+                let database_url = config::load_config()
+                    .database_url
+                    .or(db::do_get_remote_database_url(&local_pool).await.unwrap_or(None));
+
+                let remote_pool = match database_url {
+                    Some(url) => db::init_remote_pool(&url).await.ok(),
+                    None => None,
+                };
+                handle.manage(db::RemotePool(std::sync::Mutex::new(remote_pool)));
 
                 handle.manage(auth::SessionState(std::sync::Mutex::new(None)));
             });

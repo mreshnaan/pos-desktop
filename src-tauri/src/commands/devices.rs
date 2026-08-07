@@ -40,8 +40,21 @@ pub(crate) async fn do_claim_device_code(local: &SqlitePool, remote: &PgPool) ->
 }
 
 #[tauri::command]
-pub async fn claim_device_code(local: State<'_, SqlitePool>, remote: State<'_, PgPool>) -> Result<String, String> {
-    do_claim_device_code(local.inner(), remote.inner()).await
+pub async fn claim_device_code(local: State<'_, SqlitePool>, remote: State<'_, crate::db::RemotePool>) -> Result<String, String> {
+    let pool = remote.0.lock().unwrap().clone();
+    match pool {
+        Some(pool) => do_claim_device_code(local.inner(), &pool).await,
+        None => {
+            let cached: Option<(String,)> = sqlx::query_as("SELECT code FROM devices LIMIT 1")
+                .fetch_optional(local.inner())
+                .await
+                .map_err(|e| e.to_string())?;
+            match cached {
+                Some((code,)) => Ok(code),
+                None => Err("no cloud connection configured -- device codes require a one-time internet connection".to_string()),
+            }
+        }
+    }
 }
 
 #[cfg(test)]

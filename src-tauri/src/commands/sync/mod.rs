@@ -165,11 +165,15 @@ pub(crate) async fn do_pull_and_apply(local: &SqlitePool, remote: &PgPool) -> Re
 }
 
 #[tauri::command]
-pub async fn drain_and_push(local: State<'_, SqlitePool>, remote: State<'_, PgPool>) -> Result<usize, String> {
-    do_drain_and_push(local.inner(), remote.inner()).await
+pub async fn drain_and_push(local: State<'_, SqlitePool>, remote: State<'_, crate::db::RemotePool>) -> Result<usize, String> {
+    let pool = remote.0.lock().unwrap().clone();
+    let Some(pool) = pool else { return Ok(0) };
+    do_drain_and_push(local.inner(), &pool).await
 }
 
 #[tauri::command]
-pub async fn pull_and_apply(local: State<'_, SqlitePool>, remote: State<'_, PgPool>) -> Result<usize, String> {
-    do_pull_and_apply(local.inner(), remote.inner()).await
+pub async fn pull_and_apply(local: State<'_, SqlitePool>, remote: State<'_, crate::db::RemotePool>) -> Result<usize, String> {
+    let pool = remote.0.lock().unwrap().clone();
+    let Some(pool) = pool else { return Ok(0) };
+    do_pull_and_apply(local.inner(), &pool).await
 }

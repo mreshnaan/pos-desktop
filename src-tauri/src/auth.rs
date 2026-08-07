@@ -173,7 +173,24 @@ mod tests {
         PgPoolOptions::new().max_connections(2).connect(&database_url).await.expect("connect to dev postgres")
     }
 
+    // stock_movements.by, payments.received_by, sales.cashier_id,
+    // summary_by_cashier.cashier_id, and purchases.created_by all REFERENCE
+    // users(id) with no cascade -- the e2e suite shares this same Postgres
+    // and creates real rows in all of these tied to the seeded admin user,
+    // so a plain DELETE FROM users hits a live FK violation once e2e data
+    // exists. Clear the full chain first (mirrors commands/sync/
+    // test_support.rs's cleanup_products/cleanup_customers).
     async fn cleanup_users(pool: &PgPool) {
+        sqlx::query("DELETE FROM summary_by_product").execute(pool).await.unwrap();
+        sqlx::query("DELETE FROM summary_by_cashier").execute(pool).await.unwrap();
+        sqlx::query("DELETE FROM summaries").execute(pool).await.unwrap();
+        sqlx::query("DELETE FROM sale_lines").execute(pool).await.unwrap();
+        sqlx::query("DELETE FROM sales").execute(pool).await.unwrap();
+        sqlx::query("DELETE FROM purchase_lines").execute(pool).await.unwrap();
+        sqlx::query("DELETE FROM purchases").execute(pool).await.unwrap();
+        sqlx::query("DELETE FROM ledger").execute(pool).await.unwrap();
+        sqlx::query("DELETE FROM payments").execute(pool).await.unwrap();
+        sqlx::query("DELETE FROM stock_movements").execute(pool).await.unwrap();
         sqlx::query("DELETE FROM users").execute(pool).await.unwrap();
     }
 

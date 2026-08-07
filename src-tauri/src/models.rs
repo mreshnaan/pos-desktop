@@ -114,13 +114,6 @@ pub struct SaleWithLines {
     pub lines: Vec<SaleLine>,
 }
 
-#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
-#[serde(rename_all = "camelCase")]
-pub struct Device {
-    pub code: String,
-    pub claimed_at: String,
-}
-
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct CashierSummary {

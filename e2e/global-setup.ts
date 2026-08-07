@@ -72,7 +72,7 @@ async function wipeE2eAppData(): Promise<void> {
   const local = process.env.LOCALAPPDATA;
   for (const base of [roaming, local]) {
     if (!base) continue;
-    const dir = path.join(base, "com.novapos.app.e2e");
+    const dir = path.join(base, "com.novapos.desktop.e2e");
     if (!existsSync(dir)) continue;
     for (let attempt = 1; attempt <= 5; attempt++) {
       try {

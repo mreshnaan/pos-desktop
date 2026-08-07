@@ -92,15 +92,15 @@ pub(crate) async fn do_login(
         return Err("This device hasn't synced that user yet -- connect to the internet once to set it up.".to_string());
     };
 
-    let row: Option<(String, String, String, String, bool)> = sqlx::query_as(
-        "SELECT id::text, pin_hash, name, role, active FROM users WHERE lower(username) = lower($1)",
+    let row: Option<(String, String, String, String, String, bool)> = sqlx::query_as(
+        "SELECT id::text, username, pin_hash, name, role, active FROM users WHERE lower(username) = lower($1)",
     )
     .bind(username)
     .fetch_optional(remote)
     .await
     .map_err(|e| e.to_string())?;
 
-    let Some((id, pin_hash, name, role, active)) = row else {
+    let Some((id, canonical_username, pin_hash, name, role, active)) = row else {
         return Err("Invalid username or PIN".to_string());
     };
     if !active || !verify_pin(pin, &pin_hash)? {
@@ -112,7 +112,7 @@ pub(crate) async fn do_login(
          ON CONFLICT(id) DO UPDATE SET username = excluded.username, name = excluded.name,
            role = excluded.role, active = excluded.active, pin_hash = excluded.pin_hash, updated_at = excluded.updated_at",
     )
-    .bind(&id).bind(username).bind(&name).bind(&role).bind(active).bind(&pin_hash)
+    .bind(&id).bind(&canonical_username).bind(&name).bind(&role).bind(active).bind(&pin_hash)
     .bind(chrono::Utc::now().to_rfc3339())
     .execute(local)
     .await

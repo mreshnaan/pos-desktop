@@ -88,6 +88,9 @@ pub fn run() {
             commands::settings::save_business_settings,
             commands::settings::get_invoicing_settings,
             commands::settings::save_invoicing_settings,
+            commands::remote_config::save_remote_database_url,
+            commands::remote_config::get_remote_connection_status,
+            commands::remote_config::has_any_local_users,
             commands::sync::drain_and_push,
             commands::sync::pull_and_apply,
         ])

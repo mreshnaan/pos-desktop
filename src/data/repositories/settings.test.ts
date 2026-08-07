@@ -129,7 +129,19 @@ describe("settingsRepo (Tauri-backed)", () => {
       throw new Error(`unexpected command ${cmd}`);
     });
 
-    await settingsRepo.saveInvoicing({ template: "modern", prefix: "SHOP", taxEnabled: true, taxRatePct: 15, currency: "LKR" });
+    await settingsRepo.saveInvoicing({
+      template: "modern",
+      prefix: "SHOP",
+      taxEnabled: true,
+      taxRatePct: 15,
+      currency: "LKR",
+      accentColor: "#000000",
+      fontFamily: "sans",
+      showBusinessContact: true,
+      showFooterNote: true,
+      showTaxBreakdown: true,
+      showCashierName: true,
+    });
     await Promise.resolve();
     await Promise.resolve();
 

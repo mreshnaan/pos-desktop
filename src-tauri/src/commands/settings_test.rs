@@ -62,19 +62,57 @@ async fn get_invoicing_settings_returns_none_when_never_saved() {
 async fn save_invoicing_settings_round_trips_and_a_second_save_overwrites_in_place() {
     let pool = setup_test_db().await;
 
-    let saved = do_save_invoicing_settings(&pool, "classic".to_string(), "INV".to_string(), false, 0.0, "LKR".to_string())
-        .await
-        .unwrap();
+    let saved = do_save_invoicing_settings(
+        &pool,
+        "classic".to_string(),
+        "INV".to_string(),
+        false,
+        0.0,
+        "LKR".to_string(),
+        "#000000".to_string(),
+        "sans".to_string(),
+        true,
+        true,
+        true,
+        true,
+    )
+    .await
+    .unwrap();
     assert_eq!(saved.prefix, "INV");
     assert!(!saved.tax_enabled);
+    assert_eq!(saved.accent_color, "#000000");
+    assert_eq!(saved.font_family, "sans");
+    assert!(saved.show_business_contact);
+    assert!(saved.show_footer_note);
+    assert!(saved.show_tax_breakdown);
+    assert!(saved.show_cashier_name);
 
-    let resaved = do_save_invoicing_settings(&pool, "modern".to_string(), "SHOP".to_string(), true, 15.5, "LKR".to_string())
-        .await
-        .unwrap();
-    assert_eq!(resaved.template, "modern");
+    let resaved = do_save_invoicing_settings(
+        &pool,
+        "formal".to_string(),
+        "SHOP".to_string(),
+        true,
+        15.5,
+        "LKR".to_string(),
+        "#ff5500".to_string(),
+        "serif".to_string(),
+        false,
+        false,
+        false,
+        false,
+    )
+    .await
+    .unwrap();
+    assert_eq!(resaved.template, "formal");
     assert_eq!(resaved.prefix, "SHOP");
     assert!(resaved.tax_enabled);
     assert_eq!(resaved.tax_rate_pct, 15.5);
+    assert_eq!(resaved.accent_color, "#ff5500");
+    assert_eq!(resaved.font_family, "serif");
+    assert!(!resaved.show_business_contact);
+    assert!(!resaved.show_footer_note);
+    assert!(!resaved.show_tax_breakdown);
+    assert!(!resaved.show_cashier_name);
 
     let (row_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM invoicing_settings")
         .fetch_one(&pool)

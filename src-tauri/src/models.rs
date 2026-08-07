@@ -226,4 +226,10 @@ pub struct InvoicingSettings {
     pub tax_enabled: bool,
     pub tax_rate_pct: f64,
     pub currency: String,
+    pub accent_color: String,
+    pub font_family: String,
+    pub show_business_contact: bool,
+    pub show_footer_note: bool,
+    pub show_tax_breakdown: bool,
+    pub show_cashier_name: bool,
 }

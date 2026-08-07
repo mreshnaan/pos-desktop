@@ -58,6 +58,7 @@ async fn drain_and_push_sends_pending_invoicing_settings_to_postgres_and_clears_
     cleanup_invoicing_settings(&remote).await;
     crate::commands::settings::do_save_invoicing_settings(
         &local, "modern".to_string(), "SHOP".to_string(), true, 15.0, "LKR".to_string(),
+        "#000000".to_string(), "sans".to_string(), true, true, true, true,
     )
     .await
     .unwrap();

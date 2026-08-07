@@ -63,7 +63,10 @@ pub(crate) async fn do_save_business_settings(
 
 pub(crate) async fn do_get_invoicing_settings(pool: &SqlitePool) -> Result<Option<InvoicingSettings>, String> {
     sqlx::query_as(
-        "SELECT template, prefix, tax_enabled, tax_rate_pct, currency FROM invoicing_settings WHERE id = ?",
+        "SELECT template, prefix, tax_enabled, tax_rate_pct, currency,
+                accent_color, font_family, show_business_contact, show_footer_note,
+                show_tax_breakdown, show_cashier_name
+         FROM invoicing_settings WHERE id = ?",
     )
     .bind(INVOICING_SETTINGS_ID)
     .fetch_optional(pool)
@@ -78,16 +81,28 @@ pub(crate) async fn do_save_invoicing_settings(
     tax_enabled: bool,
     tax_rate_pct: f64,
     currency: String,
+    accent_color: String,
+    font_family: String,
+    show_business_contact: bool,
+    show_footer_note: bool,
+    show_tax_breakdown: bool,
+    show_cashier_name: bool,
 ) -> Result<InvoicingSettings, String> {
     let updated_at = chrono::Utc::now().to_rfc3339();
 
     let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
     sqlx::query(
-        "INSERT INTO invoicing_settings (id, template, prefix, tax_enabled, tax_rate_pct, currency, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?)
+        "INSERT INTO invoicing_settings
+           (id, template, prefix, tax_enabled, tax_rate_pct, currency,
+            accent_color, font_family, show_business_contact, show_footer_note,
+            show_tax_breakdown, show_cashier_name, updated_at)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET template = excluded.template, prefix = excluded.prefix,
            tax_enabled = excluded.tax_enabled, tax_rate_pct = excluded.tax_rate_pct,
-           currency = excluded.currency, updated_at = excluded.updated_at",
+           currency = excluded.currency, accent_color = excluded.accent_color,
+           font_family = excluded.font_family, show_business_contact = excluded.show_business_contact,
+           show_footer_note = excluded.show_footer_note, show_tax_breakdown = excluded.show_tax_breakdown,
+           show_cashier_name = excluded.show_cashier_name, updated_at = excluded.updated_at",
     )
     .bind(INVOICING_SETTINGS_ID)
     .bind(&template)
@@ -95,6 +110,12 @@ pub(crate) async fn do_save_invoicing_settings(
     .bind(tax_enabled)
     .bind(tax_rate_pct)
     .bind(&currency)
+    .bind(&accent_color)
+    .bind(&font_family)
+    .bind(show_business_contact)
+    .bind(show_footer_note)
+    .bind(show_tax_breakdown)
+    .bind(show_cashier_name)
     .bind(&updated_at)
     .execute(&mut *tx)
     .await
@@ -102,7 +123,10 @@ pub(crate) async fn do_save_invoicing_settings(
 
     let payload = json!({
         "template": template, "prefix": prefix, "taxEnabled": tax_enabled,
-        "taxRatePct": tax_rate_pct, "currency": currency, "updatedAt": updated_at,
+        "taxRatePct": tax_rate_pct, "currency": currency, "accentColor": accent_color,
+        "fontFamily": font_family, "showBusinessContact": show_business_contact,
+        "showFooterNote": show_footer_note, "showTaxBreakdown": show_tax_breakdown,
+        "showCashierName": show_cashier_name, "updatedAt": updated_at,
     });
     enqueue_outbox_tx(&mut tx, "invoicing_settings", "upsert", INVOICING_SETTINGS_ID, &payload)
         .await
@@ -147,9 +171,20 @@ pub async fn save_invoicing_settings(
     tax_enabled: bool,
     tax_rate_pct: f64,
     currency: String,
+    accent_color: String,
+    font_family: String,
+    show_business_contact: bool,
+    show_footer_note: bool,
+    show_tax_breakdown: bool,
+    show_cashier_name: bool,
 ) -> Result<InvoicingSettings, String> {
     require_admin(session.0.lock().unwrap().as_ref())?;
-    do_save_invoicing_settings(pool.inner(), template, prefix, tax_enabled, tax_rate_pct, currency).await
+    do_save_invoicing_settings(
+        pool.inner(), template, prefix, tax_enabled, tax_rate_pct, currency,
+        accent_color, font_family, show_business_contact, show_footer_note,
+        show_tax_breakdown, show_cashier_name,
+    )
+    .await
 }
 
 #[cfg(test)]

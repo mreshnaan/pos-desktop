@@ -130,7 +130,12 @@ pub async fn list_purchases(
 }
 
 #[tauri::command]
-pub async fn get_purchase(pool: State<'_, SqlitePool>, id: String) -> Result<Option<PurchaseWithLines>, String> {
+pub async fn get_purchase(
+    pool: State<'_, SqlitePool>,
+    session: State<'_, SessionState>,
+    id: String,
+) -> Result<Option<PurchaseWithLines>, String> {
+    require_admin(session.0.lock().unwrap().as_ref())?;
     do_get_purchase(pool.inner(), id).await
 }
 

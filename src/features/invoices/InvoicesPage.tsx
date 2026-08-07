@@ -4,6 +4,7 @@ import { toast } from "sonner";
 import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { salesRepo, type SaleFilters } from "@/data/repositories/sales";
 import { useAuth } from "@/auth/AuthProvider";
+import { usersRepo } from "@/data/repositories/users";
 import { settingsRepo } from "@/data/repositories/settings";
 import {
   DEFAULT_BUSINESS,
@@ -24,7 +25,7 @@ import { InvoiceDetailDialog } from "./InvoiceDetailDialog";
 
 export default function InvoicesPage() {
   const qc = useQueryClient();
-  const { isAdmin, uid } = useAuth();
+  const { isAdmin, uid, user } = useAuth();
   const [searchParams, setSearchParams] = useSearchParams();
   const [filter, setFilter] = useState("");
   const search = useDebounced(filter.trim());
@@ -33,8 +34,26 @@ export default function InvoicesPage() {
   const [business, setBusiness] = useState<BusinessSettings>(DEFAULT_BUSINESS);
   const [invoicing, setInvoicing] = useState<InvoicingSettings>(DEFAULT_INVOICING);
 
+  const [cashierNames, setCashierNames] = useState<Record<string, string>>({});
+
   useEffect(() => settingsRepo.watchBusiness(setBusiness), []);
   useEffect(() => settingsRepo.watchInvoicing(setInvoicing), []);
+
+  useEffect(() => {
+    if (!isAdmin) return;
+    // list_users (behind usersRepo.watchAll) is require_admin-gated server-side --
+    // a cashier session can only ever see their own sales here anyway (see
+    // effectiveFilters above), so their own name from useAuth() below covers
+    // that case without needing this admin-only lookup.
+    return usersRepo.watchAll((users) => {
+      setCashierNames(Object.fromEntries(users.map((u) => [u.id, u.name])));
+    });
+  }, [isAdmin]);
+
+  function resolveCashierName(cashierUid: string): string | undefined {
+    if (!isAdmin) return cashierUid === uid ? (user?.name ?? undefined) : undefined;
+    return cashierNames[cashierUid];
+  }
 
   // do_list_sales's cashier_id filter is now also enforced server-side (scope_cashier_filter in
   // auth.rs rejects a cashier session requesting anyone else's id), so this frontend-side scoping
@@ -115,8 +134,8 @@ export default function InvoicesPage() {
         open={!!viewing}
         onClose={() => setViewing(null)}
         sale={viewing}
-        onPrintA4={(s) => downloadInvoicePdf(s, business, invoicing.template)}
-        onPrintReceipt={(s) => void printReceipt(s, business)}
+        onPrintA4={(s) => downloadInvoicePdf(s, business, invoicing, resolveCashierName(s.cashierUid))}
+        onPrintReceipt={(s) => void printReceipt(s, business, invoicing)}
       />
     </div>
   );

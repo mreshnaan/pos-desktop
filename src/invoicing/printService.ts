@@ -1,25 +1,27 @@
-import type { BusinessSettings, SaleDoc } from "@/data/schemas";
+import type { BusinessSettings, InvoicingSettings, SaleDoc } from "@/data/schemas";
 import { downloadPdf, openPdf } from "./pdf";
-import { TEMPLATES, type TemplateId } from "./templates";
+import { TEMPLATES } from "./templates";
 import { receiptHtml } from "./receipt";
 
 export function downloadInvoicePdf(
   sale: SaleDoc,
   business: BusinessSettings,
-  template: TemplateId,
+  invoicing: InvoicingSettings,
+  cashierName: string | undefined,
 ): void {
-  downloadPdf(TEMPLATES[template](sale, business), `${sale.invoiceNo}.pdf`);
+  downloadPdf(TEMPLATES[invoicing.template](sale, business, invoicing, cashierName), `${sale.invoiceNo}.pdf`);
 }
 export function printInvoicePdf(
   sale: SaleDoc,
   business: BusinessSettings,
-  template: TemplateId,
+  invoicing: InvoicingSettings,
+  cashierName: string | undefined,
 ): void {
-  openPdf(TEMPLATES[template](sale, business));
+  openPdf(TEMPLATES[invoicing.template](sale, business, invoicing, cashierName));
 }
 
-export async function printReceipt(sale: SaleDoc, business: BusinessSettings): Promise<void> {
-  const html = receiptHtml(sale, business);
+export async function printReceipt(sale: SaleDoc, business: BusinessSettings, invoicing: InvoicingSettings): Promise<void> {
+  const html = receiptHtml(sale, business, invoicing);
   if (window.novapos?.printReceipt) {
     await window.novapos.printReceipt(html); // Electron: silent to configured printer
     return;

@@ -95,7 +95,7 @@ export default function PosPage() {
                   // which resolves fast regardless of connectivity.
                   void (async () => {
                     const sale = await salesRepo.get(result.id);
-                    if (sale) void printReceipt(sale, business);
+                    if (sale) void printReceipt(sale, business, invoicing);
                     else toast.error("Could not find that invoice to print");
                   })();
                 },

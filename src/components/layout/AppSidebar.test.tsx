@@ -36,6 +36,17 @@ describe("AppSidebar", () => {
     }
   });
 
+  it("marks the active nav item with aria-current", () => {
+    vi.mocked(useAuth).mockReturnValue({ isAdmin: true } as ReturnType<typeof useAuth>);
+    renderSidebar();
+
+    expect(screen.getByRole("button", { name: "Dashboard" })).toHaveAttribute(
+      "aria-current",
+      "page",
+    );
+    expect(screen.getByRole("button", { name: "Products" })).not.toHaveAttribute("aria-current");
+  });
+
   it("hides admin-only items for a cashier", () => {
     vi.mocked(useAuth).mockReturnValue({ isAdmin: false } as ReturnType<typeof useAuth>);
     renderSidebar();

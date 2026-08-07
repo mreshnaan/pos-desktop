@@ -107,7 +107,7 @@ export default function ReportsPage() {
 
       <div className="flex flex-wrap items-end gap-2">
         <div>
-          <Label htmlFor="reportFrom" className="text-sm text-gray-600">
+          <Label htmlFor="reportFrom" className="text-sm text-muted-foreground">
             From
           </Label>
           <Input
@@ -119,7 +119,7 @@ export default function ReportsPage() {
           />
         </div>
         <div>
-          <Label htmlFor="reportTo" className="text-sm text-gray-600">
+          <Label htmlFor="reportTo" className="text-sm text-muted-foreground">
             To
           </Label>
           <Input
@@ -133,7 +133,7 @@ export default function ReportsPage() {
       </div>
 
       {reportsQuery.isLoading ? (
-        <p className="text-sm text-gray-500">Loading…</p>
+        <p className="text-sm text-muted-foreground">Loading…</p>
       ) : (
         <>
           <SummaryCards

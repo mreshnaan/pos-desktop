@@ -61,7 +61,7 @@ export function InvoiceFiltersBar({
   return (
     <div className="flex flex-wrap items-end gap-2">
       <div>
-        <Label htmlFor="invoiceSearch" className="text-sm text-gray-600">
+        <Label htmlFor="invoiceSearch" className="text-sm text-muted-foreground">
           Invoice #
         </Label>
         <Input
@@ -73,7 +73,7 @@ export function InvoiceFiltersBar({
         />
       </div>
       <div>
-        <Label className="text-sm text-gray-600">Status</Label>
+        <Label className="text-sm text-muted-foreground">Status</Label>
         <Select
           value={filters.status ?? ALL}
           onValueChange={(v) =>
@@ -95,7 +95,7 @@ export function InvoiceFiltersBar({
         </Select>
       </div>
       <div>
-        <Label htmlFor="dateFrom" className="text-sm text-gray-600">
+        <Label htmlFor="dateFrom" className="text-sm text-muted-foreground">
           From
         </Label>
         <Input
@@ -106,7 +106,7 @@ export function InvoiceFiltersBar({
         />
       </div>
       <div>
-        <Label htmlFor="dateTo" className="text-sm text-gray-600">
+        <Label htmlFor="dateTo" className="text-sm text-muted-foreground">
           To
         </Label>
         <Input
@@ -117,7 +117,7 @@ export function InvoiceFiltersBar({
         />
       </div>
       <div className="w-56">
-        <Label className="text-sm text-gray-600">Customer</Label>
+        <Label className="text-sm text-muted-foreground">Customer</Label>
         <SearchCombobox<WithId<CustomerDoc>>
           value={customer}
           onSelect={(c) => {
@@ -132,7 +132,7 @@ export function InvoiceFiltersBar({
       </div>
       {isAdmin && (
         <div>
-          <Label className="text-sm text-gray-600">Cashier</Label>
+          <Label className="text-sm text-muted-foreground">Cashier</Label>
           <Select
             value={filters.cashierUid ?? ALL}
             onValueChange={(v) =>

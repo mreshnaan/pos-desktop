@@ -48,16 +48,16 @@ export function ProductSearch({ onPick }: { onPick: (p: WithId<ProductDoc>) => v
         }}
       />
       {matches.length > 0 && (
-        <ul className="absolute z-10 mt-1 w-full rounded border bg-white shadow">
+        <ul className="absolute z-10 mt-1 w-full rounded border bg-card shadow">
           {matches.map((p) => (
             <li key={p.id}>
               <button
                 type="button"
-                className="flex w-full justify-between px-3 py-2 text-sm hover:bg-gray-100"
+                className="flex w-full justify-between px-3 py-2 text-sm hover:bg-accent"
                 onClick={() => pick(p)}
               >
                 <span>
-                  {p.name} <span className="text-xs text-gray-500">({p.stockQty} in stock)</span>
+                  {p.name} <span className="text-xs text-muted-foreground">({p.stockQty} in stock)</span>
                 </span>
                 <MoneyText cents={p.retailPriceCents} />
               </button>

@@ -70,7 +70,7 @@ export function PaymentDialog({
                 <MoneyText cents={change} />
               </b>
             </p>
-            <p className="text-xs text-gray-500">
+            <p className="text-xs text-muted-foreground">
               Tip: tendering less than the total records a partial (credit) balance against the
               customer.
             </p>

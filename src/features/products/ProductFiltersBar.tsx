@@ -51,7 +51,7 @@ export function ProductFiltersBar({
         </SelectContent>
       </Select>
       <div className="flex items-center gap-1">
-        <span className="text-sm text-gray-600">Stock ≤</span>
+        <span className="text-sm text-muted-foreground">Stock ≤</span>
         <Input
           className="w-20"
           type="number"

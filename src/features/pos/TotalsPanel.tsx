@@ -56,7 +56,7 @@ export function TotalsPanel({
 function Row({ label, children }: { label: string; children: React.ReactNode }) {
   return (
     <div className="flex justify-between">
-      <span className="text-gray-600">{label}</span>
+      <span className="text-muted-foreground">{label}</span>
       <span>{children}</span>
     </div>
   );

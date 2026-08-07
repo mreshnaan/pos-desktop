@@ -48,7 +48,7 @@ export function CustomerFiltersBar({
         </SelectContent>
       </Select>
       <div className="flex items-center gap-2">
-        <Label htmlFor="duesOnly" className="text-sm text-gray-600">
+        <Label htmlFor="duesOnly" className="text-sm text-muted-foreground">
           Has dues
         </Label>
         <Switch

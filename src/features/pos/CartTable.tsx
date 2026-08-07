@@ -10,7 +10,7 @@ export function CartTable({ lines }: { lines: SaleLine[] }) {
   return (
     <table className="w-full text-sm">
       <thead>
-        <tr className="border-b text-left text-xs uppercase text-gray-500">
+        <tr className="border-b text-left text-xs uppercase text-muted-foreground">
           <th className="py-1">Item</th>
           <th>Qty</th>
           <th>Price</th>
@@ -59,7 +59,7 @@ export function CartTable({ lines }: { lines: SaleLine[] }) {
         ))}
         {lines.length === 0 && (
           <tr>
-            <td colSpan={6} className="py-8 text-center text-gray-400">
+            <td colSpan={6} className="py-8 text-center text-muted-foreground">
               Scan a product to start
             </td>
           </tr>

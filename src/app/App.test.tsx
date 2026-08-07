@@ -54,14 +54,6 @@ describe("App routing", () => {
 
   beforeEach(() => {
     localStorage.clear();
-    // jsdom has no matchMedia; ThemeProvider (now rendered via Layout ->
-    // AppShell -> ThemeToggle) calls it on mount. Same stub as
-    // ThemeToggle.test.tsx.
-    vi.stubGlobal("matchMedia", () => ({
-      matches: false,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }));
     invokeMock.mockReset();
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "get_remembered_user") return Promise.resolve(null);

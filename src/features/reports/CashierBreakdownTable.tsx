@@ -8,7 +8,7 @@ export function CashierBreakdownTable({
   return (
     <table className="w-full text-sm">
       <thead>
-        <tr className="border-b text-left text-gray-500">
+        <tr className="border-b text-left text-muted-foreground">
           <th className="py-1.5 font-medium">Cashier</th>
           <th className="py-1.5 text-right font-medium">Sales</th>
           <th className="py-1.5 text-right font-medium">Revenue</th>
@@ -26,7 +26,7 @@ export function CashierBreakdownTable({
         ))}
         {rows.length === 0 && (
           <tr>
-            <td className="py-4 text-gray-500" colSpan={3}>
+            <td className="py-4 text-muted-foreground" colSpan={3}>
               No sales in this range
             </td>
           </tr>

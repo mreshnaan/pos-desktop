@@ -16,7 +16,7 @@ export function SummaryCards({
     <div className="grid grid-cols-2 gap-4 md:grid-cols-4">
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium text-gray-600">Sales</CardTitle>
+          <CardTitle className="text-sm font-medium text-muted-foreground">Sales</CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-2xl font-bold tabular-nums">{salesCount}</p>
@@ -24,7 +24,7 @@ export function SummaryCards({
       </Card>
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium text-gray-600">Revenue</CardTitle>
+          <CardTitle className="text-sm font-medium text-muted-foreground">Revenue</CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-2xl font-bold">
@@ -34,7 +34,7 @@ export function SummaryCards({
       </Card>
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium text-gray-600">Profit</CardTitle>
+          <CardTitle className="text-sm font-medium text-muted-foreground">Profit</CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-2xl font-bold">
@@ -44,7 +44,7 @@ export function SummaryCards({
       </Card>
       <Card>
         <CardHeader className="pb-2">
-          <CardTitle className="text-sm font-medium text-gray-600">Discounts</CardTitle>
+          <CardTitle className="text-sm font-medium text-muted-foreground">Discounts</CardTitle>
         </CardHeader>
         <CardContent>
           <p className="text-2xl font-bold">

@@ -70,7 +70,7 @@ export function InvoicingTab() {
             </Select>
           )}
         />
-        <p className="mt-1 text-sm text-gray-500">{TEMPLATE_DESCRIPTIONS[template]}</p>
+        <p className="mt-1 text-sm text-muted-foreground">{TEMPLATE_DESCRIPTIONS[template]}</p>
       </div>
       <div>
         <Label htmlFor="invPrefix">Invoice number prefix</Label>

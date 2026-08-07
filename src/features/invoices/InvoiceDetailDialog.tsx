@@ -24,7 +24,7 @@ export function InvoiceDetailDialog({
         <DialogHeader>
           <DialogTitle>{sale.invoiceNo}</DialogTitle>
         </DialogHeader>
-        <div className="text-sm text-gray-600">
+        <div className="text-sm text-muted-foreground">
           {sale.date.slice(0, 10)} · {sale.customerName ?? "Walk-in"} · {sale.status.toUpperCase()}
         </div>
         <table className="w-full text-sm">

@@ -30,8 +30,8 @@ export default function LoginPage() {
   }
 
   return (
-    <div className="flex min-h-screen items-center justify-center bg-gray-50">
-      <form onSubmit={submit} className="w-80 space-y-4 rounded-lg border bg-white p-6 shadow">
+    <div className="flex min-h-screen items-center justify-center bg-background">
+      <form onSubmit={submit} className="w-80 space-y-4 rounded-lg border bg-card p-6 shadow">
         <h1 className="text-xl font-bold">{branding.appName}</h1>
         <div>
           <Label htmlFor="username">Username</Label>

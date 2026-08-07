@@ -5,7 +5,7 @@ export function TopProductsTable({ products }: { products: PeriodSummary["topPro
   return (
     <table className="w-full text-sm">
       <thead>
-        <tr className="border-b text-left text-gray-500">
+        <tr className="border-b text-left text-muted-foreground">
           <th className="py-1.5 font-medium">Product</th>
           <th className="py-1.5 text-right font-medium">Qty</th>
           <th className="py-1.5 text-right font-medium">Revenue</th>
@@ -23,7 +23,7 @@ export function TopProductsTable({ products }: { products: PeriodSummary["topPro
         ))}
         {products.length === 0 && (
           <tr>
-            <td className="py-4 text-gray-500" colSpan={3}>
+            <td className="py-4 text-muted-foreground" colSpan={3}>
               No sales in this range
             </td>
           </tr>

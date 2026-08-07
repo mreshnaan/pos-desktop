@@ -6,7 +6,7 @@ export function DuesTable({ customers }: { customers: WithId<CustomerDoc>[] }) {
   return (
     <table className="w-full text-sm">
       <thead>
-        <tr className="border-b text-left text-gray-500">
+        <tr className="border-b text-left text-muted-foreground">
           <th className="py-1.5 font-medium">Customer</th>
           <th className="py-1.5 text-right font-medium">Balance due</th>
         </tr>
@@ -22,7 +22,7 @@ export function DuesTable({ customers }: { customers: WithId<CustomerDoc>[] }) {
         ))}
         {customers.length === 0 && (
           <tr>
-            <td className="py-4 text-gray-500" colSpan={2}>
+            <td className="py-4 text-muted-foreground" colSpan={2}>
               No outstanding dues
             </td>
           </tr>

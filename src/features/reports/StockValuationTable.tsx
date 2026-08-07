@@ -35,15 +35,15 @@ export function StockValuationTable({
       {expanded && (
         <CardContent>
           {loading ? (
-            <p className="text-sm text-gray-500">Loading…</p>
+            <p className="text-sm text-muted-foreground">Loading…</p>
           ) : (
             <>
-              <p className="mb-2 text-sm text-gray-600">
+              <p className="mb-2 text-sm text-muted-foreground">
                 Total value: <MoneyText cents={totalValueCents ?? 0} />
               </p>
               <table className="w-full text-sm">
                 <thead>
-                  <tr className="border-b text-left text-gray-500">
+                  <tr className="border-b text-left text-muted-foreground">
                     <th className="py-1.5 font-medium">Product</th>
                     <th className="py-1.5 text-right font-medium">Stock qty</th>
                     <th className="py-1.5 text-right font-medium">Value</th>
@@ -61,7 +61,7 @@ export function StockValuationTable({
                   ))}
                   {products.length === 0 && (
                     <tr>
-                      <td className="py-4 text-gray-500" colSpan={3}>
+                      <td className="py-4 text-muted-foreground" colSpan={3}>
                         No products
                       </td>
                     </tr>

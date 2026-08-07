@@ -132,6 +132,7 @@ export const SidebarMenuButton = React.forwardRef<HTMLButtonElement, SidebarMenu
     const button = (
       <button
         ref={ref}
+        aria-current={isActive ? "page" : undefined}
         className={cn(
           "flex w-full items-center gap-2 overflow-hidden rounded-md p-2 text-left text-sm outline-none transition-colors",
           "hover:bg-sidebar-accent hover:text-sidebar-accent-foreground",

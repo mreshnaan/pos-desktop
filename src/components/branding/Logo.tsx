@@ -1,7 +1,9 @@
 import { branding } from "@/config/branding";
 import { cn } from "@/lib/utils";
+import { useSidebar } from "@/components/ui/sidebar";
 
 export function Logo({ className }: { className?: string }) {
+  const { open } = useSidebar();
   return (
     <div className={cn("flex items-center gap-2 overflow-hidden", className)}>
       {branding.logo.type === "image" ? (
@@ -11,7 +13,7 @@ export function Logo({ className }: { className?: string }) {
           {branding.appShortName}
         </span>
       )}
-      <span className="truncate text-sm font-semibold">{branding.appName}</span>
+      {open && <span className="truncate text-sm font-semibold">{branding.appName}</span>}
     </div>
   );
 }

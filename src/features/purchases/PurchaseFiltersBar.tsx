@@ -25,7 +25,7 @@ export function PurchaseFiltersBar({
   return (
     <div className="flex flex-wrap items-end gap-2">
       <div>
-        <Label htmlFor="dateFrom" className="text-sm text-gray-600">
+        <Label htmlFor="dateFrom" className="text-sm text-muted-foreground">
           From
         </Label>
         <Input
@@ -36,7 +36,7 @@ export function PurchaseFiltersBar({
         />
       </div>
       <div>
-        <Label htmlFor="dateTo" className="text-sm text-gray-600">
+        <Label htmlFor="dateTo" className="text-sm text-muted-foreground">
           To
         </Label>
         <Input
@@ -47,7 +47,7 @@ export function PurchaseFiltersBar({
         />
       </div>
       <div className="w-56">
-        <Label className="text-sm text-gray-600">Supplier</Label>
+        <Label className="text-sm text-muted-foreground">Supplier</Label>
         <SearchCombobox<WithId<SupplierDoc>>
           value={supplier}
           onSelect={(s) => {

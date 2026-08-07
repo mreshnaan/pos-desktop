@@ -58,7 +58,7 @@ export function DataTable<T>({
           ))}
           {data.length === 0 && (
             <TableRow>
-              <TableCell colSpan={columns.length} className="py-8 text-center text-gray-400">
+              <TableCell colSpan={columns.length} className="py-8 text-center text-muted-foreground">
                 No records
               </TableCell>
             </TableRow>
@@ -66,7 +66,7 @@ export function DataTable<T>({
         </TableBody>
       </Table>
       <div ref={sentinel} />
-      {loadingMore && <p className="py-2 text-center text-sm text-gray-500">Loading more…</p>}
+      {loadingMore && <p className="py-2 text-center text-sm text-muted-foreground">Loading more…</p>}
     </div>
   );
 }

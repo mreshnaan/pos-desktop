@@ -1,4 +1,4 @@
-import { describe, it, expect, beforeEach, vi } from "vitest";
+import { describe, it, expect } from "vitest";
 import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { QueryClientProvider, QueryClient } from "@tanstack/react-query";
@@ -17,15 +17,6 @@ function renderSettings() {
 }
 
 describe("SettingsPage Appearance tab", () => {
-  beforeEach(() => {
-    // jsdom has no matchMedia; ThemeProvider calls it on mount.
-    vi.stubGlobal("matchMedia", () => ({
-      matches: false,
-      addEventListener: () => {},
-      removeEventListener: () => {},
-    }));
-  });
-
   it("shows a theme selector under the Appearance tab", async () => {
     renderSettings();
     const user = userEvent.setup();

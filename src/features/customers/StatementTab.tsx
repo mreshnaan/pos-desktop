@@ -23,7 +23,7 @@ export function StatementTab({ customerId }: { customerId: string }) {
           ))}
           {q.rows.length === 0 && (
             <tr>
-              <td className="py-4 text-gray-500">No activity yet</td>
+              <td className="py-4 text-muted-foreground">No activity yet</td>
             </tr>
           )}
         </tbody>

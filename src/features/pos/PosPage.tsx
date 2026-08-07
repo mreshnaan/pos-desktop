@@ -119,7 +119,7 @@ export default function PosPage() {
         <ProductSearch onPick={guardStock} />
         <CartTable lines={cart.lines} />
       </div>
-      <div className="space-y-4 rounded border bg-white p-3">
+      <div className="space-y-4 rounded border bg-card p-3">
         <SearchCombobox<WithId<CustomerDoc>>
           value={cart.customer}
           onSelect={(c) => cart.setCustomer(c)}

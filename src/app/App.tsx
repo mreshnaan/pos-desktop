@@ -6,6 +6,7 @@ import { AuthProvider } from "@/auth/AuthProvider";
 import { FirstRunSetup } from "@/auth/FirstRunSetup";
 import { RequireRole } from "@/auth/RequireRole";
 import LoginPage from "@/auth/LoginPage";
+import { remoteConfigRepo } from "@/data/repositories/remoteConfig";
 import { createSyncOrchestrator } from "@/data/repositories/syncOrchestrator";
 import { ThemeProvider } from "@/theme/ThemeProvider";
 import { Layout } from "./Layout";
@@ -93,11 +94,17 @@ function SyncLifecycle() {
   return null;
 }
 
+// First-run setup is only needed when local SQLite has zero users AND no
+// database URL is configured (design spec goal #4) -- a device with an
+// already-configured remote but an empty local cache (e.g. a fresh e2e
+// AppData wipe, or a device that just ran `save_remote_database_url` but
+// hasn't synced users down yet) must fall through to the normal login
+// screen, where do_login's remote fallback (Task 2) can find the user.
 function useFirstRunCheck(): "loading" | "needed" | "not-needed" {
   const [state, setState] = useState<"loading" | "needed" | "not-needed">("loading");
   useEffect(() => {
-    invoke<boolean>("has_any_local_users")
-      .then((hasUsers) => setState(hasUsers ? "not-needed" : "needed"))
+    Promise.all([invoke<boolean>("has_any_local_users"), remoteConfigRepo.getStatus()])
+      .then(([hasUsers, status]) => setState(hasUsers || status.configured ? "not-needed" : "needed"))
       // Fail open to the normal login screen rather than trapping the user
       // behind an error if this one check itself fails for some reason.
       .catch(() => setState("not-needed"));

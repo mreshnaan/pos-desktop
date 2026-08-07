@@ -47,6 +47,6 @@ describe("SyncTab", () => {
     });
     renderTab();
 
-    expect(await screen.findByText(/connected/i)).toBeInTheDocument();
+    expect(await screen.findByText("Connected to cloud database")).toBeInTheDocument();
   });
 });

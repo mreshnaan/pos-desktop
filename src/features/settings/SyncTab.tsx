@@ -26,7 +26,7 @@ export function SyncTab() {
       setUrl("");
       void qc.invalidateQueries({ queryKey: ["remote-connection-status"] });
     } catch (e) {
-      toast.error(e instanceof Error ? e.message : "Could not connect");
+      toast.error(e instanceof Error ? e.message : String(e));
     } finally {
       setSaving(false);
     }

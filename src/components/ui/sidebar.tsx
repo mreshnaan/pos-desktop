@@ -61,36 +61,65 @@ export function SidebarProvider({ children }: { children: React.ReactNode }) {
   );
 }
 
-export function Sidebar({ className, children }: { className?: string; children: React.ReactNode }) {
-  const { open } = useSidebar();
-  return (
+export const Sidebar = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
+  ({ className, children, ...props }, ref) => {
+    const { open } = useSidebar();
+    return (
+      <div
+        ref={ref}
+        className={cn(
+          "flex h-svh flex-col overflow-hidden border-r bg-sidebar text-sidebar-foreground transition-[width] duration-200 ease-linear",
+          open ? "w-[var(--sidebar-width)]" : "w-[var(--sidebar-width-icon)]",
+          className,
+        )}
+        {...props}
+      >
+        {children}
+      </div>
+    );
+  },
+);
+Sidebar.displayName = "Sidebar";
+
+export const SidebarHeader = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
+  ({ className, children, ...props }, ref) => (
+    <div ref={ref} className={cn("flex items-center gap-2 p-2", className)} {...props}>
+      {children}
+    </div>
+  ),
+);
+SidebarHeader.displayName = "SidebarHeader";
+
+export const SidebarContent = React.forwardRef<HTMLDivElement, React.HTMLAttributes<HTMLDivElement>>(
+  ({ className, children, ...props }, ref) => (
     <div
-      className={cn(
-        "flex h-svh flex-col overflow-hidden border-r bg-sidebar text-sidebar-foreground transition-[width] duration-200 ease-linear",
-        open ? "w-[var(--sidebar-width)]" : "w-[var(--sidebar-width-icon)]",
-        className,
-      )}
+      ref={ref}
+      className={cn("flex min-h-0 flex-1 flex-col gap-1 overflow-auto p-2", className)}
+      {...props}
     >
       {children}
     </div>
-  );
-}
+  ),
+);
+SidebarContent.displayName = "SidebarContent";
 
-export function SidebarHeader({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <div className={cn("flex items-center gap-2 p-2", className)}>{children}</div>;
-}
+export const SidebarMenu = React.forwardRef<HTMLUListElement, React.HTMLAttributes<HTMLUListElement>>(
+  ({ className, children, ...props }, ref) => (
+    <ul ref={ref} className={cn("flex w-full flex-col gap-1", className)} {...props}>
+      {children}
+    </ul>
+  ),
+);
+SidebarMenu.displayName = "SidebarMenu";
 
-export function SidebarContent({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <div className={cn("flex min-h-0 flex-1 flex-col gap-1 overflow-auto p-2", className)}>{children}</div>;
-}
-
-export function SidebarMenu({ children }: { children: React.ReactNode }) {
-  return <ul className="flex w-full flex-col gap-1">{children}</ul>;
-}
-
-export function SidebarMenuItem({ children }: { children: React.ReactNode }) {
-  return <li>{children}</li>;
-}
+export const SidebarMenuItem = React.forwardRef<HTMLLIElement, React.HTMLAttributes<HTMLLIElement>>(
+  ({ className, children, ...props }, ref) => (
+    <li ref={ref} className={className} {...props}>
+      {children}
+    </li>
+  ),
+);
+SidebarMenuItem.displayName = "SidebarMenuItem";
 
 interface SidebarMenuButtonProps extends React.ButtonHTMLAttributes<HTMLButtonElement> {
   isActive?: boolean;
@@ -128,16 +157,37 @@ export const SidebarMenuButton = React.forwardRef<HTMLButtonElement, SidebarMenu
 );
 SidebarMenuButton.displayName = "SidebarMenuButton";
 
-export function SidebarTrigger({ className }: { className?: string }) {
-  const { toggleSidebar } = useSidebar();
-  return (
-    <Button variant="ghost" size="icon" className={className} onClick={toggleSidebar}>
-      <PanelLeft className="h-4 w-4" />
-      <span className="sr-only">Toggle Sidebar</span>
-    </Button>
-  );
-}
+export const SidebarTrigger = React.forwardRef<HTMLButtonElement, React.ComponentProps<typeof Button>>(
+  ({ onClick, ...props }, ref) => {
+    const { toggleSidebar } = useSidebar();
+    return (
+      <Button
+        ref={ref}
+        variant="ghost"
+        size="icon"
+        onClick={(event) => {
+          onClick?.(event);
+          toggleSidebar();
+        }}
+        {...props}
+      >
+        <PanelLeft className="h-4 w-4" />
+        <span className="sr-only">Toggle Sidebar</span>
+      </Button>
+    );
+  },
+);
+SidebarTrigger.displayName = "SidebarTrigger";
 
-export function SidebarInset({ className, children }: { className?: string; children: React.ReactNode }) {
-  return <main className={cn("flex min-h-0 w-full flex-1 flex-col overflow-auto", className)}>{children}</main>;
-}
+export const SidebarInset = React.forwardRef<HTMLElement, React.HTMLAttributes<HTMLElement>>(
+  ({ className, children, ...props }, ref) => (
+    <main
+      ref={ref}
+      className={cn("flex min-h-0 w-full flex-1 flex-col overflow-auto", className)}
+      {...props}
+    >
+      {children}
+    </main>
+  ),
+);
+SidebarInset.displayName = "SidebarInset";

@@ -1,7 +1,7 @@
 use crate::auth::{require_admin, SessionState};
+use crate::commands::sync::enqueue_outbox_tx;
 use crate::models::User;
-use chrono::{DateTime, Utc};
-use sqlx::{PgPool, SqlitePool};
+use sqlx::SqlitePool;
 use tauri::State;
 
 pub(crate) async fn do_list_users(pool: &SqlitePool) -> Result<Vec<User>, String> {
@@ -17,47 +17,7 @@ pub async fn list_users(pool: State<'_, SqlitePool>, session: State<'_, SessionS
     do_list_users(pool.inner()).await
 }
 
-#[derive(Debug, sqlx::FromRow)]
-struct UserRow {
-    id: String,
-    name: String,
-    role: String,
-    active: bool,
-    updated_at: DateTime<Utc>,
-}
-
-async fn do_get_user_from_remote(remote: &PgPool, id: &str) -> Result<Option<UserRow>, String> {
-    sqlx::query_as("SELECT id::text, name, role, active, updated_at FROM users WHERE id = $1::uuid")
-        .bind(id)
-        .fetch_optional(remote)
-        .await
-        .map_err(|e| e.to_string())
-}
-
-// Writes only the non-sensitive fields into the local mirror -- pin_hash
-// and username never leave Postgres (see this plan's Global Constraints and the
-// design spec's core decision). No transaction, no outbox entry: this is the
-// one write path in this codebase with neither, by design, since there is no
-// outbox entry for user writes at all.
-async fn upsert_local_user_mirror(local: &SqlitePool, row: &UserRow) -> Result<(), String> {
-    sqlx::query(
-        "INSERT INTO users (id, name, role, active, updated_at) VALUES (?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET name = excluded.name, role = excluded.role,
-           active = excluded.active, updated_at = excluded.updated_at",
-    )
-    .bind(&row.id)
-    .bind(&row.name)
-    .bind(&row.role)
-    .bind(row.active)
-    .bind(row.updated_at.to_rfc3339())
-    .execute(local)
-    .await
-    .map_err(|e| e.to_string())?;
-    Ok(())
-}
-
 pub(crate) async fn do_create_user(
-    remote: &PgPool,
     local: &SqlitePool,
     username: String,
     pin: String,
@@ -72,67 +32,73 @@ pub(crate) async fn do_create_user(
     if pin.len() != 4 || !pin.chars().all(|c| c.is_ascii_digit()) {
         return Err("PIN must be 4 digits".to_string());
     }
+    let existing: Option<(String,)> = sqlx::query_as("SELECT id FROM users WHERE username = ?")
+        .bind(&username)
+        .fetch_optional(local)
+        .await
+        .map_err(|e| e.to_string())?;
+    if existing.is_some() {
+        return Err(format!("a user with username {username:?} already exists"));
+    }
 
+    let id = uuid::Uuid::new_v4().to_string();
     let pin_hash = crate::auth::hash_pin(&pin)?;
+    let updated_at = chrono::Utc::now().to_rfc3339();
 
-    let (id,): (String,) = sqlx::query_as(
-        "INSERT INTO users (username, pin_hash, name, role, active) VALUES ($1, $2, $3, $4, $5) RETURNING id::text",
+    let mut tx = local.begin().await.map_err(|e| e.to_string())?;
+    sqlx::query(
+        "INSERT INTO users (id, username, name, role, active, pin_hash, updated_at) VALUES (?, ?, ?, ?, ?, ?, ?)",
     )
-    .bind(&username)
-    .bind(&pin_hash)
-    .bind(&name)
-    .bind(&role)
-    .bind(active)
-    .fetch_one(remote)
+    .bind(&id).bind(&username).bind(&name).bind(&role).bind(active).bind(&pin_hash).bind(&updated_at)
+    .execute(&mut *tx)
     .await
     .map_err(|e| e.to_string())?;
 
-    let row = do_get_user_from_remote(remote, &id)
-        .await?
-        .ok_or_else(|| "user vanished immediately after create".to_string())?;
+    let payload = serde_json::json!({
+        "username": username, "name": name, "role": role, "active": active,
+        "pinHash": pin_hash, "updatedAt": updated_at,
+    });
+    enqueue_outbox_tx(&mut tx, "users", "upsert", &id, &payload).await.map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| e.to_string())?;
 
-    if let Err(e) = upsert_local_user_mirror(local, &row).await {
-        eprintln!("do_create_user: local mirror write failed ({e}); pull_users will reconcile it on the next sync tick");
-    }
-
-    Ok(User { id: row.id, name: row.name, role: row.role, active: row.active })
+    Ok(User { id, name, role, active })
 }
 
 pub(crate) async fn do_update_user(
-    remote: &PgPool,
     local: &SqlitePool,
     id: String,
     name: String,
     role: String,
     active: bool,
 ) -> Result<User, String> {
-    do_get_user_from_remote(remote, &id)
-        .await?
-        .ok_or_else(|| format!("unknown user {id}"))?;
-
-    sqlx::query("UPDATE users SET name = $1, role = $2, active = $3, updated_at = now() WHERE id = $4::uuid")
-        .bind(&name)
-        .bind(&role)
-        .bind(active)
+    let existing: Option<(String,)> = sqlx::query_as("SELECT id FROM users WHERE id = ?")
         .bind(&id)
-        .execute(remote)
+        .fetch_optional(local)
+        .await
+        .map_err(|e| e.to_string())?;
+    existing.ok_or_else(|| format!("unknown user {id}"))?;
+
+    let updated_at = chrono::Utc::now().to_rfc3339();
+    let mut tx = local.begin().await.map_err(|e| e.to_string())?;
+    sqlx::query("UPDATE users SET name = ?, role = ?, active = ?, updated_at = ? WHERE id = ?")
+        .bind(&name).bind(&role).bind(active).bind(&updated_at).bind(&id)
+        .execute(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
 
-    let row = do_get_user_from_remote(remote, &id)
-        .await?
-        .ok_or_else(|| "user vanished immediately after update".to_string())?;
+    // No username/pinHash in this payload -- an update never changes either
+    // (this app has no "rename user"/"reset PIN" UI yet), so push_users_upsert
+    // (Task 4) must treat a payload missing these keys as "leave them
+    // unchanged on the Postgres row," not as an error.
+    let payload = serde_json::json!({ "name": name, "role": role, "active": active, "updatedAt": updated_at });
+    enqueue_outbox_tx(&mut tx, "users", "upsert", &id, &payload).await.map_err(|e| e.to_string())?;
+    tx.commit().await.map_err(|e| e.to_string())?;
 
-    if let Err(e) = upsert_local_user_mirror(local, &row).await {
-        eprintln!("do_update_user: local mirror write failed ({e}); pull_users will reconcile it on the next sync tick");
-    }
-
-    Ok(User { id: row.id, name: row.name, role: row.role, active: row.active })
+    Ok(User { id, name, role, active })
 }
 
 #[tauri::command]
 pub async fn create_user(
-    remote: State<'_, PgPool>,
     local: State<'_, SqlitePool>,
     session: State<'_, SessionState>,
     username: String,
@@ -141,13 +107,16 @@ pub async fn create_user(
     role: String,
     active: bool,
 ) -> Result<User, String> {
-    require_admin(session.0.lock().unwrap().as_ref())?;
-    do_create_user(remote.inner(), local.inner(), username, pin, name, role, active).await
+    // First-run bootstrap (Task 7) calls this before any session exists at
+    // all -- only enforce require_admin once a session is already present.
+    if session.0.lock().unwrap().is_some() {
+        require_admin(session.0.lock().unwrap().as_ref())?;
+    }
+    do_create_user(local.inner(), username, pin, name, role, active).await
 }
 
 #[tauri::command]
 pub async fn update_user(
-    remote: State<'_, PgPool>,
     local: State<'_, SqlitePool>,
     session: State<'_, SessionState>,
     id: String,
@@ -156,7 +125,7 @@ pub async fn update_user(
     active: bool,
 ) -> Result<User, String> {
     require_admin(session.0.lock().unwrap().as_ref())?;
-    do_update_user(remote.inner(), local.inner(), id, name, role, active).await
+    do_update_user(local.inner(), id, name, role, active).await
 }
 
 #[cfg(test)]

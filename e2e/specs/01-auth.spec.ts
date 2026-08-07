@@ -18,6 +18,13 @@ test("logs in with username + PIN, reaches the dashboard, and logs out cleanly",
   await login(page);
   await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible({ timeout: 15_000 });
 
+  const html = page.locator("html");
+  await page.getByRole("button", { name: /toggle theme/i }).click(); // system -> light
+  await expect(html).not.toHaveClass(/dark/);
+  await page.getByRole("button", { name: /toggle theme/i }).click(); // light -> dark
+  await expect(html).toHaveClass(/dark/);
+  await page.getByRole("button", { name: /toggle theme/i }).click(); // dark -> system (back to default)
+
   await page.getByRole("button", { name: "Log out" }).click();
   await expect(page.locator("#username")).toBeVisible();
 });

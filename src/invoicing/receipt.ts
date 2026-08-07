@@ -1,8 +1,8 @@
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
-import type { BusinessSettings, SaleDoc } from "@/data/schemas";
+import type { BusinessSettings, InvoicingSettings, SaleDoc } from "@/data/schemas";
 
-export function receiptHtml(sale: SaleDoc, business: BusinessSettings): string {
+export function receiptHtml(sale: SaleDoc, business: BusinessSettings, invoicing: InvoicingSettings): string {
   const rows = sale.lines
     .map(
       (l) => `
@@ -11,6 +11,10 @@ export function receiptHtml(sale: SaleDoc, business: BusinessSettings): string {
         <td class="r">${formatMoney(lineTotal(l))}</td></tr>`,
     )
     .join("");
+  const contactLine = invoicing.showBusinessContact
+    ? `${esc(business.address ?? "")}<br>${esc(business.phone ?? "")}`
+    : "";
+  const footerLine = invoicing.showFooterNote ? esc(business.footerNote ?? "Thank you!") : "";
   return `<!doctype html><html><head><meta charset="utf-8"><style>
     @page { size: 80mm auto; margin: 2mm; }
     body { width: 72mm; font: 12px/1.35 "Courier New", monospace; margin: 0; }
@@ -19,7 +23,7 @@ export function receiptHtml(sale: SaleDoc, business: BusinessSettings): string {
     hr { border: none; border-top: 1px dashed #000; }
     .tot { font-weight: bold; font-size: 14px; }
   </style></head><body>
-    <div class="c"><b>${esc(business.name)}</b><br>${esc(business.address ?? "")}<br>${esc(business.phone ?? "")}</div>
+    <div class="c"><b>${esc(business.name)}</b><br>${contactLine}</div>
     <hr>
     <div>${esc(sale.invoiceNo)}<br>${sale.date.slice(0, 19).replace("T", " ")}<br>${esc(sale.customerName ?? "Walk-in")}</div>
     <hr>
@@ -34,7 +38,7 @@ export function receiptHtml(sale: SaleDoc, business: BusinessSettings): string {
       ${sale.balanceCents ? `<tr><td>Due</td><td class="r">${formatMoney(sale.balanceCents)}</td></tr>` : ""}
     </table>
     <hr>
-    <div class="c">${esc(business.footerNote ?? "Thank you!")}</div>
+    <div class="c">${footerLine}</div>
   </body></html>`;
 }
 

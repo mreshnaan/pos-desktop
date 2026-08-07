@@ -140,11 +140,17 @@ export const businessSettingsSchema = z.object({
 });
 
 export const invoicingSettingsSchema = z.object({
-  template: z.enum(["classic", "modern"]),
+  template: z.enum(["classic", "modern", "formal"]),
   prefix: z.string().min(1).max(6),
   taxEnabled: z.boolean(),
   taxRatePct: z.number().min(0).max(100),
   currency: z.literal("LKR"),
+  accentColor: z.string().regex(/^#[0-9a-fA-F]{6}$/),
+  fontFamily: z.enum(["sans", "serif"]),
+  showBusinessContact: z.boolean(),
+  showFooterNote: z.boolean(),
+  showTaxBreakdown: z.boolean(),
+  showCashierName: z.boolean(),
 });
 
 export type UserDoc = z.infer<typeof userSchema>;
@@ -176,4 +182,10 @@ export const DEFAULT_INVOICING: InvoicingSettings = {
   taxEnabled: false,
   taxRatePct: 0,
   currency: "LKR",
+  accentColor: "#000000",
+  fontFamily: "sans",
+  showBusinessContact: true,
+  showFooterNote: true,
+  showTaxBreakdown: true,
+  showCashierName: true,
 };

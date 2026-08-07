@@ -1,0 +1,94 @@
+import { describe, expect, it } from "vitest";
+import {
+  pdfFontName,
+  accentHeading,
+  businessContactLines,
+  footerNoteBlock,
+  taxBreakdownRow,
+  cashierLine,
+} from "./shared";
+import type { BusinessSettings, SaleDoc } from "@/data/schemas";
+
+const business: BusinessSettings = { name: "Nova Mart", address: "123 Main St", phone: "0771234567" };
+
+const sale: SaleDoc = {
+  invoiceNo: "INV-260720-A001",
+  type: "retail",
+  lines: [],
+  subtotalCents: 100000,
+  lineDiscountCents: 0,
+  invoiceDiscountCents: 0,
+  discountTotalCents: 0,
+  taxRatePct: 10,
+  taxCents: 10000,
+  grandTotalCents: 110000,
+  currency: "LKR",
+  paidCents: 110000,
+  balanceCents: 0,
+  paymentMethod: "cash",
+  status: "paid",
+  cashierUid: "u",
+  date: "2026-07-20T10:00:00.000Z",
+};
+
+describe("pdfFontName", () => {
+  it("maps sans to Roboto and serif to Serif", () => {
+    expect(pdfFontName("sans")).toBe("Roboto");
+    expect(pdfFontName("serif")).toBe("Serif");
+  });
+});
+
+describe("accentHeading", () => {
+  it("includes the given color and font size", () => {
+    const style = accentHeading("#ff5500", 20);
+    expect(style.color).toBe("#ff5500");
+    expect(style.fontSize).toBe(20);
+  });
+});
+
+describe("businessContactLines", () => {
+  it("returns address/phone lines when shown", () => {
+    const lines = businessContactLines(business, true);
+    expect(JSON.stringify(lines)).toContain("123 Main St");
+    expect(JSON.stringify(lines)).toContain("0771234567");
+  });
+  it("returns an empty array when hidden", () => {
+    expect(businessContactLines(business, false)).toEqual([]);
+  });
+});
+
+describe("footerNoteBlock", () => {
+  it("returns a text block with the footer note when shown", () => {
+    const block = footerNoteBlock({ ...business, footerNote: "Custom note" }, true);
+    expect(JSON.stringify(block)).toContain("Custom note");
+  });
+  it("returns an empty string when hidden", () => {
+    expect(footerNoteBlock(business, false)).toBe("");
+  });
+});
+
+describe("taxBreakdownRow", () => {
+  it("returns a tax row when shown and tax is present", () => {
+    const rows = taxBreakdownRow(sale, true);
+    expect(rows.length).toBe(1);
+  });
+  it("returns an empty array when hidden even if tax is present", () => {
+    expect(taxBreakdownRow(sale, false)).toEqual([]);
+  });
+  it("returns an empty array when shown but there's no tax", () => {
+    expect(taxBreakdownRow({ ...sale, taxCents: 0 }, true)).toEqual([]);
+  });
+});
+
+describe("cashierLine", () => {
+  it("returns a line with the cashier name when shown and provided", () => {
+    const line = cashierLine("Jane Cashier", true);
+    expect(JSON.stringify(line)).toContain("Jane Cashier");
+  });
+  it("returns an empty array when hidden", () => {
+    expect(cashierLine("Jane Cashier", false)).toEqual([]);
+  });
+  it("returns an empty array when shown but no name is available", () => {
+    expect(cashierLine(undefined, true)).toEqual([]);
+  });
+});

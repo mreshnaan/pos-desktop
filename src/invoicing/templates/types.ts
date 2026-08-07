@@ -1,4 +1,9 @@
 import type { TDocumentDefinitions } from "pdfmake/interfaces";
-import type { BusinessSettings, SaleDoc } from "@/data/schemas";
+import type { BusinessSettings, InvoicingSettings, SaleDoc } from "@/data/schemas";
 
-export type InvoiceTemplate = (sale: SaleDoc, business: BusinessSettings) => TDocumentDefinitions;
+export type InvoiceTemplate = (
+  sale: SaleDoc,
+  business: BusinessSettings,
+  invoicing: InvoicingSettings,
+  cashierName: string | undefined,
+) => TDocumentDefinitions;

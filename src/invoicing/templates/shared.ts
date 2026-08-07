@@ -1,4 +1,4 @@
-import type { Style, Content, TableCell } from "pdfmake/interfaces";
+import type { Style, Content, ContentText, TableCell } from "pdfmake/interfaces";
 import type { BusinessSettings, InvoicingSettings, SaleDoc } from "@/data/schemas";
 import { formatMoney } from "@/domain/money";
 
@@ -10,7 +10,11 @@ export function accentHeading(color: string, fontSize: number): Style {
   return { fontSize, bold: true, color };
 }
 
-export function businessContactLines(business: BusinessSettings, show: boolean): Content[] {
+// ContentText[] (not the wider Content[]) so a caller can object-spread each
+// element (e.g. to add alignment) without a `Spread types may only be
+// created from object types` error -- Content's union includes primitives
+// like plain strings, which aren't spreadable.
+export function businessContactLines(business: BusinessSettings, show: boolean): ContentText[] {
   if (!show) return [];
   return [{ text: business.address ?? "" }, { text: business.phone ?? "" }];
 }

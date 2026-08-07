@@ -12,7 +12,7 @@ export const classic: InvoiceTemplate = (sale, business, invoicing, cashierName)
         business.logoDataUrl ? { image: business.logoDataUrl, width: 70 } : { text: "" },
         [
           { text: business.name, style: "h1", alignment: "right" as const },
-          ...(businessContactLines(business, invoicing.showBusinessContact).map((c) => ({ ...c as any, alignment: "right" as const })) as any),
+          ...businessContactLines(business, invoicing.showBusinessContact).map((c) => ({ ...c, alignment: "right" as const })),
         ],
       ],
     },

@@ -6,6 +6,23 @@ import { InvoicingTab } from "./InvoicingTab";
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
 
+// This tab now renders InvoicePreview, which calls pdfMake directly. The real
+// pdfmake module has no fonts registered in this test file's module graph
+// (that only happens as a side effect of importing "@/invoicing/pdf", which
+// nothing here pulls in), so without this mock PDF generation throws
+// unhandled "Roboto-Regular.ttf not found" rejections -- irrelevant to what
+// this test file actually checks (form behavior, not PDF rendering).
+vi.mock("pdfmake/build/pdfmake", () => ({
+  default: {
+    createPdf: () => ({
+      getDataUrl: () => Promise.resolve("data:application/pdf;base64,FAKE"),
+    }),
+    addVirtualFileSystem: vi.fn(),
+    addFonts: vi.fn(),
+  },
+}));
+vi.mock("pdfmake/build/vfs_fonts", () => ({ default: {} }));
+
 describe("InvoicingTab", () => {
   beforeEach(() => {
     invokeMock.mockReset();

@@ -6,7 +6,9 @@ import { settingsRepo } from "@/data/repositories/settings";
 import {
   invoicingSettingsSchema,
   DEFAULT_INVOICING,
+  DEFAULT_BUSINESS,
   type InvoicingSettings,
+  type BusinessSettings,
 } from "@/data/schemas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -19,6 +21,7 @@ import {
   SelectTrigger,
   SelectValue,
 } from "@/components/ui/select";
+import { InvoicePreview } from "./InvoicePreview";
 
 const TEMPLATE_DESCRIPTIONS: Record<InvoicingSettings["template"], string> = {
   classic: "Simple, compact layout — best for narrow thermal receipt printers.",
@@ -29,6 +32,8 @@ const TEMPLATE_DESCRIPTIONS: Record<InvoicingSettings["template"], string> = {
 export function InvoicingTab() {
   const [settings, setSettings] = useState<InvoicingSettings>(DEFAULT_INVOICING);
   useEffect(() => settingsRepo.watchInvoicing(setSettings), []);
+  const [business, setBusiness] = useState<BusinessSettings>(DEFAULT_BUSINESS);
+  useEffect(() => settingsRepo.watchBusiness(setBusiness), []);
 
   const form = useForm<InvoicingSettings>({
     resolver: zodResolver(invoicingSettingsSchema),
@@ -37,6 +42,7 @@ export function InvoicingTab() {
 
   const taxEnabled = form.watch("taxEnabled");
   const template = form.watch("template");
+  const liveInvoicing = form.watch();
 
   async function onSubmit(data: InvoicingSettings) {
     // The tax rate input stays disabled-but-registered while tax is off, so its last-typed
@@ -181,6 +187,10 @@ export function InvoicingTab() {
           )}
         />
         <Label htmlFor="invShowCashierName">Show cashier name</Label>
+      </div>
+      <div>
+        <Label>Preview</Label>
+        <InvoicePreview invoicing={liveInvoicing} business={business} />
       </div>
       <Button type="submit" disabled={form.formState.isSubmitting}>
         Save

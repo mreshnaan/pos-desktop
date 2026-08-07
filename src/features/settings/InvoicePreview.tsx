@@ -1,0 +1,45 @@
+import { useEffect, useState } from "react";
+import pdfMake from "pdfmake/build/pdfmake";
+import type { BusinessSettings, InvoicingSettings } from "@/data/schemas";
+import { TEMPLATES } from "@/invoicing/templates";
+import { SAMPLE_SALE, SAMPLE_CASHIER_NAME } from "@/invoicing/sampleData";
+import { useDebounced } from "@/ui/useDebounced";
+
+export function InvoicePreview({
+  invoicing,
+  business,
+}: {
+  invoicing: InvoicingSettings;
+  business: BusinessSettings;
+}) {
+  const [dataUrl, setDataUrl] = useState<string | null>(null);
+  const [failed, setFailed] = useState(false);
+  // Debounced so rapid edits (e.g. dragging the color picker) don't
+  // regenerate the PDF on every intermediate value.
+  const debounced = useDebounced(invoicing, 300);
+
+  useEffect(() => {
+    setFailed(false);
+    try {
+      const def = TEMPLATES[debounced.template](SAMPLE_SALE, business, debounced, SAMPLE_CASHIER_NAME);
+      const pdfDoc = pdfMake.createPdf(def);
+      // Installed pdfmake (0.3.11, same version pdf.ts targets) returns a
+      // Promise here rather than taking a callback -- see pdf.ts's comment
+      // on the same version mismatch for addVirtualFileSystem/addFonts.
+      pdfDoc
+        .getDataUrl()
+        .then((url: string) => setDataUrl(url))
+        .catch(() => setFailed(true));
+    } catch {
+      setFailed(true);
+    }
+  }, [debounced, business]);
+
+  if (failed) {
+    return <p className="text-sm text-muted-foreground">Preview unavailable</p>;
+  }
+  if (!dataUrl) {
+    return <p className="text-sm text-muted-foreground">Generating preview…</p>;
+  }
+  return <iframe title="Invoice preview" src={dataUrl} className="h-[600px] w-full rounded border" />;
+}

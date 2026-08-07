@@ -5,6 +5,7 @@ import { AuthProvider } from "@/auth/AuthProvider";
 import { RequireRole } from "@/auth/RequireRole";
 import LoginPage from "@/auth/LoginPage";
 import { createSyncOrchestrator } from "@/data/repositories/syncOrchestrator";
+import { ThemeProvider } from "@/theme/ThemeProvider";
 import { Layout } from "./Layout";
 import DashboardPage from "@/features/dashboard/DashboardPage";
 import CategoriesPage from "@/features/categories/CategoriesPage";
@@ -92,11 +93,13 @@ function SyncLifecycle() {
 
 export function App() {
   return (
-    <QueryClientProvider client={queryClient}>
-      <AuthProvider>
-        <SyncLifecycle />
-        <RouterProvider router={router} />
-      </AuthProvider>
-    </QueryClientProvider>
+    <ThemeProvider>
+      <QueryClientProvider client={queryClient}>
+        <AuthProvider>
+          <SyncLifecycle />
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </QueryClientProvider>
+    </ThemeProvider>
   );
 }

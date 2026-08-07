@@ -4,6 +4,7 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
 import { PinInput } from "@/components/ui/pin-input";
+import { branding } from "@/config/branding";
 import { useAuth } from "./AuthProvider";
 
 export default function LoginPage() {
@@ -31,7 +32,7 @@ export default function LoginPage() {
   return (
     <div className="flex min-h-screen items-center justify-center bg-gray-50">
       <form onSubmit={submit} className="w-80 space-y-4 rounded-lg border bg-white p-6 shadow">
-        <h1 className="text-xl font-bold">NovaPOS</h1>
+        <h1 className="text-xl font-bold">{branding.appName}</h1>
         <div>
           <Label htmlFor="username">Username</Label>
           <Input

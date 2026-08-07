@@ -5,6 +5,7 @@ import { createMemoryRouter, RouterProvider } from "react-router-dom";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { appRoutes } from "./App";
 import { AuthProvider } from "@/auth/AuthProvider";
+import { ThemeProvider } from "@/theme/ThemeProvider";
 
 const invokeMock = vi.fn();
 vi.mock("@tauri-apps/api/core", () => ({ invoke: (...args: unknown[]) => invokeMock(...args) }));
@@ -29,11 +30,13 @@ function renderAt(initialPath: string) {
   // appRoutes is just the route tree; App() wraps it in AuthProvider, so this
   // test must too, or routes see no AuthProvider and throw.
   render(
-    <QueryClientProvider client={qc}>
-      <AuthProvider>
-        <RouterProvider router={router} />
-      </AuthProvider>
-    </QueryClientProvider>,
+    <ThemeProvider>
+      <QueryClientProvider client={qc}>
+        <AuthProvider>
+          <RouterProvider router={router} />
+        </AuthProvider>
+      </QueryClientProvider>
+    </ThemeProvider>,
   );
   return router;
 }
@@ -50,6 +53,15 @@ describe("App routing", () => {
   });
 
   beforeEach(() => {
+    localStorage.clear();
+    // jsdom has no matchMedia; ThemeProvider (now rendered via Layout ->
+    // AppShell -> ThemeToggle) calls it on mount. Same stub as
+    // ThemeToggle.test.tsx.
+    vi.stubGlobal("matchMedia", () => ({
+      matches: false,
+      addEventListener: () => {},
+      removeEventListener: () => {},
+    }));
     invokeMock.mockReset();
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "get_remembered_user") return Promise.resolve(null);

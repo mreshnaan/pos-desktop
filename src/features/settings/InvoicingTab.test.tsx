@@ -14,6 +14,8 @@ describe("InvoicingTab", () => {
       if (cmd === "save_invoicing_settings") return Promise.resolve({});
       return Promise.resolve(undefined);
     });
+    Element.prototype.hasPointerCapture ??= () => false;
+    Element.prototype.scrollIntoView ??= () => {};
   });
 
   it("offers Formal as a template option", async () => {
@@ -21,7 +23,7 @@ describe("InvoicingTab", () => {
     const user = userEvent.setup();
     const comboboxes = screen.getAllByRole("combobox");
     await user.click(comboboxes[0]); // First combobox is the template selector
-    expect(screen.getByText("Formal")).toBeInTheDocument();
+    expect(screen.getByRole("option", { name: "Formal" })).toBeInTheDocument();
   });
 
   it("saves the accent color, font, and visibility toggles", async () => {

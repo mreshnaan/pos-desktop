@@ -3,6 +3,7 @@ import { BusinessTab } from "./BusinessTab";
 import { InvoicingTab } from "./InvoicingTab";
 import { UsersTab } from "./UsersTab";
 import { BackupTab } from "./BackupTab";
+import { SyncTab } from "./SyncTab";
 import { ThemeToggle } from "@/theme/ThemeToggle";
 
 export default function SettingsPage() {
@@ -16,6 +17,7 @@ export default function SettingsPage() {
           <TabsTrigger value="users">Users</TabsTrigger>
           <TabsTrigger value="backup">Backup</TabsTrigger>
           <TabsTrigger value="appearance">Appearance</TabsTrigger>
+          <TabsTrigger value="sync">Sync</TabsTrigger>
         </TabsList>
         <TabsContent value="business">
           <BusinessTab />
@@ -34,6 +36,9 @@ export default function SettingsPage() {
             <p className="text-sm font-medium">Theme</p>
             <ThemeToggle variant="settings" />
           </div>
+        </TabsContent>
+        <TabsContent value="sync">
+          <SyncTab />
         </TabsContent>
       </Tabs>
     </div>

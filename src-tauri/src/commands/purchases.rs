@@ -1,3 +1,4 @@
+use crate::auth::{require_admin, SessionState};
 use crate::commands::sync::enqueue_outbox_tx;
 use crate::models::{Purchase, PurchaseLine, PurchaseWithLines};
 use crate::pagination::{decode_cursor, encode_cursor};
@@ -117,7 +118,14 @@ pub(crate) async fn do_get_purchase(pool: &SqlitePool, id: String) -> Result<Opt
 }
 
 #[tauri::command]
-pub async fn list_purchases(pool: State<'_, SqlitePool>, filters: PurchaseFilters, after: Option<String>, page_size: i64) -> Result<(Vec<PurchaseWithLines>, Option<String>), String> {
+pub async fn list_purchases(
+    pool: State<'_, SqlitePool>,
+    session: State<'_, SessionState>,
+    filters: PurchaseFilters,
+    after: Option<String>,
+    page_size: i64,
+) -> Result<(Vec<PurchaseWithLines>, Option<String>), String> {
+    require_admin(session.0.lock().unwrap().as_ref())?;
     do_list_purchases(pool.inner(), filters, after, page_size).await
 }
 
@@ -236,7 +244,12 @@ pub(crate) async fn do_record_purchase(pool: &SqlitePool, input: RecordPurchaseI
 }
 
 #[tauri::command]
-pub async fn record_purchase(pool: State<'_, SqlitePool>, input: RecordPurchaseInput) -> Result<PurchaseWithLines, String> {
+pub async fn record_purchase(
+    pool: State<'_, SqlitePool>,
+    session: State<'_, SessionState>,
+    input: RecordPurchaseInput,
+) -> Result<PurchaseWithLines, String> {
+    require_admin(session.0.lock().unwrap().as_ref())?;
     do_record_purchase(pool.inner(), input).await
 }
 

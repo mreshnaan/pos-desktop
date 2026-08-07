@@ -1,3 +1,4 @@
+use crate::auth::{require_admin, SessionState};
 use crate::models::{CashierSummary, PeriodSummary, ProductSummary};
 use sqlx::SqlitePool;
 use tauri::State;
@@ -84,10 +85,12 @@ pub(crate) async fn do_get_summary_range(
 #[tauri::command]
 pub async fn get_summary_range(
     pool: State<'_, SqlitePool>,
+    session: State<'_, SessionState>,
     from_key: String,
     to_key: String,
     max_products: i64,
 ) -> Result<PeriodSummary, String> {
+    require_admin(session.0.lock().unwrap().as_ref())?;
     do_get_summary_range(pool.inner(), from_key, to_key, max_products).await
 }
 

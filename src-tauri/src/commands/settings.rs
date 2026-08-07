@@ -1,3 +1,4 @@
+use crate::auth::{require_admin, SessionState};
 use crate::commands::sync::enqueue_outbox_tx;
 use crate::models::{BusinessSettings, InvoicingSettings};
 use serde_json::json;
@@ -121,12 +122,14 @@ pub async fn get_business_settings(pool: State<'_, SqlitePool>) -> Result<Option
 #[tauri::command]
 pub async fn save_business_settings(
     pool: State<'_, SqlitePool>,
+    session: State<'_, SessionState>,
     name: String,
     address: Option<String>,
     phone: Option<String>,
     logo_data_url: Option<String>,
     footer_note: Option<String>,
 ) -> Result<BusinessSettings, String> {
+    require_admin(session.0.lock().unwrap().as_ref())?;
     do_save_business_settings(pool.inner(), name, address, phone, logo_data_url, footer_note).await
 }
 
@@ -138,12 +141,14 @@ pub async fn get_invoicing_settings(pool: State<'_, SqlitePool>) -> Result<Optio
 #[tauri::command]
 pub async fn save_invoicing_settings(
     pool: State<'_, SqlitePool>,
+    session: State<'_, SessionState>,
     template: String,
     prefix: String,
     tax_enabled: bool,
     tax_rate_pct: f64,
     currency: String,
 ) -> Result<InvoicingSettings, String> {
+    require_admin(session.0.lock().unwrap().as_ref())?;
     do_save_invoicing_settings(pool.inner(), template, prefix, tax_enabled, tax_rate_pct, currency).await
 }
 

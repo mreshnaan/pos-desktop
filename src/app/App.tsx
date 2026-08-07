@@ -1,7 +1,9 @@
-import { useEffect } from "react";
+import { useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createHashRouter, Navigate, RouterProvider, type RouteObject } from "react-router-dom";
+import { invoke } from "@tauri-apps/api/core";
 import { AuthProvider } from "@/auth/AuthProvider";
+import { FirstRunSetup } from "@/auth/FirstRunSetup";
 import { RequireRole } from "@/auth/RequireRole";
 import LoginPage from "@/auth/LoginPage";
 import { createSyncOrchestrator } from "@/data/repositories/syncOrchestrator";
@@ -91,7 +93,30 @@ function SyncLifecycle() {
   return null;
 }
 
+function useFirstRunCheck(): "loading" | "needed" | "not-needed" {
+  const [state, setState] = useState<"loading" | "needed" | "not-needed">("loading");
+  useEffect(() => {
+    invoke<boolean>("has_any_local_users")
+      .then((hasUsers) => setState(hasUsers ? "not-needed" : "needed"))
+      // Fail open to the normal login screen rather than trapping the user
+      // behind an error if this one check itself fails for some reason.
+      .catch(() => setState("not-needed"));
+  }, []);
+  return state;
+}
+
 export function App() {
+  const firstRun = useFirstRunCheck();
+
+  if (firstRun === "loading") return null;
+  if (firstRun === "needed") {
+    return (
+      <ThemeProvider>
+        <FirstRunSetup onComplete={() => window.location.reload()} />
+      </ThemeProvider>
+    );
+  }
+
   return (
     <ThemeProvider>
       <QueryClientProvider client={queryClient}>

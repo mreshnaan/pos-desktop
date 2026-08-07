@@ -1,5 +1,11 @@
 import { useEffect, useState } from "react";
 import pdfMake from "pdfmake/build/pdfmake";
+// Side-effect import -- registers the Roboto/Serif fonts pdfMake.createPdf
+// below needs. Previously this only worked because App.tsx's static import
+// chain (App.tsx -> InvoicesPage.tsx -> printService.ts -> pdf.ts) happened
+// to load it first; that's an implicit, easily-broken coupling (e.g. by a
+// future route-level code-split), not a guarantee. Import it directly.
+import "@/invoicing/pdf";
 import type { BusinessSettings, InvoicingSettings } from "@/data/schemas";
 import { TEMPLATES } from "@/invoicing/templates";
 import { SAMPLE_SALE, SAMPLE_CASHIER_NAME } from "@/invoicing/sampleData";

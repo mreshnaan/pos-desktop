@@ -2,6 +2,7 @@ import pdfMake from "pdfmake/build/pdfmake";
 import pdfFonts from "pdfmake/build/vfs_fonts";
 import type { TDocumentDefinitions, TVirtualFileSystem } from "pdfmake/interfaces";
 import { PT_SERIF_REGULAR_BASE64 } from "./fonts/ptSerifBase64";
+import { PT_SERIF_BOLD_BASE64 } from "./fonts/ptSerifBoldBase64";
 
 // Verified empirically against the installed pdfmake@0.3.11 (see build/vfs_fonts.js,
 // which ends in `module.exports = vfs`): the default export of `pdfmake/build/vfs_fonts`
@@ -13,7 +14,11 @@ import { PT_SERIF_REGULAR_BASE64 } from "./fonts/ptSerifBase64";
 const vfs = ((pdfFonts as any).pdfMake?.vfs ??
   (pdfFonts as any).vfs ??
   pdfFonts) as TVirtualFileSystem;
-pdfMake.addVirtualFileSystem({ ...vfs, "PTSerif-Regular.ttf": PT_SERIF_REGULAR_BASE64 });
+pdfMake.addVirtualFileSystem({
+  ...vfs,
+  "PTSerif-Regular.ttf": PT_SERIF_REGULAR_BASE64,
+  "PTSerif-Bold.ttf": PT_SERIF_BOLD_BASE64,
+});
 pdfMake.addFonts({
   Roboto: {
     normal: "Roboto-Regular.ttf",
@@ -23,9 +28,13 @@ pdfMake.addFonts({
   },
   Serif: {
     normal: "PTSerif-Regular.ttf",
-    bold: "PTSerif-Regular.ttf",
+    bold: "PTSerif-Bold.ttf",
+    // No italic/bold-italic PT Serif .ttf files are bundled (none of this
+    // app's templates render italic text) -- mapped to the closest weight
+    // instead of the regular file so bold+italic text still renders bold,
+    // just upright, rather than silently losing the bold too.
     italics: "PTSerif-Regular.ttf",
-    bolditalics: "PTSerif-Regular.ttf",
+    bolditalics: "PTSerif-Bold.ttf",
   },
 });
 

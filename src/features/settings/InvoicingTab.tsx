@@ -26,7 +26,7 @@ import { InvoicePreview } from "./InvoicePreview";
 const TEMPLATE_DESCRIPTIONS: Record<InvoicingSettings["template"], string> = {
   classic: "Simple, compact layout — best for narrow thermal receipt printers.",
   modern: "Wider layout with a logo header — best for A4/letter printing.",
-  formal: "Bordered header, itemized tax line, and a signature area — best for formal/business invoices.",
+  formal: "Bordered header, accent-colored table, and a signature area — best for formal/business invoices.",
 };
 
 export function InvoicingTab() {

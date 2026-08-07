@@ -71,8 +71,10 @@ test("customizing invoice template settings updates the live preview and a real 
   // "change" semantics) since Playwright has no color-picker interaction.
   await page.locator("#invAccentColor").fill("#ff5500");
 
-  // Toggle a field-visibility switch off -- confirms the preview also reacts
-  // to boolean fields, not just template/font.
+  // Toggle a field-visibility switch on (it loads unchecked -- showCashierName
+  // defaults to false, unlike the other three show* flags, since no template
+  // rendered a cashier line before this feature existed) -- confirms the
+  // preview also reacts to boolean fields, not just template/font.
   await page.locator("#invShowCashierName").click();
 
   await page.getByRole("button", { name: "Save" }).click();
@@ -114,7 +116,7 @@ test("customizing invoice template settings updates the live preview and a real 
   await expect(page.getByRole("dialog").getByRole("heading", { name: /^INV-/ })).toBeVisible();
 
   // Download the real A4 invoice PDF -- the Formal template, Serif font,
-  // custom accent color, and showCashierName=false setting saved above all
+  // custom accent color, and showCashierName=true setting saved above all
   // flow through this exact real invoke -> pdfmake -> download path (Task 7's
   // wiring). A truncated/corrupt/wrong-format download would mean that
   // wiring is broken even though every individual task's unit tests pass.
@@ -160,7 +162,8 @@ test("customizing invoice template settings updates the live preview and a real 
   await page.getByRole("combobox").nth(1).click();
   await page.getByRole("option", { name: "Sans-serif" }).click();
   await page.locator("#invAccentColor").fill("#000000");
-  await page.locator("#invShowCashierName").click(); // back on
+  // Second click restores the default false (it was toggled true above).
+  await page.locator("#invShowCashierName").click();
   await page.getByRole("button", { name: "Save" }).click();
   await expect(page.getByText("Invoicing settings saved")).toBeVisible({ timeout: 10_000 });
 

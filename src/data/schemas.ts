@@ -187,5 +187,10 @@ export const DEFAULT_INVOICING: InvoicingSettings = {
   showBusinessContact: true,
   showFooterNote: true,
   showTaxBreakdown: true,
-  showCashierName: true,
+  // false, unlike the other three -- no template rendered a cashier line
+  // before this feature existed, so defaulting this true would put a new
+  // line on every existing installation's invoice the moment they upgrade,
+  // breaking the "zero visual change until an admin opts in" guarantee the
+  // other three defaults correctly preserve.
+  showCashierName: false,
 };

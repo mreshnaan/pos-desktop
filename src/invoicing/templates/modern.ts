@@ -1,21 +1,21 @@
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
+import { accentHeading, businessContactLines, cashierLine, footerNoteBlock, pdfFontName, taxBreakdownRow } from "./shared";
 
-export const modern: InvoiceTemplate = (sale, business) => ({
+export const modern: InvoiceTemplate = (sale, business, invoicing, cashierName) => ({
   pageSize: "A4",
   pageMargins: [40, 40, 40, 60],
   content: [
     {
-      canvas: [{ type: "rect", x: 0, y: 0, w: 515, h: 4, color: "#0f172a" }],
+      canvas: [{ type: "rect", x: 0, y: 0, w: 515, h: 4, color: invoicing.accentColor }],
     },
     {
       columns: [
         business.logoDataUrl ? { image: business.logoDataUrl, width: 70 } : { text: "" },
         [
           { text: business.name, style: "h1", alignment: "left" as const },
-          { text: business.address ?? "", alignment: "left" as const },
-          { text: business.phone ?? "", alignment: "left" as const },
+          ...businessContactLines(business, invoicing.showBusinessContact),
         ],
       ],
       margin: [0, 16, 0, 0],
@@ -65,14 +65,7 @@ export const modern: InvoiceTemplate = (sale, business) => ({
         body: [
           ["Subtotal", { text: formatMoney(sale.subtotalCents), alignment: "right" as const }],
           ["Discounts", { text: `-${formatMoney(sale.discountTotalCents)}`, alignment: "right" as const }],
-          ...(sale.taxCents > 0
-            ? [
-                [
-                  `Tax ${sale.taxRatePct ?? 0}%`,
-                  { text: formatMoney(sale.taxCents), alignment: "right" as const },
-                ],
-              ]
-            : []),
+          ...taxBreakdownRow(sale, invoicing.showTaxBreakdown),
           [
             { text: "TOTAL", bold: true },
             { text: formatMoney(sale.grandTotalCents), bold: true, alignment: "right" as const },
@@ -98,13 +91,12 @@ export const modern: InvoiceTemplate = (sale, business) => ({
         paddingBottom: () => 4,
       },
     },
-    {
-      text: business.footerNote ?? "Thank you for your business!",
-      margin: [0, 30, 0, 0],
-      italics: true,
-      alignment: "center" as const,
-    },
+    ...cashierLine(cashierName, invoicing.showCashierName),
+    footerNoteBlock(business, invoicing.showFooterNote),
   ],
-  styles: { h1: { fontSize: 16, bold: true }, h2: { fontSize: 20, bold: true } },
-  defaultStyle: { fontSize: 10 },
+  styles: {
+    h1: accentHeading(invoicing.accentColor, 16),
+    h2: accentHeading(invoicing.accentColor, 20),
+  },
+  defaultStyle: { fontSize: 10, font: pdfFontName(invoicing.fontFamily) },
 });

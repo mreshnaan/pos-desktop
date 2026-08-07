@@ -106,6 +106,12 @@ export const settingsRepo = {
       taxEnabled: clean.taxEnabled,
       taxRatePct: clean.taxRatePct,
       currency: clean.currency,
+      accentColor: clean.accentColor,
+      fontFamily: clean.fontFamily,
+      showBusinessContact: clean.showBusinessContact,
+      showFooterNote: clean.showFooterNote,
+      showTaxBreakdown: clean.showTaxBreakdown,
+      showCashierName: clean.showCashierName,
     });
     refreshInvoicingListeners();
   },

@@ -23,6 +23,7 @@ import {
 const TEMPLATE_DESCRIPTIONS: Record<InvoicingSettings["template"], string> = {
   classic: "Simple, compact layout — best for narrow thermal receipt printers.",
   modern: "Wider layout with a logo header — best for A4/letter printing.",
+  formal: "Bordered header, itemized tax line, and a signature area — best for formal/business invoices.",
 };
 
 export function InvoicingTab() {
@@ -66,6 +67,7 @@ export function InvoicingTab() {
               <SelectContent>
                 <SelectItem value="classic">Classic</SelectItem>
                 <SelectItem value="modern">Modern</SelectItem>
+                <SelectItem value="formal">Formal</SelectItem>
               </SelectContent>
             </Select>
           )}
@@ -105,6 +107,80 @@ export function InvoicingTab() {
         {form.formState.errors.taxRatePct && (
           <p className="text-sm text-red-600">{form.formState.errors.taxRatePct.message}</p>
         )}
+      </div>
+      <div>
+        <Label htmlFor="invAccentColor">Accent color</Label>
+        <Controller
+          name="accentColor"
+          control={form.control}
+          render={({ field }) => (
+            <input
+              id="invAccentColor"
+              type="color"
+              value={field.value}
+              onChange={(e) => field.onChange(e.target.value)}
+              className="h-9 w-16 rounded border"
+            />
+          )}
+        />
+      </div>
+      <div>
+        <Label>Font</Label>
+        <Controller
+          name="fontFamily"
+          control={form.control}
+          render={({ field }) => (
+            <Select value={field.value} onValueChange={field.onChange}>
+              <SelectTrigger>
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                <SelectItem value="sans">Sans-serif</SelectItem>
+                <SelectItem value="serif">Serif</SelectItem>
+              </SelectContent>
+            </Select>
+          )}
+        />
+      </div>
+      <div className="flex items-center gap-2">
+        <Controller
+          name="showBusinessContact"
+          control={form.control}
+          render={({ field }) => (
+            <Switch id="invShowBusinessContact" checked={field.value} onCheckedChange={field.onChange} />
+          )}
+        />
+        <Label htmlFor="invShowBusinessContact">Show business address &amp; phone</Label>
+      </div>
+      <div className="flex items-center gap-2">
+        <Controller
+          name="showFooterNote"
+          control={form.control}
+          render={({ field }) => (
+            <Switch id="invShowFooterNote" checked={field.value} onCheckedChange={field.onChange} />
+          )}
+        />
+        <Label htmlFor="invShowFooterNote">Show footer note</Label>
+      </div>
+      <div className="flex items-center gap-2">
+        <Controller
+          name="showTaxBreakdown"
+          control={form.control}
+          render={({ field }) => (
+            <Switch id="invShowTaxBreakdown" checked={field.value} onCheckedChange={field.onChange} />
+          )}
+        />
+        <Label htmlFor="invShowTaxBreakdown">Show tax breakdown</Label>
+      </div>
+      <div className="flex items-center gap-2">
+        <Controller
+          name="showCashierName"
+          control={form.control}
+          render={({ field }) => (
+            <Switch id="invShowCashierName" checked={field.value} onCheckedChange={field.onChange} />
+          )}
+        />
+        <Label htmlFor="invShowCashierName">Show cashier name</Label>
       </div>
       <Button type="submit" disabled={form.formState.isSubmitting}>
         Save

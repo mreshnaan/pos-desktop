@@ -44,3 +44,36 @@ test("an admin can create a sub-category under a parent category", async () => {
   await removeCategory(page, childName);
   await removeCategory(page, parentName);
 });
+
+test("the product form's category picker shows a sub-category under its parent", async () => {
+  const page = await connectToApp();
+  await login(page);
+
+  const parentName = `E2E Parent ${Date.now()}`;
+  await createCategory(page, parentName);
+  const childName = `E2E Child ${Date.now()}`;
+  await page.getByRole("button", { name: "New category" }).click();
+  await page.getByLabel("Name").fill(childName);
+  await pickFromCombobox(page, page.getByRole("combobox"), parentName, "None (top-level)", parentName);
+  await page.getByRole("button", { name: "Save" }).click();
+  await expect(page.getByRole("row", { name: new RegExp(childName) })).toBeVisible({ timeout: 10_000 });
+
+  await navigateTo(page, "Products");
+  await page.getByRole("button", { name: "New product" }).click();
+  await pickFromCombobox(
+    page,
+    page.getByRole("combobox").first(),
+    `${parentName} / ${childName}`,
+    "Pick category",
+    childName,
+  );
+  await expect(page.getByRole("combobox").first()).toHaveText(`${parentName} / ${childName}`);
+  // Escape doesn't reliably close ProductFormDialog right after a
+  // SearchCombobox selection (a focus-handling quirk of the nested
+  // Popover/Command unmounting) -- ProductFormDialog.test.tsx's own vitest
+  // suite closes this same dialog via its "Close" button, not Escape.
+  await page.getByRole("button", { name: "Close" }).click();
+
+  await removeCategory(page, childName);
+  await removeCategory(page, parentName);
+});

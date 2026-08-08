@@ -1,9 +1,10 @@
-import { useEffect } from "react";
+import { useEffect, useMemo } from "react";
 import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { productSchema, type CategoryDoc, type ProductDoc } from "@/data/schemas";
 import { productsRepo } from "@/data/repositories/products";
+import { orderCategoriesForDisplay } from "@/data/repositories/categories";
 import type { WithId } from "@/data/repositories/helpers";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
@@ -81,6 +82,14 @@ export function ProductFormDialog({
     }
   }
 
+  const orderedCategories = useMemo(() => orderCategoriesForDisplay(categories), [categories]);
+
+  function categoryLabel(c: WithId<CategoryDoc>): string {
+    if (!c.parentId) return c.name;
+    const parent = categories.find((p) => p.id === c.parentId);
+    return parent ? `${parent.name} / ${c.name}` : c.name;
+  }
+
   const moneyField = (
     name: "costPriceCents" | "retailPriceCents" | "wholesalePriceCents",
     label: string,
@@ -122,15 +131,12 @@ export function ProductFormDialog({
                 <SearchCombobox<WithId<CategoryDoc>>
                   value={categories.find((c) => c.id === field.value) ?? null}
                   onSelect={(c) => field.onChange(c?.id ?? "")}
-                  // Client-side filter, deliberately uncapped -- `categories` is
-                  // already fully loaded (unpaginated), matching the plain
-                  // Select this replaces.
                   search={(prefix) =>
                     Promise.resolve(
-                      categories.filter((c) => c.name.toLowerCase().includes(prefix.toLowerCase())),
+                      orderedCategories.filter((c) => categoryLabel(c).toLowerCase().includes(prefix.toLowerCase())),
                     )
                   }
-                  getLabel={(c) => c.name}
+                  getLabel={categoryLabel}
                   placeholder="Pick category"
                 />
               )}

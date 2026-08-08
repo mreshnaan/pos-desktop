@@ -1,3 +1,5 @@
+import { useMemo } from "react";
+import { orderCategoriesForDisplay } from "@/data/repositories/categories";
 import type { CategoryDoc } from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
 import type { ProductFilters } from "@/data/repositories/products";
@@ -26,6 +28,8 @@ export function ProductFiltersBar({
   onFilters: (f: ProductFilters) => void;
   categories: WithId<CategoryDoc>[];
 }) {
+  const orderedCategories = useMemo(() => orderCategoriesForDisplay(categories), [categories]);
+
   return (
     <div className="flex flex-wrap items-center gap-2">
       <Input
@@ -43,9 +47,9 @@ export function ProductFiltersBar({
         </SelectTrigger>
         <SelectContent>
           <SelectItem value={ALL}>All categories</SelectItem>
-          {categories.map((c) => (
+          {orderedCategories.map((c) => (
             <SelectItem key={c.id} value={c.id}>
-              {c.name}
+              {c.parentId ? `— ${c.name}` : c.name}
             </SelectItem>
           ))}
         </SelectContent>

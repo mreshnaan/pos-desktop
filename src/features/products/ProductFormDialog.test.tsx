@@ -16,6 +16,7 @@ const categoryA: WithId<CategoryDoc> = {
   name: "Grocery",
   sortOrder: 0,
   active: true,
+  parentId: null,
 };
 
 const categoryB: WithId<CategoryDoc> = {
@@ -23,6 +24,7 @@ const categoryB: WithId<CategoryDoc> = {
   name: "Hardware",
   sortOrder: 1,
   active: true,
+  parentId: null,
 };
 
 const productA: WithId<ProductDoc> = {
@@ -45,7 +47,7 @@ const productA: WithId<ProductDoc> = {
 // Mirrors ProductsPage.tsx's real usage: the dialog is mounted once and
 // reused across "new"/"edit X" openings by toggling `open`/`editing`, never
 // remounted.
-function Harness() {
+function Harness({ categories = [categoryA, categoryB] }: { categories?: WithId<CategoryDoc>[] }) {
   const [editing, setEditing] = useState<WithId<ProductDoc> | null>(null);
   const [open, setOpen] = useState(false);
   return (
@@ -69,21 +71,16 @@ function Harness() {
       >
         edit-A
       </button>
-      <ProductFormDialog
-        open={open}
-        onClose={() => setOpen(false)}
-        editing={editing}
-        categories={[categoryA, categoryB]}
-      />
+      <ProductFormDialog open={open} onClose={() => setOpen(false)} editing={editing} categories={categories} />
     </>
   );
 }
 
-function renderHarness() {
+function renderHarness(categories?: WithId<CategoryDoc>[]) {
   const qc = new QueryClient();
   render(
     <QueryClientProvider client={qc}>
-      <Harness />
+      <Harness categories={categories} />
     </QueryClientProvider>,
   );
 }
@@ -226,5 +223,26 @@ describe("ProductFormDialog", () => {
 
     await user.click(within(screen.getByRole("listbox")).getByText("kg"));
     expect(screen.getByText("kg")).toBeInTheDocument();
+  });
+
+  it('labels a sub-category as "Parent / Child" in the category picker', async () => {
+    const user = userEvent.setup();
+    const subCategory: WithId<CategoryDoc> = {
+      id: "cccccccc-0000-0000-0000-000000000003",
+      name: "Screws",
+      sortOrder: 0,
+      active: true,
+      parentId: categoryB.id,
+    };
+    renderHarness([categoryA, categoryB, subCategory]);
+
+    fireEvent.click(screen.getByText("new-product"));
+    await screen.findByLabelText("Name");
+
+    const [categoryCombobox] = screen.getAllByRole("combobox");
+    await user.click(categoryCombobox);
+    const listbox = await screen.findByRole("listbox");
+
+    expect(within(listbox).getByText("Hardware / Screws")).toBeInTheDocument();
   });
 });

@@ -5,6 +5,7 @@ use super::categories::*;
 use super::test_support::*;
 use crate::commands::categories::do_create_category;
 use crate::db::test_helpers::setup_test_db;
+use uuid::Uuid;
 
 #[tokio::test]
 async fn drain_and_push_sends_a_pending_category_to_postgres_and_clears_the_outbox() {
@@ -230,5 +231,61 @@ async fn pull_and_apply_recovers_from_a_malformed_local_row_timestamp_instead_of
         "the row's updated_at must be rewritten in valid RFC3339 after self-healing, got {updated_at:?}"
     );
 
+    cleanup_categories(&remote).await;
+}
+
+#[tokio::test]
+async fn drain_and_push_preserves_the_parent_child_relationship() {
+    let _guard = categories_test_lock().lock().await;
+    let local = setup_test_db().await;
+    let remote = test_remote_pool().await;
+    cleanup_categories(&remote).await;
+    let laptop = do_create_category(&local, "Laptop".to_string(), 1, None).await.unwrap();
+    do_create_category(&local, "Lenovo".to_string(), 1, Some(laptop.id.clone())).await.unwrap();
+
+    let pushed = do_drain_and_push(&local, &remote).await.unwrap();
+
+    assert_eq!(pushed, 2);
+    let (remote_parent_id,): (Option<String>,) =
+        sqlx::query_as("SELECT parent_id::text FROM categories WHERE name = 'Lenovo'")
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+    assert_eq!(remote_parent_id, Some(laptop.id));
+    cleanup_categories(&remote).await;
+}
+
+#[tokio::test]
+async fn pull_and_apply_brings_a_remote_parent_child_pair_into_local_sqlite() {
+    let _guard = categories_test_lock().lock().await;
+    let local = setup_test_db().await;
+    let remote = test_remote_pool().await;
+    cleanup_categories(&remote).await;
+    let (parent_id,): (uuid::Uuid,) =
+        sqlx::query_as("INSERT INTO categories (name, sort_order, active) VALUES ($1, $2, $3) RETURNING id")
+            .bind("Laptop")
+            .bind(1)
+            .bind(true)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO categories (name, sort_order, active, parent_id) VALUES ($1, $2, $3, $4)")
+        .bind("Lenovo")
+        .bind(1)
+        .bind(true)
+        .bind(parent_id)
+        .execute(&remote)
+        .await
+        .unwrap();
+
+    let applied = do_pull_and_apply(&local, &remote).await.unwrap();
+
+    assert_eq!(applied, 2);
+    let (local_parent_id,): (Option<String>,) =
+        sqlx::query_as("SELECT parent_id FROM categories WHERE name = 'Lenovo'")
+            .fetch_one(&local)
+            .await
+            .unwrap();
+    assert_eq!(local_parent_id, Some(parent_id.to_string()));
     cleanup_categories(&remote).await;
 }

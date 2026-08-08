@@ -15,17 +15,19 @@ pub(super) async fn push_category_upsert(remote: &PgPool, entity_id: &str, paylo
     let sort_order = payload["sortOrder"].as_i64().ok_or_else(|| "outbox payload missing sortOrder".to_string())?;
     let active = payload["active"].as_bool().ok_or_else(|| "outbox payload missing active".to_string())?;
     let updated_at = payload["updatedAt"].as_str().ok_or_else(|| "outbox payload missing updatedAt".to_string())?;
+    let parent_id = payload.get("parentId").and_then(|v| v.as_str());
 
     sqlx::query(
-        "INSERT INTO categories (id, name, sort_order, active, updated_at) VALUES ($1::uuid, $2, $3, $4, $5::timestamptz)
+        "INSERT INTO categories (id, name, sort_order, active, updated_at, parent_id) VALUES ($1::uuid, $2, $3, $4, $5::timestamptz, $6::uuid)
          ON CONFLICT (id) DO UPDATE SET name = excluded.name, sort_order = excluded.sort_order,
-           active = excluded.active, updated_at = excluded.updated_at",
+           active = excluded.active, updated_at = excluded.updated_at, parent_id = excluded.parent_id",
     )
     .bind(entity_id)
     .bind(name)
     .bind(sort_order as i32)
     .bind(active)
     .bind(updated_at)
+    .bind(parent_id)
     .execute(remote)
     .await
     .map_err(|e| e.to_string())?;
@@ -66,8 +68,8 @@ pub(super) async fn pull_categories(local: &SqlitePool, remote: &PgPool) -> Resu
         None => epoch_utc(),
     };
 
-    let rows: Vec<(String, String, i32, bool, DateTime<Utc>)> = sqlx::query_as(
-        "SELECT id::text, name, sort_order, active, updated_at FROM categories WHERE updated_at > $1 ORDER BY updated_at",
+    let rows: Vec<(String, String, i32, bool, DateTime<Utc>, Option<String>)> = sqlx::query_as(
+        "SELECT id::text, name, sort_order, active, updated_at, parent_id::text FROM categories WHERE updated_at > $1 ORDER BY updated_at",
     )
     .bind(since)
     .fetch_all(remote)
@@ -80,7 +82,7 @@ pub(super) async fn pull_categories(local: &SqlitePool, remote: &PgPool) -> Resu
     // so a locally-superseding remote row is still marked as seen and isn't
     // re-pulled forever.
     let mut latest = since;
-    for (id, name, sort_order, active, updated_at) in &rows {
+    for (id, name, sort_order, active, updated_at, parent_id) in &rows {
         if *updated_at > latest {
             latest = *updated_at;
         }
@@ -116,15 +118,16 @@ pub(super) async fn pull_categories(local: &SqlitePool, remote: &PgPool) -> Resu
         }
 
         sqlx::query(
-            "INSERT INTO categories (id, name, sort_order, active, updated_at) VALUES (?, ?, ?, ?, ?)
+            "INSERT INTO categories (id, name, sort_order, active, updated_at, parent_id) VALUES (?, ?, ?, ?, ?, ?)
              ON CONFLICT(id) DO UPDATE SET name = excluded.name, sort_order = excluded.sort_order,
-               active = excluded.active, updated_at = excluded.updated_at",
+               active = excluded.active, updated_at = excluded.updated_at, parent_id = excluded.parent_id",
         )
         .bind(id)
         .bind(name)
         .bind(*sort_order as i64)
         .bind(*active)
         .bind(updated_at.to_rfc3339())
+        .bind(parent_id)
         .execute(local)
         .await
         .map_err(|e| e.to_string())?;

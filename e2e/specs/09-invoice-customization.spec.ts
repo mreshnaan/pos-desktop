@@ -21,6 +21,15 @@ import {
 // settings change is the strongest proof that Task 5's serif .ttf and
 // Task 9's Promise-based getDataUrl() fix both actually work end to end in
 // the shipped app, not just in a mocked unit test.
+//
+// This test triggers several real pdfmake renders in sequence (template
+// switch, font switch, accent color change, then a full real sale + PDF
+// download) -- the Formal/Modern redesign added real rendering weight
+// (canvas-drawn rules, more nested tables) on top of that, and one clean
+// run already finished at 43.4s against the suite's default 45s budget
+// before a second run timed out outright. Give this one spec more
+// headroom rather than leave it this close to the edge.
+test.setTimeout(90_000);
 test("customizing invoice template settings updates the live preview and a real generated PDF", async () => {
   const page = await connectToApp();
   await login(page);

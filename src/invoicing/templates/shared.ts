@@ -6,6 +6,46 @@ export function pdfFontName(fontFamily: InvoicingSettings["fontFamily"]): string
   return fontFamily === "serif" ? "Serif" : "Roboto";
 }
 
+// invoicingSettingsSchema (src/data/schemas.ts) validates accentColor with
+// /^#[0-9a-fA-F]{6}$/, so every caller is guaranteed a 6-digit hex string --
+// no need to handle 3-digit shorthand or named CSS colors here.
+function hexToRgb(hex: string): { r: number; g: number; b: number } {
+  const n = parseInt(hex.slice(1), 16);
+  return { r: (n >> 16) & 255, g: (n >> 8) & 255, b: n & 255 };
+}
+
+function toHex2(n: number): string {
+  return Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+}
+
+// Derives a coordinated palette from the single admin-picked accent color,
+// rather than every template reusing the raw accent hex directly as a fill
+// AND a text color (which breaks readability for light accent picks, e.g.
+// white text on a pale-yellow fill) -- one color in, a readable theme out.
+export interface AccentPalette {
+  accent: string;
+  // A light tint of the accent for table zebra-striping / soft fills --
+  // mixed 88% toward white, so it stays subtle regardless of how saturated
+  // the picked accent is.
+  tint: string;
+  // Black or white, whichever contrasts better against a solid `accent`
+  // fill -- WCAG relative luminance (sRGB, un-gamma-corrected -- close
+  // enough for choosing between two fixed text colors, not for precise
+  // contrast-ratio compliance).
+  onAccent: string;
+}
+
+export function deriveAccentPalette(accentColor: string): AccentPalette {
+  const { r, g, b } = hexToRgb(accentColor);
+  const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
+  const mix = (c: number, amount: number) => c + (255 - c) * amount;
+  return {
+    accent: accentColor,
+    tint: `#${toHex2(mix(r, 0.88))}${toHex2(mix(g, 0.88))}${toHex2(mix(b, 0.88))}`,
+    onAccent: luminance > 0.6 ? "#1a1a1a" : "#ffffff",
+  };
+}
+
 export function accentHeading(color: string, fontSize: number): Style {
   return { fontSize, bold: true, color };
 }
@@ -43,7 +83,9 @@ export function taxBreakdownRow(sale: SaleDoc, show: boolean): TableCell[][] {
   ];
 }
 
-export function cashierLine(cashierName: string | undefined, show: boolean): Content[] {
+// ContentText[] (not the wider Content[]) for the same reason as
+// businessContactLines above -- lets a caller object-spread each element.
+export function cashierLine(cashierName: string | undefined, show: boolean): ContentText[] {
   if (!show || !cashierName) return [];
   return [{ text: `Cashier: ${cashierName}` }];
 }

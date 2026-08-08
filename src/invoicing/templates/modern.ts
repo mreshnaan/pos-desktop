@@ -1,102 +1,147 @@
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
-import { accentHeading, businessContactLines, cashierLine, footerNoteBlock, pdfFontName, taxBreakdownRow } from "./shared";
+import { businessContactLines, cashierLine, deriveAccentPalette, footerNoteBlock, pdfFontName, taxBreakdownRow } from "./shared";
 
-export const modern: InvoiceTemplate = (sale, business, invoicing, cashierName) => ({
+// Redesigned against a supplied reference mockup ("Invoice - Modern.dc.html"):
+// a full-bleed accent-colored header band with the business name and
+// "INVOICE" reversed out in white (replacing the old barely-visible 4px
+// stripe), a Billed-to / Details two-column meta block, a lightly-shaded
+// table with spacer rows between items, and a colored "Total due" bar
+// closing the totals block. The reference's Hours/Rate/Due Date/Terms/PO
+// No./bank-transfer fields don't exist in novapos's data model (retail
+// POS, paid at time of sale) -- renamed to Qty/Price/Total, dropped rather
+// than faked. pdfmake table cells can't have CSS border-radius, so the
+// reference's rounded row corners are approximated as flat shaded rows.
+//
+// The reference uses 'Manrope'; this app only bundles Roboto/PT Serif
+// (invoicing.fontFamily's only two options) -- approximated with Roboto
+// rather than adding a third font family, a bigger, separate decision
+// (font licensing + bundling) than this visual-refresh request asked for.
+export const modern: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
+  const palette = deriveAccentPalette(invoicing.accentColor);
+  return {
   pageSize: "A4",
-  pageMargins: [40, 40, 40, 60],
+  pageMargins: [0, 0, 0, 50],
   content: [
+    { canvas: [{ type: "rect", x: 0, y: 0, w: 595, h: 100, color: invoicing.accentColor }] },
     {
-      canvas: [{ type: "rect", x: 0, y: 0, w: 515, h: 4, color: invoicing.accentColor }],
-    },
-    {
+      absolutePosition: { x: 44, y: 30 },
       columns: [
-        business.logoDataUrl ? { image: business.logoDataUrl, width: 70 } : { text: "" },
-        [
-          { text: business.name, style: "h1", alignment: "left" as const },
-          ...businessContactLines(business, invoicing.showBusinessContact),
-        ],
+        {
+          width: "*",
+          stack: [
+            { text: business.name, fontSize: 16, bold: true, color: palette.onAccent },
+            ...(invoicing.showBusinessContact
+              ? [{
+                  text: businessContactLines(business, true).map((l) => l.text).filter(Boolean).join("  ·  "),
+                  fontSize: 9,
+                  color: palette.onAccent,
+                  opacity: 0.85,
+                  margin: [0, 5, 0, 0] as [number, number, number, number],
+                }]
+              : []),
+          ],
+        },
+        {
+          width: "auto",
+          stack: [
+            { text: "INVOICE", fontSize: 24, bold: true, color: palette.onAccent, alignment: "right" as const },
+            { text: `No. ${sale.invoiceNo}`, fontSize: 9, color: palette.onAccent, opacity: 0.85, alignment: "right" as const, margin: [0, 5, 0, 0] as [number, number, number, number] },
+          ],
+        },
       ],
-      margin: [0, 16, 0, 0],
+      width: 507,
     },
-    { text: "INVOICE", style: "h2", margin: [0, 20, 0, 4] },
     {
+      margin: [44, 30, 44, 0] as [number, number, number, number],
       columns: [
-        [{ text: `No: ${sale.invoiceNo}` }, { text: `Date: ${sale.date.slice(0, 10)}` }],
-        [
-          { text: `Bill to: ${sale.customerName ?? "Walk-in customer"}`, alignment: "right" as const },
-          { text: `Type: ${sale.type}`, alignment: "right" as const },
-        ],
+        {
+          width: "*",
+          stack: [
+            { text: "BILLED TO", fontSize: 8.5, bold: true, color: invoicing.accentColor },
+            { text: sale.customerName ?? "Walk-in customer", fontSize: 10.5, bold: true, margin: [0, 4, 0, 0] as [number, number, number, number] },
+            { text: `Sale type: ${sale.type}`, fontSize: 9, color: "#6a6a6a" },
+          ],
+        },
+        {
+          width: "auto",
+          stack: [
+            { text: "DETAILS", fontSize: 8.5, bold: true, color: invoicing.accentColor, alignment: "right" as const },
+            { text: `Invoice date: ${sale.date.slice(0, 10)}`, fontSize: 9.5, alignment: "right" as const, margin: [0, 4, 0, 0] as [number, number, number, number] },
+          ],
+        },
       ],
-      margin: [0, 0, 0, 12],
     },
     {
+      margin: [44, 18, 44, 0] as [number, number, number, number],
       table: {
-        widths: ["*", 50, 80, 80],
+        widths: ["*", 45, 75, 85],
         headerRows: 1,
         body: [
           [
-            { text: "Item", bold: true },
-            { text: "Qty", bold: true },
-            { text: "Price", bold: true, alignment: "right" as const },
-            { text: "Total", bold: true, alignment: "right" as const },
+            { text: "Description", bold: true, fontSize: 9.5, color: invoicing.accentColor, border: [false, false, false, false] as [boolean, boolean, boolean, boolean] },
+            { text: "Qty", bold: true, fontSize: 9.5, color: invoicing.accentColor, alignment: "right" as const, border: [false, false, false, false] as [boolean, boolean, boolean, boolean] },
+            { text: "Price", bold: true, fontSize: 9.5, color: invoicing.accentColor, alignment: "right" as const, border: [false, false, false, false] as [boolean, boolean, boolean, boolean] },
+            { text: "Total", bold: true, fontSize: 9.5, color: invoicing.accentColor, alignment: "right" as const, border: [false, false, false, false] as [boolean, boolean, boolean, boolean] },
           ],
-          ...sale.lines.map((l) => [
-            l.name,
-            String(l.qty),
-            { text: formatMoney(l.unitPriceCents), alignment: "right" as const },
-            { text: formatMoney(lineTotal(l)), alignment: "right" as const },
+          ...sale.lines.flatMap((l, idx) => [
+            [
+              { text: l.name, margin: [8, 8, 0, 8] as [number, number, number, number], border: [false, false, false, false] as [boolean, boolean, boolean, boolean] },
+              { text: String(l.qty), alignment: "right" as const, margin: [0, 8, 0, 8] as [number, number, number, number], border: [false, false, false, false] as [boolean, boolean, boolean, boolean] },
+              { text: formatMoney(l.unitPriceCents), alignment: "right" as const, margin: [0, 8, 0, 8] as [number, number, number, number], border: [false, false, false, false] as [boolean, boolean, boolean, boolean] },
+              { text: formatMoney(lineTotal(l)), alignment: "right" as const, margin: [0, 8, 8, 8] as [number, number, number, number], border: [false, false, false, false] as [boolean, boolean, boolean, boolean] },
+            ],
+            ...(idx < sale.lines.length - 1
+              ? [[{ text: "", border: [false, false, false, false] as [boolean, boolean, boolean, boolean] }, { text: "", border: [false, false, false, false] as [boolean, boolean, boolean, boolean] }, { text: "", border: [false, false, false, false] as [boolean, boolean, boolean, boolean] }, { text: "", border: [false, false, false, false] as [boolean, boolean, boolean, boolean] }]]
+              : []),
           ]),
         ],
       },
       layout: {
-        fillColor: (row: number) => (row === 0 ? "#f1f5f9" : null),
-        hLineWidth: () => 0.5,
+        fillColor: (row: number) => (row > 0 && row % 2 === 1 ? palette.tint : null),
+        hLineWidth: () => 0,
         vLineWidth: () => 0,
-        hLineColor: () => "#e2e8f0",
       },
     },
     {
+      margin: [44, 16, 44, 0] as [number, number, number, number],
       alignment: "right" as const,
-      margin: [0, 12, 0, 0],
       table: {
-        widths: ["*", 100],
+        widths: ["*", 90],
         body: [
           ["Subtotal", { text: formatMoney(sale.subtotalCents), alignment: "right" as const }],
-          ["Discounts", { text: `-${formatMoney(sale.discountTotalCents)}`, alignment: "right" as const }],
+          ["Discount", { text: `-${formatMoney(sale.discountTotalCents)}`, alignment: "right" as const }],
           ...taxBreakdownRow(sale, invoicing.showTaxBreakdown),
-          [
-            { text: "TOTAL", bold: true },
-            { text: formatMoney(sale.grandTotalCents), bold: true, alignment: "right" as const },
-          ],
           ["Paid", { text: formatMoney(sale.paidCents), alignment: "right" as const }],
           ...(sale.balanceCents > 0
-            ? [
-                [
-                  { text: "Balance due", bold: true },
-                  { text: formatMoney(sale.balanceCents), bold: true, alignment: "right" as const },
-                ],
-              ]
+            ? [[{ text: "Balance due", bold: true }, { text: formatMoney(sale.balanceCents), bold: true, alignment: "right" as const }]]
             : []),
         ],
       },
-      layout: {
-        fillColor: () => "#f8fafc",
-        hLineWidth: () => 0,
-        vLineWidth: () => 0,
-        paddingLeft: () => 8,
-        paddingRight: () => 8,
-        paddingTop: () => 4,
-        paddingBottom: () => 4,
-      },
+      layout: "noBorders",
     },
-    ...cashierLine(cashierName, invoicing.showCashierName),
-    footerNoteBlock(business, invoicing.showFooterNote),
+    {
+      margin: [44, 6, 44, 0] as [number, number, number, number],
+      table: {
+        widths: ["*", 90],
+        body: [[
+          { text: "Total due", bold: true, fontSize: 12, color: palette.onAccent, fillColor: invoicing.accentColor, margin: [10, 8, 0, 8] as [number, number, number, number] },
+          { text: formatMoney(sale.grandTotalCents), bold: true, fontSize: 12, color: palette.onAccent, fillColor: invoicing.accentColor, alignment: "right" as const, margin: [0, 8, 10, 8] as [number, number, number, number] },
+        ]],
+      },
+      layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
+    },
+    ...cashierLine(cashierName, invoicing.showCashierName).map((l) => ({ ...l, fontSize: 8.5, color: "#8a8a8a", margin: [44, 22, 44, 0] as [number, number, number, number] })),
+    {
+      margin: [44, 24, 44, 0] as [number, number, number, number],
+      canvas: [{ type: "line", x1: 0, y1: 0, x2: 507, y2: 0, lineWidth: 0.75, lineColor: "#e0e0e0" }],
+    },
+    {
+      margin: [44, 0, 44, 0] as [number, number, number, number],
+      stack: [footerNoteBlock(business, invoicing.showFooterNote)],
+    },
   ],
-  styles: {
-    h1: accentHeading(invoicing.accentColor, 16),
-    h2: accentHeading(invoicing.accentColor, 20),
-  },
-  defaultStyle: { fontSize: 10, font: pdfFontName(invoicing.fontFamily) },
-});
+  defaultStyle: { fontSize: 10, font: pdfFontName(invoicing.fontFamily), color: "#20232a" },
+  };
+};

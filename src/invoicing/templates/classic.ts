@@ -17,6 +17,7 @@ export const classic: InvoiceTemplate = (sale, business, invoicing, cashierName)
       ],
     },
     { text: "INVOICE", style: "h2", margin: [0, 20, 0, 4] },
+    { canvas: [{ type: "line", x1: 0, y1: 0, x2: 60, y2: 0, lineWidth: 2, lineColor: invoicing.accentColor }], margin: [0, 0, 0, 12] },
     {
       columns: [
         [{ text: `No: ${sale.invoiceNo}` }, { text: `Date: ${sale.date.slice(0, 10)}` }],
@@ -46,7 +47,11 @@ export const classic: InvoiceTemplate = (sale, business, invoicing, cashierName)
           ]),
         ],
       },
-      layout: "lightHorizontalLines",
+      layout: {
+        hLineWidth: (i: number) => (i === 1 ? 1.5 : 0.5),
+        vLineWidth: () => 0,
+        hLineColor: (i: number) => (i === 1 ? invoicing.accentColor : "#e5e5e5"),
+      },
     },
     {
       alignment: "right" as const,
@@ -58,8 +63,8 @@ export const classic: InvoiceTemplate = (sale, business, invoicing, cashierName)
           ["Discounts", { text: `-${formatMoney(sale.discountTotalCents)}`, alignment: "right" as const }],
           ...taxBreakdownRow(sale, invoicing.showTaxBreakdown),
           [
-            { text: "TOTAL", bold: true },
-            { text: formatMoney(sale.grandTotalCents), bold: true, alignment: "right" as const },
+            { text: "TOTAL", bold: true, color: invoicing.accentColor },
+            { text: formatMoney(sale.grandTotalCents), bold: true, color: invoicing.accentColor, alignment: "right" as const },
           ],
           ["Paid", { text: formatMoney(sale.paidCents), alignment: "right" as const }],
           ...(sale.balanceCents > 0

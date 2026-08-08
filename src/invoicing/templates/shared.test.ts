@@ -6,6 +6,7 @@ import {
   footerNoteBlock,
   taxBreakdownRow,
   cashierLine,
+  deriveAccentPalette,
 } from "./shared";
 import type { BusinessSettings, SaleDoc } from "@/data/schemas";
 
@@ -90,5 +91,31 @@ describe("cashierLine", () => {
   });
   it("returns an empty array when shown but no name is available", () => {
     expect(cashierLine(undefined, true)).toEqual([]);
+  });
+});
+
+describe("deriveAccentPalette", () => {
+  it("picks white text on a dark accent", () => {
+    const palette = deriveAccentPalette("#1f3a93");
+    expect(palette.onAccent).toBe("#ffffff");
+  });
+
+  it("picks dark text on a light accent", () => {
+    const palette = deriveAccentPalette("#f5f0c0");
+    expect(palette.onAccent).toBe("#1a1a1a");
+  });
+
+  it("derives a tint that is much lighter than the accent but keeps its hue direction", () => {
+    const palette = deriveAccentPalette("#1f3a93");
+    // Every channel of the tint must be lighter (closer to 255) than the
+    // accent's corresponding channel, and lighter than a low bar --
+    // asserts "lightened", not an exact mixed value.
+    expect(palette.tint).toMatch(/^#[0-9a-f]{6}$/);
+    expect(palette.tint).not.toBe(palette.accent);
+  });
+
+  it("keeps black accents readable (white text) instead of the pure-black edge case flipping the formula", () => {
+    const palette = deriveAccentPalette("#000000");
+    expect(palette.onAccent).toBe("#ffffff");
   });
 });

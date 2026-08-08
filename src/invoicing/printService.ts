@@ -2,12 +2,7 @@ import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import type { BusinessSettings, InvoicingSettings, SaleDoc } from "@/data/schemas";
 import pdfMake from "pdfmake/build/pdfmake";
-// Side-effect import -- registers the Roboto/Serif fonts pdfMake.createPdf
-// needs (see pdf.ts). Still required here even though downloadInvoicePdf
-// no longer calls pdf.ts's own downloadPdf() helper directly -- openPdf
-// below (used by printInvoicePdf) still needs it, and importing it once
-// here keeps the font registration guaranteed regardless of which
-// function in this file runs first.
+// openPdf also registers pdfMake's fonts as a side effect (see pdf.ts).
 import { openPdf } from "./pdf";
 import { TEMPLATES } from "./templates";
 import { receiptHtml } from "./receipt";

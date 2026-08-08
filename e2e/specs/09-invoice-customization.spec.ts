@@ -117,26 +117,14 @@ test("customizing invoice template settings updates the live preview and a real 
   await expect(page.getByRole("dialog")).toBeVisible({ timeout: 15_000 });
   const invoiceNo = await page.getByRole("dialog").getByRole("heading", { name: /^INV-/ }).innerText();
 
-  // Download the real A4 invoice PDF -- the Formal template, Serif font,
-  // custom accent color, and showCashierName=true setting saved above all
-  // flow through this exact real invoke -> pdfmake -> save_bytes_to_downloads
-  // path (printService.ts's downloadInvoicePdf). That native command writes
-  // straight to the OS Downloads folder via Rust's std::fs::write -- it does
-  // NOT go through WebView2's browser download mechanism at all (no <a
-  // download>, no navigation), so there is no Playwright "download" event to
-  // wait for here, unlike before this fix. The real proof this wiring works
-  // is the file itself landing in the real Downloads folder under the real
-  // invoice number -- which is exactly the blind spot (silently saved files
-  // with a random UUID name instead of the real invoice number) this whole
-  // fix closes.
+  // save_bytes_to_downloads writes straight to disk via Rust, so there's no
+  // Playwright "download" event -- assert against the real Downloads file
+  // instead, which is the exact spot the old UUID-filename bug hid in.
   const realDownloadsDir = path.join(os.homedir(), "Downloads");
   const realPath = path.join(realDownloadsDir, `${invoiceNo}.pdf`);
-  rmSync(realPath, { force: true }); // in case a previous failed run left one behind
+  rmSync(realPath, { force: true }); // leftover from a previous failed run
 
   await page.getByRole("button", { name: "A4 Invoice (PDF)" }).click();
-  // printService.ts's downloadInvoicePdf toasts the saved path on success --
-  // confirms the frontend believes the save succeeded before we go check the
-  // filesystem for it.
   await expect(page.getByText(`Saved ${realPath}`)).toBeVisible({ timeout: 10_000 });
 
   await expect(async () => {

@@ -105,13 +105,15 @@ describe("deriveAccentPalette", () => {
     expect(palette.onAccent).toBe("#1a1a1a");
   });
 
-  it("derives a tint that is much lighter than the accent but keeps its hue direction", () => {
-    const palette = deriveAccentPalette("#1f3a93");
-    // Every channel of the tint must be lighter (closer to 255) than the
-    // accent's corresponding channel, and lighter than a low bar --
-    // asserts "lightened", not an exact mixed value.
+  it("derives a tint whose every channel is lighter than the accent's corresponding channel", () => {
+    const accent = "#1f3a93";
+    const palette = deriveAccentPalette(accent);
     expect(palette.tint).toMatch(/^#[0-9a-f]{6}$/);
-    expect(palette.tint).not.toBe(palette.accent);
+    for (let i = 0; i < 3; i++) {
+      const accentChannel = parseInt(accent.slice(1 + i * 2, 3 + i * 2), 16);
+      const tintChannel = parseInt(palette.tint.slice(1 + i * 2, 3 + i * 2), 16);
+      expect(tintChannel).toBeGreaterThan(accentChannel);
+    }
   });
 
   it("keeps black accents readable (white text) instead of the pure-black edge case flipping the formula", () => {

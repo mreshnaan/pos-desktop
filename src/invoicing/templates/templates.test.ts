@@ -59,5 +59,11 @@ describe("invoice templates", () => {
       const def = JSON.stringify(tpl(sale, { name: "Nova Mart" }, invoicing, undefined));
       expect(def).toContain("#ff5500");
     });
+
+    it(`${name} renders the business logo when set`, () => {
+      const business = { name: "Nova Mart", logoDataUrl: "data:image/png;base64,FAKE_LOGO_BYTES" };
+      const def = JSON.stringify(tpl(sale, business, DEFAULT_INVOICING, undefined));
+      expect(def).toContain("FAKE_LOGO_BYTES");
+    });
   }
 });

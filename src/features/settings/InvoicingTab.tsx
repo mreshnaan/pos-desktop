@@ -1,5 +1,5 @@
 import { useEffect, useState } from "react";
-import { useForm, Controller } from "react-hook-form";
+import { useForm, useWatch, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { settingsRepo } from "@/data/repositories/settings";
@@ -25,8 +25,8 @@ import { InvoicePreview } from "./InvoicePreview";
 
 const TEMPLATE_DESCRIPTIONS: Record<InvoicingSettings["template"], string> = {
   classic: "Simple, compact layout — best for narrow thermal receipt printers.",
-  modern: "Wider layout with a logo header — best for A4/letter printing.",
-  formal: "Bordered header, accent-colored table, and a signature area — best for formal/business invoices.",
+  modern: "Colored header band with a logo — best for A4/letter printing.",
+  formal: "Letterhead, a ruled invoice banner, and a signature area — best for formal/business invoices.",
 };
 
 // Fixed set of theme swatches -- no freeform color picker. Each color is
@@ -55,9 +55,25 @@ export function InvoicingTab() {
     values: settings,
   });
 
-  const taxEnabled = form.watch("taxEnabled");
-  const template = form.watch("template");
-  const liveInvoicing = form.watch();
+  // A single useWatch call for the whole form (not form.watch(), which is
+  // a plain non-reactive read at render time, not a subscription -- during
+  // rapid Controller-driven updates it can return a transitional/stale
+  // snapshot for one render, which this branch's own e2e debugging
+  // observed directly). taxEnabled/template are derived from this same
+  // result rather than each having their own separate useWatch(...,
+  // { name }) call on the same control, avoiding redundant subscriptions
+  // for values already present in the full-object watch.
+  //
+  // useWatch's no-name overload types its return as DeepPartial (it can't
+  // statically know every field is always populated, even though this
+  // form's `values: settings` guarantees a full InvoicingSettings in
+  // practice) -- merge over the real defaults rather than asserting the
+  // type away, so a genuinely-missing field can never reach InvoicePreview
+  // as `undefined`.
+  const liveInvoicingPartial = useWatch({ control: form.control });
+  const liveInvoicing: InvoicingSettings = { ...DEFAULT_INVOICING, ...liveInvoicingPartial };
+  const taxEnabled = liveInvoicing.taxEnabled;
+  const template = liveInvoicing.template;
 
   async function onSubmit(data: InvoicingSettings) {
     // The tax rate input stays disabled-but-registered while tax is off, so its last-typed

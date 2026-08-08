@@ -15,7 +15,9 @@ function hexToRgb(hex: string): { r: number; g: number; b: number } {
 }
 
 function toHex2(n: number): string {
-  return Math.max(0, Math.min(255, Math.round(n))).toString(16).padStart(2, "0");
+  return Math.max(0, Math.min(255, Math.round(n)))
+    .toString(16)
+    .padStart(2, "0");
 }
 
 // Derives a coordinated palette from the single admin-picked accent color,
@@ -23,15 +25,15 @@ function toHex2(n: number): string {
 // AND a text color (which breaks readability for light accent picks, e.g.
 // white text on a pale-yellow fill) -- one color in, a readable theme out.
 export interface AccentPalette {
-  accent: string;
   // A light tint of the accent for table zebra-striping / soft fills --
   // mixed 88% toward white, so it stays subtle regardless of how saturated
   // the picked accent is.
   tint: string;
   // Black or white, whichever contrasts better against a solid `accent`
-  // fill -- WCAG relative luminance (sRGB, un-gamma-corrected -- close
+  // fill -- perceived-brightness luminance (ITU-R BT.601 coefficients,
+  // 0.299/0.587/0.114, not WCAG's 0.2126/0.7152/0.0722 formula), close
   // enough for choosing between two fixed text colors, not for precise
-  // contrast-ratio compliance).
+  // WCAG contrast-ratio compliance.
   onAccent: string;
 }
 
@@ -40,7 +42,6 @@ export function deriveAccentPalette(accentColor: string): AccentPalette {
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
   const mix = (c: number, amount: number) => c + (255 - c) * amount;
   return {
-    accent: accentColor,
     tint: `#${toHex2(mix(r, 0.88))}${toHex2(mix(g, 0.88))}${toHex2(mix(b, 0.88))}`,
     onAccent: luminance > 0.6 ? "#1a1a1a" : "#ffffff",
   };

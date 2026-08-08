@@ -25,6 +25,15 @@ export function InvoicePreview({
   const debounced = useDebounced(invoicing, 300);
 
   useEffect(() => {
+    // Each render is a real async pdfmake call with no fixed duration --
+    // an older request can resolve after a newer one if the newer render
+    // happens to be slower (a heavier template, an embedded logo image,
+    // etc.), and without this guard its stale result would silently
+    // overwrite the correct, already-displayed newer preview. `cancelled`
+    // is this specific effect run's own closure variable, flipped by its
+    // cleanup function the moment a newer run starts -- the standard React
+    // pattern for discarding out-of-order async results.
+    let cancelled = false;
     setFailed(false);
     try {
       const def = TEMPLATES[debounced.template](SAMPLE_SALE, business, debounced, SAMPLE_CASHIER_NAME);
@@ -34,11 +43,18 @@ export function InvoicePreview({
       // on the same version mismatch for addVirtualFileSystem/addFonts.
       pdfDoc
         .getDataUrl()
-        .then((url: string) => setDataUrl(url))
-        .catch(() => setFailed(true));
+        .then((url: string) => {
+          if (!cancelled) setDataUrl(url);
+        })
+        .catch(() => {
+          if (!cancelled) setFailed(true);
+        });
     } catch {
       setFailed(true);
     }
+    return () => {
+      cancelled = true;
+    };
   }, [debounced, business]);
 
   if (failed) {

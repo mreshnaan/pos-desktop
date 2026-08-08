@@ -53,14 +53,27 @@ test("customizing invoice template settings updates the live preview and a real 
   // Switch to Formal and confirm the preview actually regenerates (not
   // just that the control's own state changed) -- the debounced effect
   // must fire and produce a genuinely different data URL.
+  //
+  // 20s (not the original 10s): the Formal/Modern redesign added real
+  // per-render weight (canvas-drawn rules, logo image embedding, more
+  // nested tables), which measurably slowed each real pdfmake render this
+  // preview triggers -- this specific check reproducibly failed at 10s
+  // even in an isolated (no concurrent load) rerun.
   await comboboxes.nth(0).click();
   await page.getByRole("option", { name: "Formal" }).click();
   await expect(async () => {
     const src = await preview.getAttribute("src");
     expect(src).not.toBe(initialSrc);
     expect(src).toMatch(/^data:application\/pdf/);
-  }).toPass({ timeout: 10_000, intervals: [500] });
+  }).toPass({ timeout: 20_000, intervals: [500] });
   const formalSrc = await preview.getAttribute("src");
+  // The preview is debounced 300ms (InvoicePreview.tsx) -- the toPass above
+  // only proves a render landed *eventually*, not that the debounce timer
+  // has fully quiesced. Without this pause, the very next UI change below
+  // can land close enough to this one that both get coalesced into a
+  // single debounced render, which then makes the *next* toPass block wait
+  // for a change that already happened and will never happen again.
+  await page.waitForTimeout(400);
 
   // Switch font to Serif -- this specifically exercises the bundled
   // PTSerif-Regular.ttf font file (Task 5) actually embedding correctly in
@@ -74,7 +87,7 @@ test("customizing invoice template settings updates the live preview and a real 
     const src = await preview.getAttribute("src");
     expect(src).not.toBe(formalSrc);
     expect(src).toMatch(/^data:application\/pdf/);
-  }).toPass({ timeout: 10_000, intervals: [500] });
+  }).toPass({ timeout: 20_000, intervals: [500] });
 
   // Accent color: preset theme swatches (role="radio"), not a freeform
   // color input -- click a named preset instead of filling a value.
@@ -161,7 +174,7 @@ test("customizing invoice template settings updates the live preview and a real 
   await expect(page.getByRole("dialog")).not.toBeVisible({ timeout: 5_000 });
 
   // Restore Invoicing settings to defaults so no later spec (or a human
-  // re-running this suite) sees a customized Formal/Serif/orange invoice
+  // re-running this suite) sees a customized Formal/Serif/Theme-5 invoice
   // config left over from this test -- same cleanup discipline as
   // removeCategory/removeProduct below.
   await navigateTo(page, "Settings");

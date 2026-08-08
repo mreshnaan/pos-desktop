@@ -4,7 +4,7 @@ use sqlx::SqlitePool;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 use crate::auth::{require_admin, SessionState};
 
 const KEEP_BACKUPS: usize = 30;
@@ -41,12 +41,10 @@ impl std::fmt::Display for RestoreError {
 // `AppHandle` so they're testable with `tempfile::tempdir()`; the
 // `#[tauri::command]` wrappers resolve the real paths and delegate.
 
-fn app_backup_dir(app_handle: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app_handle
-        .path()
-        .app_data_dir()
+fn app_backup_dir(_app_handle: &AppHandle) -> Result<PathBuf, String> {
+    let dir = crate::db::data_dir()
         .map_err(|e| e.to_string())?
-        .join("backups");
+        .join(crate::branding::BACKUP_DIR_NAME);
     ensure_dir(&dir)?;
     Ok(dir)
 }
@@ -328,9 +326,7 @@ pub async fn restore_backup(
 ) -> Result<(), String> {
     require_admin(session.0.lock().unwrap().as_ref())?;
     let dir = app_backup_dir(&app_handle)?;
-    let db_path = app_handle
-        .path()
-        .app_data_dir()
+    let db_path = crate::db::data_dir()
         .map_err(|e| e.to_string())?
         .join(crate::branding::DB_FILENAME);
     // State can't be moved out, but SqlitePool is a cheap Arc handle to clone.

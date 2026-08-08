@@ -59,30 +59,40 @@ function killByExePath(exePath: string) {
   }
 }
 
-// tauri.e2e.conf.json's isolated bundle id keeps this from ever touching the
-// real dev app's local SQLite file / AppData folder.
-//
 // Called right after killTree() kills the app process -- on Windows,
 // taskkill /F can return before the OS has fully released the process's
 // open file handles (e.g. novapos.sqlite, WebView2's BrowserMetrics file),
 // so an immediate rmSync can fail with EBUSY/EPERM. Retry with backoff
 // instead of failing the whole run over a transient lock.
-async function wipeE2eAppData(): Promise<void> {
+async function rmDirWithRetry(dir: string): Promise<void> {
+  if (!existsSync(dir)) return;
+  for (let attempt = 1; attempt <= 5; attempt++) {
+    try {
+      rmSync(dir, { recursive: true, force: true });
+      break;
+    } catch (e) {
+      if (attempt === 5) throw e;
+      await new Promise((r) => setTimeout(r, 200 * attempt));
+    }
+  }
+}
+
+// The app's business data (sqlite db, backups) now lives next to its own
+// executable (db::data_dir()), not AppData -- but WebView2 itself still
+// keeps its own browser profile (cookies, localStorage, IndexedDB,
+// EBWebView) under AppData/LocalAppData, keyed by the bundle identifier,
+// independent of db::data_dir(). Leaving that behind would let one run's
+// frontend session state (e.g. still being on whatever page/dialog was open
+// when the app last closed) bleed into the next run's fresh app launch --
+// wipe both locations so each e2e run starts from a truly clean slate.
+async function wipeE2eAppData(exePath: string): Promise<void> {
+  await rmDirWithRetry(path.join(path.dirname(exePath), "data"));
+
   const roaming = process.env.APPDATA;
   const local = process.env.LOCALAPPDATA;
   for (const base of [roaming, local]) {
     if (!base) continue;
-    const dir = path.join(base, "com.novapos.desktop.e2e");
-    if (!existsSync(dir)) continue;
-    for (let attempt = 1; attempt <= 5; attempt++) {
-      try {
-        rmSync(dir, { recursive: true, force: true });
-        break;
-      } catch (e) {
-        if (attempt === 5) throw e;
-        await new Promise((r) => setTimeout(r, 200 * attempt));
-      }
-    }
+    await rmDirWithRetry(path.join(base, "com.novapos.desktop.e2e"));
   }
 }
 
@@ -118,7 +128,7 @@ export default async function globalSetup() {
 
   // 2. Build a debug Tauri binary under the isolated e2e identifier.
   //    --no-bundle: e2e only needs the raw .exe, not installer packaging.
-  await wipeE2eAppData();
+  await wipeE2eAppData(exePath);
   execFileSync(
     "npm",
     ["run", "tauri", "--", "build", "--debug", "--no-bundle", "--config", "src-tauri/tauri.e2e.conf.json"],
@@ -144,6 +154,6 @@ export default async function globalSetup() {
   return async function globalTeardown() {
     killTree(appProcess.pid);
     killByExePath(exePath);
-    await wipeE2eAppData();
+    await wipeE2eAppData(exePath);
   };
 }

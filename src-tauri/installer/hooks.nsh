@@ -17,13 +17,36 @@
   CreateDirectory "$INSTDIR\data"
   nsExec::ExecToLog 'icacls "$INSTDIR\data" /grant *S-1-5-32-545:(OI)(CI)M /T'
   Pop $0
+  ${If} $0 != 0
+    DetailPrint "Warning: icacls failed to grant Users write access to $INSTDIR\data (exit $0) -- the app may fail to start unelevated."
+  ${EndIf}
 !macroend
 
-; Pre-uninstall: ask before deleting local data. Defaults to "No" (data
-; survives uninstall) via MB_DEFBUTTON2 -- matches the app's other backup
-; safety defaults (e.g. the restore-confirmation dialog defaults to
-; Cancel-focused, not Confirm-focused).
+; Pre-uninstall: extend Tauri's own built-in "Delete app data" checkbox
+; (un.ConfirmShow/un.ConfirmLeave, part of the stock Tauri NSIS template --
+; NOT something this hook creates) to also cover this app's relocated
+; data/ folder. That checkbox already exists, is already unchecked by
+; default (data survives uninstall unless explicitly opted into deletion,
+; matching the app's other backup safety defaults), and already sets
+; $DeleteAppDataCheckboxState before Section Uninstall runs -- reusing it
+; means there's exactly one "delete my data" control in the uninstaller,
+; not two, and it correctly covers this app's actual data location.
+;
+; $UpdateMode <> 1 guards against Tauri's own reinstall-over-existing-
+; install flow (PageLeaveReinstall), which silently re-runs the existing
+; uninstaller mid-upgrade -- without this guard, routine upgrades would
+; delete the live production database whenever that checkbox happened to
+; be checked from a previous run.
+;
+; An earlier version of this hook used a standalone MessageBox instead,
+; but that had two real problems this version fixes: (1) it had no /SD
+; default answer, so silent/unattended uninstalls (/S) had no defined
+; behavior -- confirmed empirically, two identical automated /S trials
+; disagreed on whether data was deleted; (2) it fired unconditionally,
+; including during upgrades, with no $UpdateMode guard.
 !macro NSIS_HOOK_PREUNINSTALL
-  MessageBox MB_YESNO|MB_DEFBUTTON2 "Also delete all $(^Name) data (database and backups)? This cannot be undone." IDNO +2
-  RMDir /r "$INSTDIR\data"
+  ${If} $DeleteAppDataCheckboxState = 1
+  ${AndIf} $UpdateMode <> 1
+    RMDir /r "$INSTDIR\data"
+  ${EndIf}
 !macroend

@@ -18,6 +18,18 @@ import { connectToApp, login, navigateTo, createCategory, removeCategory } from 
 // actual data-integrity invariant this test asserts, not "restore brings
 // back everything it captured" (which would be true only for local writes
 // that were never pushed to Postgres at all).
+// The local db/backups now live under target/debug/data (Task 2 of
+// docs/superpowers/plans/2026-08-08-self-contained-install-and-branding.md),
+// inside Cargo's build output tree rather than a small, dedicated AppData
+// folder. On a disk-space-constrained dev machine (see
+// docs/.../project_rust_build_environment.md) this measurably slows real
+// file I/O here -- 0/5 runs of this spec passed within the default 45s
+// budget after that change, vs a clean pass at the old location, even
+// though the actual backup/restore code path is otherwise unchanged and
+// covered by a passing unit test. Give this one spec (the heaviest real
+// disk I/O of the suite: a real VACUUM INTO, a real file-swap restore, and
+// a real process restart) more headroom than the suite default.
+test.setTimeout(90_000);
 test("an admin can back up the database and then restore from that backup", async () => {
   const page = await connectToApp();
   await login(page);
@@ -55,7 +67,7 @@ test("an admin can back up the database and then restore from that backup", asyn
       await expect(dialog).not.toBeVisible();
       throw new Error("outbox not yet drained");
     }
-  }).toPass({ timeout: 20_000, intervals: [1_000] });
+  }).toPass({ timeout: 40_000, intervals: [1_000] });
 
   await page.getByRole("button", { name: "Confirm restore" }).click();
 

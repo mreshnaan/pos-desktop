@@ -251,7 +251,8 @@ async fn restore_succeeds_even_if_pruning_old_backups_fails() {
     // directory fails, simulating e.g. a Windows AV/indexer lock on some
     // unrelated old backup file.
     for i in 0..KEEP_BACKUPS {
-        std::fs::create_dir(backup_dir.path().join(format!("novapos-backup-0000{i:02}-000000.sqlite"))).unwrap();
+        let name = format!("{}-backup-0000{i:02}-000000.sqlite", crate::branding::APP_SHORT_NAME);
+        std::fs::create_dir(backup_dir.path().join(name)).unwrap();
     }
 
     let result = do_restore_backup(live_pool, backup_dir.path(), &db_path, &info.filename).await;

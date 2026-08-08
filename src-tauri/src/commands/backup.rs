@@ -71,16 +71,17 @@ fn restart_app() {
     std::process::exit(0);
 }
 
-// Both "novapos-backup-{timestamp}.sqlite" and "pre-restore-{timestamp}.sqlite"
-// filenames embed the exact creation instant already (see do_backup_now /
-// do_restore_backup's safety-snapshot naming) -- parsing it from the
-// filename is more portable than filesystem metadata.created() (which is
-// unsupported on some platforms/filesystems) and keeps this self-consistent
-// with how do_backup_now already reports created_at via Utc::now().
+// Both "{APP_SHORT_NAME}-backup-{timestamp}.sqlite" and
+// "pre-restore-{timestamp}.sqlite" filenames embed the exact creation
+// instant already (see do_backup_now / do_restore_backup's safety-snapshot
+// naming) -- parsing it from the filename is more portable than filesystem
+// metadata.created() (which is unsupported on some platforms/filesystems)
+// and keeps this self-consistent with how do_backup_now already reports
+// created_at via Utc::now().
 fn parse_timestamp_from_filename(filename: &str) -> Option<chrono::DateTime<Utc>> {
     let stem = filename.strip_suffix(".sqlite")?;
     let ts_str = stem
-        .strip_prefix("novapos-backup-")
+        .strip_prefix(&format!("{}-backup-", crate::branding::APP_SHORT_NAME))
         .or_else(|| stem.strip_prefix("pre-restore-"))?;
     let naive = chrono::NaiveDateTime::parse_from_str(ts_str, "%Y%m%d-%H%M%S%.f").ok()?;
     Some(naive.and_utc())

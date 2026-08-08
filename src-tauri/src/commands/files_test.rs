@@ -46,3 +46,13 @@ fn save_creates_the_directory_if_it_doesnt_exist() {
 
     assert!(path.exists());
 }
+
+#[test]
+fn save_ignores_directory_components_in_the_filename() {
+    let dir = tempdir().unwrap();
+
+    let path = do_save_bytes_to_downloads(dir.path(), b"data", "../../evil.pdf").unwrap();
+
+    assert_eq!(path, dir.path().join("evil.pdf"));
+    assert!(path.starts_with(dir.path()));
+}

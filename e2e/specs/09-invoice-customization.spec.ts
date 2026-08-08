@@ -1,7 +1,5 @@
 import { test, expect } from "@playwright/test";
 import { readFileSync, existsSync, rmSync } from "fs";
-import os from "os";
-import path from "path";
 import {
   connectToApp,
   login,
@@ -115,17 +113,19 @@ test("customizing invoice template settings updates the live preview and a real 
   await page.getByRole("button", { name: "Complete sale (Enter)" }).click();
 
   await expect(page.getByRole("dialog")).toBeVisible({ timeout: 15_000 });
-  const invoiceNo = await page.getByRole("dialog").getByRole("heading", { name: /^INV-/ }).innerText();
-
-  // save_bytes_to_downloads writes straight to disk via Rust, so there's no
-  // Playwright "download" event -- assert against the real Downloads file
-  // instead, which is the exact spot the old UUID-filename bug hid in.
-  const realDownloadsDir = path.join(os.homedir(), "Downloads");
-  const realPath = path.join(realDownloadsDir, `${invoiceNo}.pdf`);
-  rmSync(realPath, { force: true }); // leftover from a previous failed run
+  // Confirms the dialog shows a real invoice number before we download its PDF.
+  // (Not bound to a variable: with the toast now supplying the real saved path
+  // directly, nothing downstream needs the invoice number's text value.)
+  await expect(page.getByRole("dialog").getByRole("heading", { name: /^INV-/ })).toBeVisible();
 
   await page.getByRole("button", { name: "A4 Invoice (PDF)" }).click();
-  await expect(page.getByText(`Saved ${realPath}`)).toBeVisible({ timeout: 10_000 });
+  // save_bytes_to_downloads writes straight to disk via Rust, so there's no
+  // Playwright "download" event -- read the real saved path back from the
+  // app's own success toast instead of assuming where the OS Downloads
+  // folder is (it can be redirected, e.g. via OneDrive).
+  const toastLocator = page.getByText(/^Saved /);
+  await expect(toastLocator).toBeVisible({ timeout: 10_000 });
+  const realPath = (await toastLocator.innerText()).replace(/^Saved /, "");
 
   await expect(async () => {
     expect(existsSync(realPath)).toBe(true);

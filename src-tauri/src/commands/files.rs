@@ -6,11 +6,15 @@ use tauri::{AppHandle, Manager};
 pub(crate) fn do_save_bytes_to_downloads(dir: &Path, bytes: &[u8], filename: &str) -> std::io::Result<PathBuf> {
     std::fs::create_dir_all(dir)?;
 
-    let path = Path::new(filename);
-    let stem = path.file_stem().and_then(|s| s.to_str()).unwrap_or("file");
-    let ext = path.extension().and_then(|s| s.to_str()).unwrap_or("pdf");
+    let safe_name = Path::new(filename)
+        .file_name()
+        .and_then(|s| s.to_str())
+        .unwrap_or("file.pdf");
+    let name_path = Path::new(safe_name);
+    let stem = name_path.file_stem().and_then(|s| s.to_str()).unwrap_or("file");
+    let ext = name_path.extension().and_then(|s| s.to_str()).unwrap_or("pdf");
 
-    let mut candidate = dir.join(filename);
+    let mut candidate = dir.join(safe_name);
     let mut n = 1;
     while candidate.exists() {
         candidate = dir.join(format!("{stem} ({n}).{ext}"));

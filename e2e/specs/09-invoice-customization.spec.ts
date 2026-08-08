@@ -76,9 +76,9 @@ test("customizing invoice template settings updates the live preview and a real 
     expect(src).toMatch(/^data:application\/pdf/);
   }).toPass({ timeout: 10_000, intervals: [500] });
 
-  // Accent color: native <input type="color">, changed via fill() (fireEvent
-  // "change" semantics) since Playwright has no color-picker interaction.
-  await page.locator("#invAccentColor").fill("#ff5500");
+  // Accent color: preset theme swatches (role="radio"), not a freeform
+  // color input -- click a named preset instead of filling a value.
+  await page.getByRole("radio", { name: "Theme 5" }).click();
 
   // Toggle a field-visibility switch on (it loads unchecked -- showCashierName
   // defaults to false, unlike the other three show* flags, since no template
@@ -170,7 +170,7 @@ test("customizing invoice template settings updates the live preview and a real 
   await page.getByRole("option", { name: "Classic" }).click();
   await page.getByRole("combobox").nth(1).click();
   await page.getByRole("option", { name: "Sans-serif" }).click();
-  await page.locator("#invAccentColor").fill("#000000");
+  await page.getByRole("radio", { name: "Default" }).click();
   // Second click restores the default false (it was toggled true above).
   await page.locator("#invShowCashierName").click();
   await page.getByRole("button", { name: "Save" }).click();

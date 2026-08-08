@@ -29,6 +29,21 @@ const TEMPLATE_DESCRIPTIONS: Record<InvoicingSettings["template"], string> = {
   formal: "Bordered header, accent-colored table, and a signature area — best for formal/business invoices.",
 };
 
+// Fixed set of theme swatches -- no freeform color picker. Each color is
+// mid-to-dark and saturated, so it reads cleanly on Classic/Formal's white
+// backgrounds and (via deriveAccentPalette in shared.ts) never produces
+// unreadable text on Modern's colored fills. "Default" is
+// DEFAULT_INVOICING.accentColor itself, so it doubles as "reset to what a
+// fresh install looks like."
+const THEME_PRESETS: { name: string; color: string }[] = [
+  { name: "Default", color: DEFAULT_INVOICING.accentColor },
+  { name: "Theme 1", color: "#1f3a93" },
+  { name: "Theme 2", color: "#1e7145" },
+  { name: "Theme 3", color: "#7a2048" },
+  { name: "Theme 4", color: "#374151" },
+  { name: "Theme 5", color: "#c0392b" },
+];
+
 export function InvoicingTab() {
   const [settings, setSettings] = useState<InvoicingSettings>(DEFAULT_INVOICING);
   useEffect(() => settingsRepo.watchInvoicing(setSettings), []);
@@ -115,18 +130,32 @@ export function InvoicingTab() {
         )}
       </div>
       <div>
-        <Label htmlFor="invAccentColor">Accent color</Label>
+        <Label id="invAccentColorLabel">Theme</Label>
         <Controller
           name="accentColor"
           control={form.control}
           render={({ field }) => (
-            <input
-              id="invAccentColor"
-              type="color"
-              value={field.value}
-              onChange={(e) => field.onChange(e.target.value)}
-              className="h-9 w-16 rounded border"
-            />
+            <div role="radiogroup" aria-labelledby="invAccentColorLabel" className="mt-1 flex flex-wrap gap-3">
+              {THEME_PRESETS.map((preset) => (
+                <button
+                  key={preset.name}
+                  type="button"
+                  role="radio"
+                  aria-checked={field.value === preset.color}
+                  title={preset.name}
+                  onClick={() => field.onChange(preset.color)}
+                  className={`flex flex-col items-center gap-1 rounded-md border p-2 text-xs ${
+                    field.value === preset.color ? "border-foreground ring-2 ring-foreground ring-offset-1" : "border-transparent"
+                  }`}
+                >
+                  <span
+                    className="h-8 w-8 rounded-full border"
+                    style={{ backgroundColor: preset.color }}
+                  />
+                  {preset.name}
+                </button>
+              ))}
+            </div>
           )}
         />
       </div>

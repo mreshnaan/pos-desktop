@@ -1,9 +1,11 @@
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
-import { accentHeading, businessContactLines, cashierLine, footerNoteBlock, pdfFontName, taxBreakdownRow } from "./shared";
+import { accentHeading, businessContactLines, cashierLine, deriveAccentPalette, footerNoteBlock, pdfFontName, taxBreakdownRow } from "./shared";
 
-export const classic: InvoiceTemplate = (sale, business, invoicing, cashierName) => ({
+export const classic: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
+  const palette = deriveAccentPalette(invoicing.accentColor);
+  return {
   pageSize: "A4",
   pageMargins: [40, 40, 40, 60],
   content: [
@@ -34,10 +36,10 @@ export const classic: InvoiceTemplate = (sale, business, invoicing, cashierName)
         headerRows: 1,
         body: [
           [
-            { text: "Item", bold: true },
-            { text: "Qty", bold: true },
-            { text: "Price", bold: true, alignment: "right" as const },
-            { text: "Total", bold: true, alignment: "right" as const },
+            { text: "Item", bold: true, fillColor: palette.tint },
+            { text: "Qty", bold: true, fillColor: palette.tint },
+            { text: "Price", bold: true, alignment: "right" as const, fillColor: palette.tint },
+            { text: "Total", bold: true, alignment: "right" as const, fillColor: palette.tint },
           ],
           ...sale.lines.map((l) => [
             l.name,
@@ -51,6 +53,8 @@ export const classic: InvoiceTemplate = (sale, business, invoicing, cashierName)
         hLineWidth: (i: number) => (i === 1 ? 1.5 : 0.5),
         vLineWidth: () => 0,
         hLineColor: (i: number) => (i === 1 ? invoicing.accentColor : "#e5e5e5"),
+        paddingTop: () => 5,
+        paddingBottom: () => 5,
       },
     },
     {
@@ -63,8 +67,8 @@ export const classic: InvoiceTemplate = (sale, business, invoicing, cashierName)
           ["Discounts", { text: `-${formatMoney(sale.discountTotalCents)}`, alignment: "right" as const }],
           ...taxBreakdownRow(sale, invoicing.showTaxBreakdown),
           [
-            { text: "TOTAL", bold: true, color: invoicing.accentColor },
-            { text: formatMoney(sale.grandTotalCents), bold: true, color: invoicing.accentColor, alignment: "right" as const },
+            { text: "TOTAL", bold: true, color: invoicing.accentColor, fillColor: palette.tint },
+            { text: formatMoney(sale.grandTotalCents), bold: true, color: invoicing.accentColor, alignment: "right" as const, fillColor: palette.tint },
           ],
           ["Paid", { text: formatMoney(sale.paidCents), alignment: "right" as const }],
           ...(sale.balanceCents > 0
@@ -77,7 +81,7 @@ export const classic: InvoiceTemplate = (sale, business, invoicing, cashierName)
             : []),
         ],
       },
-      layout: "noBorders",
+      layout: { hLineWidth: () => 0, vLineWidth: () => 0, paddingLeft: () => 6, paddingRight: () => 6, paddingTop: () => 3, paddingBottom: () => 3 },
     },
     ...cashierLine(cashierName, invoicing.showCashierName),
     footerNoteBlock(business, invoicing.showFooterNote),
@@ -87,4 +91,5 @@ export const classic: InvoiceTemplate = (sale, business, invoicing, cashierName)
     h2: accentHeading(invoicing.accentColor, 20),
   },
   defaultStyle: { fontSize: 10, font: pdfFontName(invoicing.fontFamily) },
-});
+  };
+};

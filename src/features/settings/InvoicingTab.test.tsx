@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen, fireEvent } from "@testing-library/react";
+import { render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { InvoicingTab } from "./InvoicingTab";
 
@@ -47,16 +47,16 @@ describe("InvoicingTab", () => {
     render(<InvoicingTab />);
     const user = userEvent.setup();
 
-    const colorInput = screen.getByLabelText(/accent color/i) as HTMLInputElement;
-    // Set the value and fire the change event
-    fireEvent.change(colorInput, { target: { value: "#ff5500" } });
+    // Accent color is a fixed set of theme swatches (role="radio"), not a
+    // freeform color input -- click a named preset instead.
+    await user.click(screen.getByRole("radio", { name: "Theme 1" }));
 
     await user.click(screen.getByLabelText(/show business address/i));
     await user.click(screen.getByRole("button", { name: /save/i }));
 
     expect(invokeMock).toHaveBeenCalledWith(
       "save_invoicing_settings",
-      expect.objectContaining({ accentColor: "#ff5500", showBusinessContact: false }),
+      expect.objectContaining({ accentColor: "#1f3a93", showBusinessContact: false }),
     );
   });
 });

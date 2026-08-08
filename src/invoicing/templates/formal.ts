@@ -1,7 +1,7 @@
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
-import { businessContactLines, cashierLine, footerNoteBlock, pdfFontName, taxBreakdownRow } from "./shared";
+import { businessContactLines, cashierLine, deriveAccentPalette, footerNoteBlock, pdfFontName, taxBreakdownRow } from "./shared";
 
 // Redesigned against a supplied reference mockup ("Invoice - Formal.dc.html"):
 // a centered letterhead (logo + business name + contact, ruled off), a
@@ -18,7 +18,9 @@ import { businessContactLines, cashierLine, footerNoteBlock, pdfFontName, taxBre
 // rather than adding a third font family, which is a bigger, separate
 // decision (font licensing + bundling, like Task 5's PT Serif work) than
 // this visual-refresh request asked for.
-export const formal: InvoiceTemplate = (sale, business, invoicing, cashierName) => ({
+export const formal: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
+  const palette = deriveAccentPalette(invoicing.accentColor);
+  return {
   pageSize: "A4",
   pageMargins: [54, 50, 54, 50],
   content: [
@@ -112,7 +114,15 @@ export const formal: InvoiceTemplate = (sale, business, invoicing, cashierName) 
             : []),
         ],
       },
-      layout: "noBorders",
+      layout: {
+        fillColor: () => palette.tint,
+        hLineWidth: () => 0,
+        vLineWidth: () => 0,
+        paddingLeft: () => 6,
+        paddingRight: () => 6,
+        paddingTop: () => 3,
+        paddingBottom: () => 3,
+      },
     },
     {
       alignment: "right" as const,
@@ -142,4 +152,5 @@ export const formal: InvoiceTemplate = (sale, business, invoicing, cashierName) 
     footerNoteBlock(business, invoicing.showFooterNote),
   ],
   defaultStyle: { fontSize: 10, font: pdfFontName(invoicing.fontFamily), color: "#1c1c1c" },
-});
+  };
+};

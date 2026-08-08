@@ -97,7 +97,7 @@ async fn connect_creating(db_path: &Path) -> SqlitePool {
 #[tokio::test]
 async fn restore_replaces_the_live_db_file_with_the_backup_contents() {
     let live_dir = tempdir().unwrap();
-    let db_path = live_dir.path().join(crate::db::LOCAL_DB_FILENAME);
+    let db_path = live_dir.path().join(crate::branding::DB_FILENAME);
     let live_pool = connect_creating(&db_path).await;
     sqlx::migrate!("./migrations/sqlite").run(&live_pool).await.unwrap();
     crate::commands::categories::do_create_category(&live_pool, "Live Category".to_string(), 0).await.unwrap();
@@ -118,7 +118,7 @@ async fn restore_replaces_the_live_db_file_with_the_backup_contents() {
 #[tokio::test]
 async fn restore_clears_the_outbox_of_the_restored_backup() {
     let live_dir = tempdir().unwrap();
-    let db_path = live_dir.path().join(crate::db::LOCAL_DB_FILENAME);
+    let db_path = live_dir.path().join(crate::branding::DB_FILENAME);
     let live_pool = connect_creating(&db_path).await;
     sqlx::migrate!("./migrations/sqlite").run(&live_pool).await.unwrap();
 
@@ -152,7 +152,7 @@ async fn restore_clears_the_outbox_of_the_restored_backup() {
 #[tokio::test]
 async fn restore_does_not_clear_the_pre_restore_safety_snapshots_outbox() {
     let live_dir = tempdir().unwrap();
-    let db_path = live_dir.path().join(crate::db::LOCAL_DB_FILENAME);
+    let db_path = live_dir.path().join(crate::branding::DB_FILENAME);
     let live_pool = connect_creating(&db_path).await;
     sqlx::migrate!("./migrations/sqlite").run(&live_pool).await.unwrap();
     // The live db (about to be replaced) has its own outbox row, which
@@ -207,7 +207,7 @@ async fn restore_prunes_old_pre_restore_safety_snapshots() {
     }
 
     let live_dir = tempdir().unwrap();
-    let db_path = live_dir.path().join(crate::db::LOCAL_DB_FILENAME);
+    let db_path = live_dir.path().join(crate::branding::DB_FILENAME);
     let live_pool = connect_creating(&db_path).await;
     sqlx::migrate!("./migrations/sqlite").run(&live_pool).await.unwrap();
 
@@ -236,7 +236,7 @@ async fn restore_prunes_old_pre_restore_safety_snapshots() {
 #[tokio::test]
 async fn restore_succeeds_even_if_pruning_old_backups_fails() {
     let live_dir = tempdir().unwrap();
-    let db_path = live_dir.path().join(crate::db::LOCAL_DB_FILENAME);
+    let db_path = live_dir.path().join(crate::branding::DB_FILENAME);
     let live_pool = connect_creating(&db_path).await;
     sqlx::migrate!("./migrations/sqlite").run(&live_pool).await.unwrap();
 
@@ -273,7 +273,7 @@ async fn restore_rejects_a_path_traversal_filename() {
 #[tokio::test]
 async fn restore_rejects_a_backup_that_fails_integrity_check() {
     let live_dir = tempdir().unwrap();
-    let db_path = live_dir.path().join(crate::db::LOCAL_DB_FILENAME);
+    let db_path = live_dir.path().join(crate::branding::DB_FILENAME);
     let live_pool = connect_creating(&db_path).await;
     sqlx::migrate!("./migrations/sqlite").run(&live_pool).await.unwrap();
 
@@ -295,7 +295,7 @@ async fn restore_rejects_a_backup_that_fails_integrity_check() {
 #[tokio::test]
 async fn restore_reports_a_pool_closed_error_for_failures_after_the_pool_closes() {
     let live_dir = tempdir().unwrap();
-    let db_path = live_dir.path().join(crate::db::LOCAL_DB_FILENAME);
+    let db_path = live_dir.path().join(crate::branding::DB_FILENAME);
     let live_pool = connect_creating(&db_path).await;
     sqlx::migrate!("./migrations/sqlite").run(&live_pool).await.unwrap();
 

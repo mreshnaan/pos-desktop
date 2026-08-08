@@ -1,4 +1,5 @@
 pub mod auth;
+pub mod branding;
 mod commands;
 mod config;
 mod db;

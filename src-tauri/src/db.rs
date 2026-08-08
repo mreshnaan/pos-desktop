@@ -3,8 +3,6 @@ use sqlx::{PgPool, SqlitePool};
 use std::str::FromStr;
 use tauri::{AppHandle, Manager};
 
-pub const LOCAL_DB_FILENAME: &str = "novapos.sqlite";
-
 pub struct RemotePool(pub std::sync::Mutex<Option<sqlx::PgPool>>);
 
 pub(crate) async fn do_get_remote_database_url(local: &SqlitePool) -> Result<Option<String>, String> {
@@ -33,7 +31,7 @@ pub async fn init_local_pool(app_handle: &AppHandle) -> Result<SqlitePool, sqlx:
         .expect("resolvable app data dir");
     std::fs::create_dir_all(&data_dir).expect("create app data dir");
 
-    let db_path = data_dir.join(LOCAL_DB_FILENAME);
+    let db_path = data_dir.join(crate::branding::DB_FILENAME);
     // NOTE for anyone adding `.journal_mode(SqliteJournalMode::Wal)` here in
     // the future: commands/backup.rs's restore flow (do_restore_backup)
     // renames a backup file directly over this database's path, which is

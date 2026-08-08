@@ -128,7 +128,7 @@ fn do_prune_old_backups(dir: &Path) -> std::io::Result<()> {
 pub(crate) async fn do_backup_now(pool: &SqlitePool, dir: &Path) -> Result<BackupInfo, String> {
     ensure_dir(dir)?;
     let timestamp = Utc::now().format("%Y%m%d-%H%M%S%.f").to_string();
-    let filename = format!("novapos-backup-{timestamp}.sqlite");
+    let filename = format!("{}-backup-{timestamp}.sqlite", crate::branding::APP_SHORT_NAME);
     let path = dir.join(&filename);
 
     sqlx::query(&format!("VACUUM INTO '{}'", quote_sqlite_path(&path)))
@@ -332,7 +332,7 @@ pub async fn restore_backup(
         .path()
         .app_data_dir()
         .map_err(|e| e.to_string())?
-        .join(crate::db::LOCAL_DB_FILENAME);
+        .join(crate::branding::DB_FILENAME);
     // State can't be moved out, but SqlitePool is a cheap Arc handle to clone.
     match do_restore_backup(pool.inner().clone(), &dir, &db_path, &filename).await {
         Ok(()) => {

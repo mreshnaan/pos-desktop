@@ -5,7 +5,6 @@ use super::categories::*;
 use super::test_support::*;
 use crate::commands::categories::do_create_category;
 use crate::db::test_helpers::setup_test_db;
-use uuid::Uuid;
 
 #[tokio::test]
 async fn drain_and_push_sends_a_pending_category_to_postgres_and_clears_the_outbox() {

@@ -25,7 +25,7 @@ async fn push_sale_upsert_pushes_the_sale_and_all_its_lines_together() {
 
     let user_id = insert_test_user(&remote, "sale-line-integrity-test@example.com").await;
 
-    let category = do_create_category(&local, "Line Integrity Category".to_string(), 1).await.unwrap();
+    let category = do_create_category(&local, "Line Integrity Category".to_string(), 1, None).await.unwrap();
     let product = crate::commands::products::do_create_product(
         &local, "Line Integrity Product".to_string(), "SKU-LINE-INTEGRITY".to_string(), category.id.clone(),
         "pcs".to_string(), 300, 500, 400, 5.0, 0.0, user_id.clone(),
@@ -139,7 +139,7 @@ async fn commit_sale_end_to_end_drain_actually_updates_the_remote_balance() {
     // remotely first, via the same drain path a real device would use --
     // do_commit_sale's own preflight checks require the customer and
     // product to already exist locally.
-    let category = do_create_category(&local, "E2E Category".to_string(), 1).await.unwrap();
+    let category = do_create_category(&local, "E2E Category".to_string(), 1, None).await.unwrap();
     let customer = crate::commands::customers::do_create_customer(
         &local, "E2E Customer".to_string(), "0770000000".to_string(), None, None,
         "retail".to_string(), None,
@@ -206,7 +206,7 @@ async fn two_devices_committing_sales_for_the_same_customer_both_land() {
     cleanup_products(&remote).await;
     let user_id = insert_test_user(&remote, "two-device-sale@example.com").await;
 
-    let category = do_create_category(&device_a, "Shared Category".to_string(), 1).await.unwrap();
+    let category = do_create_category(&device_a, "Shared Category".to_string(), 1, None).await.unwrap();
     let customer = crate::commands::customers::do_create_customer(
         &device_a, "Shared Customer".to_string(), "0770000000".to_string(), None, None,
         "retail".to_string(), None,
@@ -283,7 +283,7 @@ async fn pull_and_apply_brings_a_remote_only_sale_and_its_lines_into_local_sqlit
     cleanup_products(&remote).await;
     let user_id = insert_test_user(&remote, "pull-sales@example.com").await;
 
-    let category = do_create_category(&device_a, "Pull Category".to_string(), 1).await.unwrap();
+    let category = do_create_category(&device_a, "Pull Category".to_string(), 1, None).await.unwrap();
     let customer = crate::commands::customers::do_create_customer(
         &device_a, "Pull Customer".to_string(), "0770000000".to_string(), None, None,
         "retail".to_string(), None,

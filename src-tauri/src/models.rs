@@ -9,6 +9,7 @@ pub struct Category {
     pub sort_order: i64,
     pub active: bool,
     pub updated_at: String,
+    pub parent_id: Option<String>,
 }
 
 #[derive(Debug, Serialize, Deserialize, FromRow, Clone)]

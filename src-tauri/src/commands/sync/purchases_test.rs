@@ -20,7 +20,7 @@ async fn push_purchase_upsert_pushes_the_purchase_and_all_its_lines_together() {
     cleanup_suppliers(&remote).await;
     let user_id = insert_test_user(&remote, "purchase-line-integrity-test@example.com").await;
 
-    let category = do_create_category(&local, "Purchase Line Integrity Category".to_string(), 1).await.unwrap();
+    let category = do_create_category(&local, "Purchase Line Integrity Category".to_string(), 1, None).await.unwrap();
     let product = crate::commands::products::do_create_product(
         &local, "Purchase Line Integrity Product".to_string(), "SKU-PUR-LINE-INTEGRITY".to_string(), category.id.clone(),
         "pcs".to_string(), 300, 500, 400, 5.0, 0.0, user_id.clone(),
@@ -92,7 +92,7 @@ async fn pull_and_apply_brings_a_remote_only_purchase_and_its_lines_into_local_s
     cleanup_suppliers(&remote).await;
     let user_id = insert_test_user(&remote, "pull-purchases@example.com").await;
 
-    let category = do_create_category(&device_a, "Pull Purchase Category".to_string(), 1).await.unwrap();
+    let category = do_create_category(&device_a, "Pull Purchase Category".to_string(), 1, None).await.unwrap();
     let product = crate::commands::products::do_create_product(
         &device_a, "Pull Purchase Product".to_string(), "SKU-PULL-PUR".to_string(), category.id.clone(), "pcs".to_string(),
         100, 200, 150, 5.0, 0.0, user_id.clone(),
@@ -175,7 +175,7 @@ async fn commit_purchase_end_to_end_drain_actually_updates_remote_stock_and_cost
     // first, via the same drain path a real device would use --
     // do_record_purchase's own preflight checks require the product (and,
     // when set, the supplier) to already exist locally.
-    let category = do_create_category(&local, "Purchase E2E Category".to_string(), 1).await.unwrap();
+    let category = do_create_category(&local, "Purchase E2E Category".to_string(), 1, None).await.unwrap();
     let product = crate::commands::products::do_create_product(
         &local, "Purchase E2E Product".to_string(), "SKU-PUR-E2E".to_string(), category.id.clone(), "pcs".to_string(),
         100, 200, 150, 5.0, 20.0, user_id.clone(),
@@ -245,7 +245,7 @@ async fn two_devices_recording_purchases_for_the_same_product_both_land() {
     cleanup_suppliers(&remote).await;
     let user_id = insert_test_user(&remote, "two-device-purchase@example.com").await;
 
-    let category = do_create_category(&device_a, "Two Device Purchase Category".to_string(), 1).await.unwrap();
+    let category = do_create_category(&device_a, "Two Device Purchase Category".to_string(), 1, None).await.unwrap();
     let product = crate::commands::products::do_create_product(
         &device_a, "Two Device Purchase Product".to_string(), "SKU-2DEV-PUR".to_string(), category.id.clone(), "pcs".to_string(),
         0, 200, 150, 5.0, 0.0, user_id.clone(),
@@ -326,7 +326,7 @@ async fn pull_and_apply_brings_a_remote_only_purchase_and_supplier_into_local_sq
     cleanup_suppliers(&remote).await;
     let user_id = insert_test_user(&remote, "pull-purchase-and-supplier@example.com").await;
 
-    let category = do_create_category(&device_a, "Pull Purchase And Supplier Category".to_string(), 1).await.unwrap();
+    let category = do_create_category(&device_a, "Pull Purchase And Supplier Category".to_string(), 1, None).await.unwrap();
     let product = crate::commands::products::do_create_product(
         &device_a, "Pull Purchase And Supplier Product".to_string(), "SKU-PULL-PUR-SUP".to_string(), category.id.clone(), "pcs".to_string(),
         100, 200, 150, 5.0, 10.0, user_id.clone(),

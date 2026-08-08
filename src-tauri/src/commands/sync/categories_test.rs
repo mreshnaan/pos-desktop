@@ -12,7 +12,7 @@ async fn drain_and_push_sends_a_pending_category_to_postgres_and_clears_the_outb
     let local = setup_test_db().await;
     let remote = test_remote_pool().await;
     cleanup_categories(&remote).await;
-    do_create_category(&local, "Beverages".to_string(), 1).await.unwrap();
+    do_create_category(&local, "Beverages".to_string(), 1, None).await.unwrap();
 
     let pushed = do_drain_and_push(&local, &remote).await.unwrap();
 
@@ -65,7 +65,7 @@ async fn deactivate_then_drain_preserves_name_and_sort_order_in_postgres() {
     let remote = test_remote_pool().await;
     cleanup_categories(&remote).await;
 
-    let created = do_create_category(&local, "Frozen Foods".to_string(), 7).await.unwrap();
+    let created = do_create_category(&local, "Frozen Foods".to_string(), 7, None).await.unwrap();
     do_drain_and_push(&local, &remote).await.unwrap();
 
     crate::commands::categories::do_deactivate_category(&local, created.id.clone()).await.unwrap();
@@ -105,7 +105,7 @@ async fn pull_and_apply_lets_a_genuinely_newer_remote_update_win() {
     let remote = test_remote_pool().await;
     cleanup_categories(&remote).await;
 
-    let created = do_create_category(&local, "Original Name".to_string(), 1).await.unwrap();
+    let created = do_create_category(&local, "Original Name".to_string(), 1, None).await.unwrap();
     do_drain_and_push(&local, &remote).await.unwrap();
 
     // Bump the remote row's updated_at strictly into the future (a full

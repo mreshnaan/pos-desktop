@@ -27,7 +27,7 @@ async fn commit_sale_end_to_end_drain_actually_updates_the_remote_summary() {
     cleanup_products(&remote).await;
     let user_id = insert_test_user(&remote, "summary-e2e@example.com").await;
 
-    let category = do_create_category(&local, "Summary E2E Category".to_string(), 1).await.unwrap();
+    let category = do_create_category(&local, "Summary E2E Category".to_string(), 1, None).await.unwrap();
     let customer = crate::commands::customers::do_create_customer(
         &local, "Summary Customer".to_string(), "0770000000".to_string(), None, None,
         "retail".to_string(), None,
@@ -101,7 +101,7 @@ async fn push_summary_delta_rolls_back_the_marker_when_an_increment_fails() {
     cleanup_products(&remote).await;
     let user_id = insert_test_user(&remote, "summary-atomicity@example.com").await;
 
-    let category = do_create_category(&local, "Summary Atomicity Category".to_string(), 1).await.unwrap();
+    let category = do_create_category(&local, "Summary Atomicity Category".to_string(), 1, None).await.unwrap();
     let customer = crate::commands::customers::do_create_customer(
         &local, "Summary Atomicity Customer".to_string(), "0770000000".to_string(), None, None,
         "retail".to_string(), None,
@@ -210,7 +210,7 @@ async fn two_devices_committing_sales_the_same_day_both_land_in_the_shared_summa
     cleanup_products(&remote).await;
     let user_id = insert_test_user(&remote, "two-device-summary@example.com").await;
 
-    let category = do_create_category(&device_a, "Shared Summary Category".to_string(), 1).await.unwrap();
+    let category = do_create_category(&device_a, "Shared Summary Category".to_string(), 1, None).await.unwrap();
     let customer = crate::commands::customers::do_create_customer(
         &device_a, "Shared Summary Customer".to_string(), "0770000000".to_string(), None, None,
         "retail".to_string(), None,
@@ -280,7 +280,7 @@ async fn pull_and_apply_brings_a_remote_only_summary_and_its_breakdowns_into_loc
     cleanup_products(&remote).await;
     let user_id = insert_test_user(&remote, "pull-summary@example.com").await;
 
-    let category = do_create_category(&device_a, "Pull Summary Category".to_string(), 1).await.unwrap();
+    let category = do_create_category(&device_a, "Pull Summary Category".to_string(), 1, None).await.unwrap();
     let customer = crate::commands::customers::do_create_customer(
         &device_a, "Pull Summary Customer".to_string(), "0770000000".to_string(), None, None,
         "retail".to_string(), None,

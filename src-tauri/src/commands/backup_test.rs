@@ -100,11 +100,11 @@ async fn restore_replaces_the_live_db_file_with_the_backup_contents() {
     let db_path = live_dir.path().join(crate::branding::DB_FILENAME);
     let live_pool = connect_creating(&db_path).await;
     sqlx::migrate!("./migrations/sqlite").run(&live_pool).await.unwrap();
-    crate::commands::categories::do_create_category(&live_pool, "Live Category".to_string(), 0).await.unwrap();
+    crate::commands::categories::do_create_category(&live_pool, "Live Category".to_string(), 0, None).await.unwrap();
 
     let backup_dir = tempdir().unwrap();
     let backup_pool = setup_test_db().await;
-    crate::commands::categories::do_create_category(&backup_pool, "Backup Category".to_string(), 0).await.unwrap();
+    crate::commands::categories::do_create_category(&backup_pool, "Backup Category".to_string(), 0, None).await.unwrap();
     let info = do_backup_now(&backup_pool, backup_dir.path()).await.unwrap();
 
     do_restore_backup(live_pool, backup_dir.path(), &db_path, &info.filename).await.unwrap();

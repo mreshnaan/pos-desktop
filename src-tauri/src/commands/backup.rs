@@ -4,7 +4,7 @@ use sqlx::SqlitePool;
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::process::Command;
-use tauri::{AppHandle, Manager, State};
+use tauri::{AppHandle, State};
 use crate::auth::{require_admin, SessionState};
 
 const KEEP_BACKUPS: usize = 30;
@@ -41,12 +41,10 @@ impl std::fmt::Display for RestoreError {
 // `AppHandle` so they're testable with `tempfile::tempdir()`; the
 // `#[tauri::command]` wrappers resolve the real paths and delegate.
 
-fn app_backup_dir(app_handle: &AppHandle) -> Result<PathBuf, String> {
-    let dir = app_handle
-        .path()
-        .app_data_dir()
+fn app_backup_dir(_app_handle: &AppHandle) -> Result<PathBuf, String> {
+    let dir = crate::db::data_dir()
         .map_err(|e| e.to_string())?
-        .join("backups");
+        .join(crate::branding::BACKUP_DIR_NAME);
     ensure_dir(&dir)?;
     Ok(dir)
 }
@@ -73,16 +71,17 @@ fn restart_app() {
     std::process::exit(0);
 }
 
-// Both "novapos-backup-{timestamp}.sqlite" and "pre-restore-{timestamp}.sqlite"
-// filenames embed the exact creation instant already (see do_backup_now /
-// do_restore_backup's safety-snapshot naming) -- parsing it from the
-// filename is more portable than filesystem metadata.created() (which is
-// unsupported on some platforms/filesystems) and keeps this self-consistent
-// with how do_backup_now already reports created_at via Utc::now().
+// Both "{APP_SHORT_NAME}-backup-{timestamp}.sqlite" and
+// "pre-restore-{timestamp}.sqlite" filenames embed the exact creation
+// instant already (see do_backup_now / do_restore_backup's safety-snapshot
+// naming) -- parsing it from the filename is more portable than filesystem
+// metadata.created() (which is unsupported on some platforms/filesystems)
+// and keeps this self-consistent with how do_backup_now already reports
+// created_at via Utc::now().
 fn parse_timestamp_from_filename(filename: &str) -> Option<chrono::DateTime<Utc>> {
     let stem = filename.strip_suffix(".sqlite")?;
     let ts_str = stem
-        .strip_prefix("novapos-backup-")
+        .strip_prefix(&format!("{}-backup-", crate::branding::APP_SHORT_NAME))
         .or_else(|| stem.strip_prefix("pre-restore-"))?;
     let naive = chrono::NaiveDateTime::parse_from_str(ts_str, "%Y%m%d-%H%M%S%.f").ok()?;
     Some(naive.and_utc())
@@ -128,7 +127,7 @@ fn do_prune_old_backups(dir: &Path) -> std::io::Result<()> {
 pub(crate) async fn do_backup_now(pool: &SqlitePool, dir: &Path) -> Result<BackupInfo, String> {
     ensure_dir(dir)?;
     let timestamp = Utc::now().format("%Y%m%d-%H%M%S%.f").to_string();
-    let filename = format!("novapos-backup-{timestamp}.sqlite");
+    let filename = format!("{}-backup-{timestamp}.sqlite", crate::branding::APP_SHORT_NAME);
     let path = dir.join(&filename);
 
     sqlx::query(&format!("VACUUM INTO '{}'", quote_sqlite_path(&path)))
@@ -328,11 +327,9 @@ pub async fn restore_backup(
 ) -> Result<(), String> {
     require_admin(session.0.lock().unwrap().as_ref())?;
     let dir = app_backup_dir(&app_handle)?;
-    let db_path = app_handle
-        .path()
-        .app_data_dir()
+    let db_path = crate::db::data_dir()
         .map_err(|e| e.to_string())?
-        .join(crate::db::LOCAL_DB_FILENAME);
+        .join(crate::branding::DB_FILENAME);
     // State can't be moved out, but SqlitePool is a cheap Arc handle to clone.
     match do_restore_backup(pool.inner().clone(), &dir, &db_path, &filename).await {
         Ok(()) => {

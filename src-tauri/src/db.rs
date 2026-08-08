@@ -1,9 +1,8 @@
 use sqlx::sqlite::{SqliteConnectOptions, SqlitePoolOptions};
 use sqlx::{PgPool, SqlitePool};
+use std::path::PathBuf;
 use std::str::FromStr;
-use tauri::{AppHandle, Manager};
-
-pub const LOCAL_DB_FILENAME: &str = "novapos.sqlite";
+use tauri::AppHandle;
 
 pub struct RemotePool(pub std::sync::Mutex<Option<sqlx::PgPool>>);
 
@@ -26,14 +25,23 @@ pub(crate) async fn do_save_remote_database_url_raw(local: &SqlitePool, url: Opt
     Ok(())
 }
 
-pub async fn init_local_pool(app_handle: &AppHandle) -> Result<SqlitePool, sqlx::Error> {
-    let data_dir = app_handle
-        .path()
-        .app_data_dir()
-        .expect("resolvable app data dir");
-    std::fs::create_dir_all(&data_dir).expect("create app data dir");
+// Resolves next to the running executable, not any hardcoded path -- this
+// is what makes the install location the NSIS installer's directory-choice
+// page (Task 4) picks actually authoritative: wherever the app ends up
+// installed, its data lives right beside it, self-contained.
+pub(crate) fn data_dir() -> std::io::Result<PathBuf> {
+    let exe = std::env::current_exe()?;
+    let exe_dir = exe.parent().ok_or_else(|| {
+        std::io::Error::new(std::io::ErrorKind::NotFound, "running executable has no parent directory")
+    })?;
+    Ok(exe_dir.join(crate::branding::DATA_DIR_NAME))
+}
 
-    let db_path = data_dir.join(LOCAL_DB_FILENAME);
+pub async fn init_local_pool(_app_handle: &AppHandle) -> Result<SqlitePool, sqlx::Error> {
+    let data_dir = data_dir().expect("resolvable data dir");
+    std::fs::create_dir_all(&data_dir).expect("create data dir");
+
+    let db_path = data_dir.join(crate::branding::DB_FILENAME);
     // NOTE for anyone adding `.journal_mode(SqliteJournalMode::Wal)` here in
     // the future: commands/backup.rs's restore flow (do_restore_backup)
     // renames a backup file directly over this database's path, which is
@@ -229,5 +237,18 @@ mod tests {
         // Clearing it (None) must read back as None, not Some("").
         super::do_save_remote_database_url_raw(&local, None).await.unwrap();
         assert_eq!(super::do_get_remote_database_url(&local).await.unwrap(), None);
+    }
+
+    #[test]
+    fn data_dir_resolves_next_to_the_running_executable() {
+        let expected = std::env::current_exe()
+            .unwrap()
+            .parent()
+            .unwrap()
+            .join(crate::branding::DATA_DIR_NAME);
+
+        let actual = super::data_dir().unwrap();
+
+        assert_eq!(actual, expected);
     }
 }

@@ -4,6 +4,7 @@ import { backupRepo, type BackupInfo } from "@/data/repositories/backup";
 import { Button } from "@/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "@/components/ui/card";
 import { Dialog, DialogContent, DialogHeader, DialogTitle, DialogFooter } from "@/components/ui/dialog";
+import { branding } from "@/config/branding";
 
 function formatBytes(bytes: number): string {
   if (bytes < 1024) return `${bytes} B`;
@@ -62,7 +63,7 @@ export function BackupTab() {
         </CardHeader>
         <CardContent>
           <p className="text-sm text-muted-foreground">
-            Restoring from <span className="font-medium text-foreground">{restoredFilename}</span>. NovaPOS will
+            Restoring from <span className="font-medium text-foreground">{restoredFilename}</span>. {branding.appName} will
             restart automatically in a moment.
           </p>
         </CardContent>
@@ -138,7 +139,7 @@ export function BackupTab() {
             <DialogTitle>Restore from {confirmFilename}?</DialogTitle>
           </DialogHeader>
           <p className="text-sm text-muted-foreground">
-            This replaces the current local database with the selected backup. NovaPOS will restart automatically
+            This replaces the current local database with the selected backup. {branding.appName} will restart automatically
             afterward.
           </p>
           {pendingSyncKnown && pendingSyncCount > 0 && (

@@ -1,5 +1,5 @@
 import { test, expect } from "@playwright/test";
-import { readFileSync } from "fs";
+import { readFileSync, existsSync, rmSync } from "fs";
 import {
   connectToApp,
   login,
@@ -135,40 +135,32 @@ test("customizing invoice template settings updates the live preview and a real 
   await page.getByRole("button", { name: "Complete sale (Enter)" }).click();
 
   await expect(page.getByRole("dialog")).toBeVisible({ timeout: 15_000 });
+  // Confirms the dialog shows a real invoice number before we download its PDF.
+  // (Not bound to a variable: with the toast now supplying the real saved path
+  // directly, nothing downstream needs the invoice number's text value.)
   await expect(page.getByRole("dialog").getByRole("heading", { name: /^INV-/ })).toBeVisible();
 
-  // Download the real A4 invoice PDF -- the Formal template, Serif font,
-  // custom accent color, and showCashierName=true setting saved above all
-  // flow through this exact real invoke -> pdfmake -> download path (Task 7's
-  // wiring). A truncated/corrupt/wrong-format download would mean that
-  // wiring is broken even though every individual task's unit tests pass.
-  const downloadPromise = page.waitForEvent("download", { timeout: 10_000 });
   await page.getByRole("button", { name: "A4 Invoice (PDF)" }).click();
-  const download = await downloadPromise;
-  expect(download.suggestedFilename()).toMatch(/^INV-.*\.pdf$/);
+  // save_bytes_to_downloads writes straight to disk via Rust, so there's no
+  // Playwright "download" event -- read the real saved path back from the
+  // app's own success toast instead of assuming where the OS Downloads
+  // folder is (it can be redirected, e.g. via OneDrive).
+  const toastLocator = page.getByText(/^Saved /);
+  await expect(toastLocator).toBeVisible({ timeout: 10_000 });
+  const realPath = (await toastLocator.innerText()).replace(/^Saved /, "");
 
-  const savePath = test.info().outputPath("invoice-customization.pdf");
-  await download.saveAs(savePath);
-
-  // WebView2 can open its own "edge://downloads/hub" page as a side effect
-  // of a real download completing, even though Playwright already
-  // intercepted it via waitForEvent("download") above -- confirmed
-  // empirically during this feature's design (a bare download click
-  // produced a second context page at that exact URL). Left open, it can
-  // become context.pages()[0] for the NEXT spec's connectToApp(), pointing
-  // every subsequent locator at the wrong page. Close anything that isn't
-  // this spec's own app page before moving on.
-  for (const p of page.context().pages()) {
-    if (p !== page) await p.close();
-  }
-  await page.bringToFront();
-  const bytes = readFileSync(savePath);
+  await expect(async () => {
+    expect(existsSync(realPath)).toBe(true);
+  }).toPass({ timeout: 10_000, intervals: [500] });
+  const realBytes = readFileSync(realPath);
   // A valid PDF's first 4 bytes are always the literal "%PDF" magic header --
   // this is a real, cheap, format-level proof pdfmake produced an actual
   // PDF (not an empty file, an error page, or a truncated stream), without
   // needing a PDF-parsing dependency just for this one assertion.
-  expect(bytes.subarray(0, 4).toString("ascii")).toBe("%PDF");
-  expect(bytes.length).toBeGreaterThan(1000);
+  expect(realBytes.subarray(0, 4).toString("ascii")).toBe("%PDF");
+  expect(realBytes.length).toBeGreaterThan(1000);
+
+  rmSync(realPath, { force: true });
 
   await page.getByRole("dialog").getByRole("button", { name: "Close" }).click();
   await expect(page.getByRole("dialog")).not.toBeVisible({ timeout: 5_000 });

@@ -38,9 +38,6 @@ pdfMake.addFonts({
   },
 });
 
-export function downloadPdf(def: TDocumentDefinitions, filename: string): void {
-  pdfMake.createPdf(def).download(filename);
-}
 export function openPdf(def: TDocumentDefinitions): void {
   pdfMake.createPdf(def).print(); // opens browser print of the PDF
 }

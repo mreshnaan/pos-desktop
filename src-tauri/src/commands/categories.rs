@@ -118,6 +118,9 @@ pub(crate) async fn do_update_category(
         validate_parent(pool, Some(&id), pid).await?;
         validate_no_active_children(pool, &id).await?;
     }
+    if !active {
+        validate_no_active_children(pool, &id).await?;
+    }
     validate_name_unique(pool, Some(&id), &name, parent_id.as_deref()).await?;
 
     let updated_at = chrono::Utc::now().to_rfc3339();

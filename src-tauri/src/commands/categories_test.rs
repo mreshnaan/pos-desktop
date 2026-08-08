@@ -157,3 +157,14 @@ async fn update_rejects_assigning_a_parent_to_a_category_that_has_active_childre
 
     assert!(result.is_err());
 }
+
+#[tokio::test]
+async fn update_rejects_setting_active_false_while_active_children_exist() {
+    let pool = setup_test_db().await;
+    let laptop = do_create_category(&pool, "Laptop".to_string(), 1, None).await.unwrap();
+    do_create_category(&pool, "Lenovo".to_string(), 1, Some(laptop.id.clone())).await.unwrap();
+
+    let result = do_update_category(&pool, laptop.id, "Laptop".to_string(), 1, false, None).await;
+
+    assert!(result.is_err());
+}

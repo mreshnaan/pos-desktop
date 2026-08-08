@@ -2,6 +2,7 @@ pub mod backup;
 pub mod categories;
 pub mod customers;
 pub mod devices;
+pub mod files;
 pub mod products;
 pub mod purchases;
 pub mod remote_config;

@@ -70,6 +70,7 @@ pub fn run() {
             commands::sales::get_sale,
             commands::sales::commit_sale,
             commands::devices::claim_device_code,
+            commands::files::save_bytes_to_downloads,
             commands::reports::get_summary_range,
             commands::sales::get_my_sales_total,
             commands::suppliers::list_suppliers,

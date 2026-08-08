@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import type { ColumnDef } from "@tanstack/react-table";
-import { categoriesRepo } from "@/data/repositories/categories";
+import { categoriesRepo, orderCategoriesForDisplay } from "@/data/repositories/categories";
 import type { CategoryDoc } from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
 import { Button } from "@/components/ui/button";
@@ -15,9 +15,19 @@ export default function CategoriesPage() {
 
   useEffect(() => categoriesRepo.watchAll(setRows), []);
 
+  const orderedRows = useMemo(() => orderCategoriesForDisplay(rows), [rows]);
+
   const columns = useMemo<ColumnDef<WithId<CategoryDoc>, any>[]>(
     () => [
-      { accessorKey: "name", header: "Name" },
+      {
+        accessorKey: "name",
+        header: "Name",
+        cell: ({ row }) => (
+          <span className={row.original.parentId ? "pl-6 text-muted-foreground" : "font-medium"}>
+            {row.original.name}
+          </span>
+        ),
+      },
       { accessorKey: "sortOrder", header: "Order" },
       {
         id: "actions",
@@ -38,7 +48,12 @@ export default function CategoriesPage() {
               size="sm"
               variant="destructive"
               onClick={() =>
-                void categoriesRepo.deactivate(row.original.id).then(() => toast.success("Removed"))
+                void categoriesRepo
+                  .deactivate(row.original.id)
+                  .then(
+                    () => toast.success("Removed"),
+                    (e: unknown) => toast.error(e instanceof Error ? e.message : String(e)),
+                  )
               }
             >
               Remove
@@ -63,11 +78,12 @@ export default function CategoriesPage() {
           New category
         </Button>
       </div>
-      <DataTable columns={columns} data={rows} />
+      <DataTable columns={columns} data={orderedRows} />
       <CategoryFormDialog
         open={dialogOpen}
         onClose={() => setDialogOpen(false)}
         editing={editing}
+        categories={rows}
       />
     </div>
   );

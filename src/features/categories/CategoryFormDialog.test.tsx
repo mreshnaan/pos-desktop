@@ -1,6 +1,7 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
 import { render, screen, fireEvent, waitFor } from "@testing-library/react";
 import { useState } from "react";
+import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { CategoryFormDialog } from "./CategoryFormDialog";
 import type { CategoryDoc } from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
@@ -25,8 +26,17 @@ function Harness() {
       >
         new-category
       </button>
-      <CategoryFormDialog open={open} onClose={() => setOpen(false)} editing={editing} />
+      <CategoryFormDialog open={open} onClose={() => setOpen(false)} editing={editing} categories={[]} />
     </>
+  );
+}
+
+function renderHarness() {
+  const qc = new QueryClient();
+  render(
+    <QueryClientProvider client={qc}>
+      <Harness />
+    </QueryClientProvider>,
   );
 }
 
@@ -45,7 +55,7 @@ describe("CategoryFormDialog", () => {
   });
 
   it("does not carry a previously-created category's name into the next 'new category' dialog", async () => {
-    render(<Harness />);
+    renderHarness();
 
     fireEvent.click(screen.getByText("new-category"));
     const nameInput = (await screen.findByLabelText("Name")) as HTMLInputElement;

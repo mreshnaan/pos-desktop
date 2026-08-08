@@ -1,5 +1,5 @@
 import { useEffect } from "react";
-import { useForm } from "react-hook-form";
+import { useForm, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
 import { categorySchema, type CategoryDoc } from "@/data/schemas";
@@ -9,33 +9,37 @@ import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
+import { SearchCombobox } from "@/ui/SearchCombobox";
+
+const EMPTY: CategoryDoc = { name: "", sortOrder: 0, active: true, parentId: null };
 
 export function CategoryFormDialog({
   open,
   onClose,
   editing,
+  categories,
 }: {
   open: boolean;
   onClose: () => void;
   editing: WithId<CategoryDoc> | null;
+  categories: WithId<CategoryDoc>[];
 }) {
   const form = useForm<CategoryDoc>({
     resolver: zodResolver(categorySchema),
-    defaultValues: { name: "", sortOrder: 0, active: true },
+    defaultValues: EMPTY,
   });
 
-  // `defaultValues` only seeds the form once, on mount -- this dialog stays
-  // mounted across different "new category" / "edit X" openings
-  // (CategoriesPage.tsx toggles open/editing rather than remounting), so
-  // without an explicit reset here a previously-typed name stays in the
-  // fields indefinitely and could be silently resubmitted as a duplicate
-  // category.
   useEffect(() => {
     if (open) {
-      form.reset(editing ?? { name: "", sortOrder: 0, active: true });
+      form.reset(editing ?? EMPTY);
     }
     // form.reset is stable across renders and intentionally omitted from the deps.
   }, [open, editing?.id]);
+
+  const topLevelCategories = categories.filter((c) => c.parentId === null && c.id !== editing?.id);
+  // A category with its own active children can't become someone else's
+  // sub-category -- that would create a second level of nesting.
+  const hasActiveChildren = editing ? categories.some((c) => c.parentId === editing.id) : false;
 
   async function onSubmit(data: CategoryDoc) {
     await categoriesRepo.save(editing?.id ?? null, data);
@@ -64,6 +68,33 @@ export function CategoryFormDialog({
               type="number"
               {...form.register("sortOrder", { valueAsNumber: true })}
             />
+          </div>
+          <div>
+            <Label>Parent category</Label>
+            {hasActiveChildren ? (
+              <p className="text-sm text-muted-foreground border rounded-md px-3 py-2">
+                Not available — this category has sub-categories.
+              </p>
+            ) : (
+              <Controller
+                name="parentId"
+                control={form.control}
+                render={({ field }) => (
+                  <SearchCombobox<WithId<CategoryDoc>>
+                    value={topLevelCategories.find((c) => c.id === field.value) ?? null}
+                    onSelect={(c) => field.onChange(c?.id ?? null)}
+                    search={(prefix) =>
+                      Promise.resolve(
+                        topLevelCategories.filter((c) => c.name.toLowerCase().includes(prefix.toLowerCase())),
+                      )
+                    }
+                    getLabel={(c) => c.name}
+                    placeholder="None (top-level)"
+                    allowClear
+                  />
+                )}
+              />
+            )}
           </div>
           <Button type="submit" disabled={form.formState.isSubmitting}>
             Save

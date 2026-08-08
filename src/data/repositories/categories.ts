@@ -10,10 +10,24 @@ interface CategoryRustRow {
   sortOrder: number;
   active: boolean;
   updatedAt: string;
+  parentId: string | null;
 }
 
 function toDoc(row: CategoryRustRow): WithId<CategoryDoc> {
-  return { id: row.id, name: row.name, sortOrder: row.sortOrder, active: row.active };
+  return { id: row.id, name: row.name, sortOrder: row.sortOrder, active: row.active, parentId: row.parentId };
+}
+
+// Sub-categories listed directly under their parent, not interleaved by
+// sortOrder across the whole flat list.
+export function orderCategoriesForDisplay(categories: WithId<CategoryDoc>[]): WithId<CategoryDoc>[] {
+  const topLevel = categories.filter((c) => c.parentId === null).sort((a, b) => a.sortOrder - b.sortOrder);
+  const result: WithId<CategoryDoc>[] = [];
+  for (const parent of topLevel) {
+    result.push(parent);
+    const children = categories.filter((c) => c.parentId === parent.id).sort((a, b) => a.sortOrder - b.sortOrder);
+    result.push(...children);
+  }
+  return result;
 }
 
 // `invoke("list_categories")` is a one-shot fetch, not a live subscription.
@@ -65,6 +79,7 @@ export const categoriesRepo = {
         name: clean.name,
         sortOrder: clean.sortOrder,
         active: clean.active,
+        parentId: clean.parentId,
       });
       refreshListeners();
       return row.id;
@@ -72,6 +87,7 @@ export const categoriesRepo = {
     const row = await invoke<CategoryRustRow>("create_category", {
       name: clean.name,
       sortOrder: clean.sortOrder,
+      parentId: clean.parentId,
     });
     refreshListeners();
     return row.id;

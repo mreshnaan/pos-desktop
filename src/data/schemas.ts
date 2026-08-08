@@ -19,6 +19,7 @@ export const categorySchema = z.object({
   name: z.string().min(1),
   sortOrder: z.number().int().min(0),
   active: z.boolean(),
+  parentId: z.string().nullable(),
 });
 
 export const productSchema = z.object({

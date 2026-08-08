@@ -1,15 +1,35 @@
+import { invoke } from "@tauri-apps/api/core";
+import { toast } from "sonner";
 import type { BusinessSettings, InvoicingSettings, SaleDoc } from "@/data/schemas";
-import { downloadPdf, openPdf } from "./pdf";
+import pdfMake from "pdfmake/build/pdfmake";
+// Side-effect import -- registers the Roboto/Serif fonts pdfMake.createPdf
+// needs (see pdf.ts). Still required here even though downloadInvoicePdf
+// no longer calls pdf.ts's own downloadPdf() helper directly -- openPdf
+// below (used by printInvoicePdf) still needs it, and importing it once
+// here keeps the font registration guaranteed regardless of which
+// function in this file runs first.
+import { openPdf } from "./pdf";
 import { TEMPLATES } from "./templates";
 import { receiptHtml } from "./receipt";
 
-export function downloadInvoicePdf(
+export async function downloadInvoicePdf(
   sale: SaleDoc,
   business: BusinessSettings,
   invoicing: InvoicingSettings,
   cashierName: string | undefined,
-): void {
-  downloadPdf(TEMPLATES[invoicing.template](sale, business, invoicing, cashierName), `${sale.invoiceNo}.pdf`);
+): Promise<void> {
+  const filename = `${sale.invoiceNo}.pdf`;
+  try {
+    const def = TEMPLATES[invoicing.template](sale, business, invoicing, cashierName);
+    const buffer = await pdfMake.createPdf(def).getBuffer();
+    const savedPath = await invoke<string>("save_bytes_to_downloads", {
+      bytes: Array.from(buffer),
+      filename,
+    });
+    toast.success(`Saved ${savedPath}`);
+  } catch (e) {
+    toast.error(`Failed to save invoice PDF: ${e instanceof Error ? e.message : String(e)}`);
+  }
 }
 export function printInvoicePdf(
   sale: SaleDoc,

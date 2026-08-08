@@ -134,7 +134,7 @@ export default function InvoicesPage() {
         open={!!viewing}
         onClose={() => setViewing(null)}
         sale={viewing}
-        onPrintA4={(s) => downloadInvoicePdf(s, business, invoicing, resolveCashierName(s.cashierUid))}
+        onPrintA4={(s) => void downloadInvoicePdf(s, business, invoicing, resolveCashierName(s.cashierUid))}
         onPrintReceipt={(s) => void printReceipt(s, business, invoicing)}
       />
     </div>

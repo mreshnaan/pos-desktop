@@ -136,5 +136,6 @@ pub(crate) async fn cleanup_invoicing_settings(pool: &PgPool) {
 }
 
 pub(crate) async fn cleanup_quotations(pool: &PgPool) {
+    sqlx::query("DELETE FROM quotation_lines").execute(pool).await.unwrap();
     sqlx::query("DELETE FROM quotations").execute(pool).await.unwrap();
 }

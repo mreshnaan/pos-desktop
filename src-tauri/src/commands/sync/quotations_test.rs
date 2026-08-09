@@ -100,9 +100,12 @@ async fn push_quotation_convert_updates_status_and_converted_sale_id() {
     .await
     .unwrap();
 
-    push_quotation_convert(&remote, &serde_json::json!({ "id": Q3, "convertedSaleId": SALE_ID }))
-        .await
-        .unwrap();
+    push_quotation_convert(
+        &remote,
+        &serde_json::json!({ "id": Q3, "convertedSaleId": SALE_ID }),
+    )
+    .await
+    .unwrap();
 
     let (status, converted): (String, Option<String>) =
         sqlx::query_as("SELECT status, converted_sale_id::text FROM quotations WHERE id = $1::uuid")
@@ -112,6 +115,67 @@ async fn push_quotation_convert_updates_status_and_converted_sale_id() {
             .unwrap();
     assert_eq!(status, "converted");
     assert_eq!(converted.as_deref(), Some(SALE_ID));
+
+    cleanup_quotations(&remote).await;
+    cleanup_sales(&remote).await;
+    cleanup_user(&remote, &user_id).await;
+}
+
+const Q4: &str = "00000000-0000-0000-0000-000000000004";
+const SALE_ID_2: &str = "55555555-5555-5555-5555-555555555555";
+
+// Regression for a real bug caught in review: push_quotation_convert used to
+// leave updated_at untouched, so a peer that already pulled the pre-convert
+// row (advancing its cursor past the original updated_at) would never
+// re-select it -- pull_quotations' cursor is `WHERE updated_at > $cursor`,
+// and nothing else in Postgres bumps that column. This proves a device that
+// already has the quotation open still sees it flip to converted on a later
+// pull, not just a device pulling it for the first time.
+#[tokio::test]
+async fn a_device_that_already_pulled_a_quotation_sees_it_converted_on_a_later_pull() {
+    let local = setup_test_db().await;
+    let remote = test_remote_pool().await;
+    cleanup_quotations(&remote).await;
+    cleanup_sales(&remote).await;
+    let user_id = insert_test_user(&remote, "quotation-propagation-test@example.com").await;
+
+    push_quotation_upsert(&remote, Q4, &payload(Q4, "QUO-4", "open", &user_id)).await.unwrap();
+    do_pull_and_apply(&local, &remote).await.unwrap();
+    let (status_before,): (String,) = sqlx::query_as("SELECT status FROM quotations WHERE id = ?")
+        .bind(Q4)
+        .fetch_one(&local)
+        .await
+        .unwrap();
+    assert_eq!(status_before, "open");
+
+    sqlx::query(
+        "INSERT INTO sales (id, invoice_no, type, subtotal_cents, line_discount_cents, invoice_discount_cents,
+            discount_total_cents, tax_cents, grand_total_cents, paid_cents, balance_cents, payment_method,
+            status, cashier_id, date)
+         VALUES ($1::uuid, 'INV-PROPAGATION-TEST', 'retail', 400, 0, 0, 0, 0, 400, 400, 0, 'cash',
+            'paid', $2::uuid, now())",
+    )
+    .bind(SALE_ID_2)
+    .bind(&user_id)
+    .execute(&remote)
+    .await
+    .unwrap();
+    push_quotation_convert(
+        &remote,
+        &serde_json::json!({ "id": Q4, "convertedSaleId": SALE_ID_2 }),
+    )
+    .await
+    .unwrap();
+
+    do_pull_and_apply(&local, &remote).await.unwrap();
+    let (status_after, converted): (String, Option<String>) =
+        sqlx::query_as("SELECT status, converted_sale_id FROM quotations WHERE id = ?")
+            .bind(Q4)
+            .fetch_one(&local)
+            .await
+            .unwrap();
+    assert_eq!(status_after, "converted");
+    assert_eq!(converted.as_deref(), Some(SALE_ID_2));
 
     cleanup_quotations(&remote).await;
     cleanup_sales(&remote).await;

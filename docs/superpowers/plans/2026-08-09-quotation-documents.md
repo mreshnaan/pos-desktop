@@ -1463,7 +1463,7 @@ describe("quotationsRepo.create", () => {
     });
 
     const result = await quotationsRepo.create({
-      lines: [{ productId: "p1", name: "Widget", qty: 2, unitPriceCents: 100, unitCostCents: 0 }],
+      lines: [{ productId: "p1", name: "Widget", qty: 2, unitPriceCents: 100 }],
       type: "retail",
       expiresAt: "2026-08-23",
       createdBy: "u1",

@@ -141,7 +141,10 @@ export const businessSettingsSchema = z.object({
 });
 
 export const invoicingSettingsSchema = z.object({
-  template: z.enum(["classic", "modern", "formal"]),
+  template: z.enum([
+    "template1", "template2", "template3", "template4", "template5",
+    "template6", "template7", "template8", "template9",
+  ]),
   prefix: z.string().min(1).max(6),
   taxEnabled: z.boolean(),
   taxRatePct: z.number().min(0).max(100),
@@ -178,7 +181,7 @@ export type LedgerDoc = z.infer<typeof ledgerSchema>;
 
 export const DEFAULT_BUSINESS: BusinessSettings = { name: "My Shop" };
 export const DEFAULT_INVOICING: InvoicingSettings = {
-  template: "classic",
+  template: "template1",
   prefix: "INV",
   taxEnabled: false,
   taxRatePct: 0,

@@ -25,7 +25,7 @@ import {
 // rather than adding a third font family, which is a bigger, separate
 // decision (font licensing + bundling, like Task 5's PT Serif work) than
 // this visual-refresh request asked for.
-export const formal: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
+export const template2: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
   const palette = deriveAccentPalette(invoicing.accentColor);
   return {
     pageSize: "A4",

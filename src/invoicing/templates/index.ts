@@ -1,7 +1,7 @@
 import type { InvoiceTemplate } from "./types";
-import { classic } from "./classic";
-import { modern } from "./modern";
-import { formal } from "./formal";
+import { template1 } from "./template1";
+import { template2 } from "./template2";
+import { template3 } from "./template3";
 
-export const TEMPLATES: Record<"classic" | "modern" | "formal", InvoiceTemplate> = { classic, modern, formal };
+export const TEMPLATES: Record<string, InvoiceTemplate> = { template1, template2, template3 };
 export type TemplateId = keyof typeof TEMPLATES;

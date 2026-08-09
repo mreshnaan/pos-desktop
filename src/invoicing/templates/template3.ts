@@ -25,7 +25,7 @@ import {
 // (invoicing.fontFamily's only two options) -- approximated with Roboto
 // rather than adding a third font family, a bigger, separate decision
 // (font licensing + bundling) than this visual-refresh request asked for.
-export const modern: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
+export const template3: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
   const palette = deriveAccentPalette(invoicing.accentColor);
   return {
     pageSize: "A4",

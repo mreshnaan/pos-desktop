@@ -11,7 +11,7 @@ import {
   taxBreakdownRow,
 } from "./shared";
 
-export const classic: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
+export const template1: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
   const palette = deriveAccentPalette(invoicing.accentColor);
   return {
     pageSize: "A4",

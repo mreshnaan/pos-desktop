@@ -1086,7 +1086,8 @@ Create `src/invoicing/templates/template6.ts`:
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
-import { businessContactLines, cashierLine, deriveAccentPalette, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
+import type { Content } from "pdfmake/interfaces";
+import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAccentPalette, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
 
 // Curved banner header matching "Blue Modern Creative Professional
 // Company Invoice". Native color: deep blue.
@@ -1116,7 +1117,8 @@ export const template6: InvoiceTemplate = (sale, business, invoicing, cashierNam
       {
         absolutePosition: { x: 44, y: 34 },
         columns: [
-          { text: "INVOICE", fontSize: 30, bold: true, color: palette.onAccent, width: "*" },
+          { ...(businessLogoOrPlaceholder(business, 32) as object), width: 32 } as Content,
+          { text: "INVOICE", fontSize: 30, bold: true, color: palette.onAccent, width: "*", margin: [12, 0, 0, 0] as [number, number, number, number] },
           { text: `NO: ${sale.invoiceNo}`, fontSize: 10, bold: true, color: palette.onAccent, alignment: "right" as const, width: "auto" },
           { text: "", width: 44 },
         ],
@@ -1252,7 +1254,7 @@ Create `src/invoicing/templates/template7.ts`:
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
-import { businessContactLines, cashierLine, deriveAccentPalette, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
+import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAccentPalette, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
 
 // Matches "Red Modern Company Invoice": a two-tone (accent + dark)
 // geometric triangle corner, Montserrat headings, PT Serif body/table
@@ -1290,7 +1292,8 @@ export const template7: InvoiceTemplate = (sale, business, invoicing, cashierNam
           },
         ],
       },
-      { text: business.name.toUpperCase(), font: "Montserrat", bold: true, fontSize: 11, margin: [0, 0, 0, 6] as [number, number, number, number] },
+      businessLogoOrPlaceholder(business, 32),
+      { text: business.name, font: "Montserrat", bold: true, fontSize: 11, margin: [0, 8, 0, 6] as [number, number, number, number] },
       { text: "INVOICE", font: "Montserrat", bold: true, fontSize: 30, color: accent, margin: [0, 0, 0, 18] as [number, number, number, number] },
       {
         columns: [
@@ -1418,7 +1421,7 @@ Create `src/invoicing/templates/template8.ts`:
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
-import { businessContactLines, cashierLine, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
+import { businessContactLines, businessLogoOrPlaceholder, cashierLine, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
 
 // Matches "Simple Minimalist Business Invoice": letter-spaced heading with
 // a rule to its left, Issued To / meta two-column, Pay To bank-info block.
@@ -1430,6 +1433,7 @@ export const template8: InvoiceTemplate = (sale, business, invoicing, cashierNam
     pageSize: "A4",
     pageMargins: [50, 50, 50, 50],
     content: [
+      businessLogoOrPlaceholder(business, 32),
       {
         columns: [
           {
@@ -1438,7 +1442,7 @@ export const template8: InvoiceTemplate = (sale, business, invoicing, cashierNam
           },
           { text: "I N V O I C E", fontSize: 24, width: "auto" },
         ],
-        margin: [0, 0, 0, 40] as [number, number, number, number],
+        margin: [0, 10, 0, 40] as [number, number, number, number],
       },
       {
         columns: [
@@ -1575,10 +1579,11 @@ git commit -m "feat(desktop): add Invoice Template 8 (simple letter-spaced line,
 
 Create `src/invoicing/templates/template9.ts`:
 ```ts
+import type { Content } from "pdfmake/interfaces";
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
-import { businessContactLines, cashierLine, deriveAccentPalette, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
+import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAccentPalette, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
 
 // Matches "White Simple Invoice": a chevron logo mark, bold "INVOICE"
 // heading, dotted table row separators, a subtle corner triangle. Body
@@ -1613,11 +1618,13 @@ export const template9: InvoiceTemplate = (sale, business, invoicing, cashierNam
           {
             width: "auto",
             stack: [
+              { ...(businessLogoOrPlaceholder(business, 28) as object), alignment: "right" as const } as Content,
               {
                 canvas: [
                   { type: "polygon", points: [{ x: 0, y: 0 }, { x: 14, y: 10 }, { x: 0, y: 20 }, { x: 6, y: 10 }], color: accent },
                   { type: "polygon", points: [{ x: 12, y: 0 }, { x: 26, y: 10 }, { x: 12, y: 20 }, { x: 18, y: 10 }], color: accent },
                 ],
+                margin: [0, 6, 0, 0] as [number, number, number, number],
               },
               { text: business.name, bold: true, fontSize: 12, alignment: "right" as const, margin: [0, 6, 0, 0] as [number, number, number, number] },
               ...businessContactLines(business, invoicing.showBusinessContact).map((c) => ({

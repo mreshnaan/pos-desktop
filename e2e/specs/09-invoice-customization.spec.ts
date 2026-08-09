@@ -60,7 +60,7 @@ test("customizing invoice template settings updates the live preview and a real 
   // preview triggers -- this specific check reproducibly failed at 10s
   // even in an isolated (no concurrent load) rerun.
   await comboboxes.nth(0).click();
-  await page.getByRole("option", { name: "Formal" }).click();
+  await page.getByRole("option", { name: "Invoice Template 2" }).click();
   await expect(async () => {
     const src = await preview.getAttribute("src");
     expect(src).not.toBe(initialSrc);
@@ -74,6 +74,18 @@ test("customizing invoice template settings updates the live preview and a real 
   // single debounced render, which then makes the *next* toPass block wait
   // for a change that already happened and will never happen again.
   await page.waitForTimeout(400);
+
+  // Switch to a brand-new (not just renamed) template -- Invoice Template 4
+  // -- to prove more than just the two originally-renamed templates
+  // actually regenerate a real PDF via the numbered picker.
+  const beforeTemplate4Src = await preview.getAttribute("src");
+  await comboboxes.nth(0).click();
+  await page.getByRole("option", { name: "Invoice Template 4" }).click();
+  await expect(async () => {
+    const src = await preview.getAttribute("src");
+    expect(src).not.toBe(beforeTemplate4Src);
+    expect(src).toMatch(/^data:application\/pdf/);
+  }).toPass({ timeout: 10_000, intervals: [500] });
 
   // Switch font to Serif -- this specifically exercises the bundled
   // PTSerif-Regular.ttf font file (Task 5) actually embedding correctly in
@@ -91,7 +103,11 @@ test("customizing invoice template settings updates the live preview and a real 
 
   // Accent color: preset theme swatches (role="radio"), not a freeform
   // color input -- click a named preset instead of filling a value.
-  await page.getByRole("radio", { name: "Theme 5" }).click();
+  // Template 4 is the active template at this point (switched above), and
+  // its TEMPLATE_THEME_PRESETS swatches are Default/Charcoal/Slate/Stone --
+  // "Navy" (a template2/template1 preset name) doesn't exist here and
+  // would hang waiting for a never-appearing radio.
+  await page.getByRole("radio", { name: "Charcoal" }).click();
 
   // Toggle a field-visibility switch on (it loads unchecked -- showCashierName
   // defaults to false, unlike the other three show* flags, since no template
@@ -166,13 +182,13 @@ test("customizing invoice template settings updates the live preview and a real 
   await expect(page.getByRole("dialog")).not.toBeVisible({ timeout: 5_000 });
 
   // Restore Invoicing settings to defaults so no later spec (or a human
-  // re-running this suite) sees a customized Formal/Serif/Theme-5 invoice
-  // config left over from this test -- same cleanup discipline as
+  // re-running this suite) sees a customized Template4/Serif/Charcoal
+  // invoice config left over from this test -- same cleanup discipline as
   // removeCategory/removeProduct below.
   await navigateTo(page, "Settings");
   await page.getByRole("tab", { name: "Invoicing" }).click();
   await page.getByRole("combobox").nth(0).click();
-  await page.getByRole("option", { name: "Classic" }).click();
+  await page.getByRole("option", { name: "Invoice Template 1" }).click();
   await page.getByRole("combobox").nth(1).click();
   await page.getByRole("option", { name: "Sans-serif" }).click();
   await page.getByRole("radio", { name: "Default" }).click();

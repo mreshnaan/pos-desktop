@@ -123,10 +123,20 @@ export default async function globalSetup() {
     );
   }
 
-  // 1. Build the frontend (matches the real production build exactly).
+  // 1. Ensure Postgres has the admin user (idempotent -- ON CONFLICT DO
+  //    NOTHING in seed.rs). Every e2e run wipes local app data (below), so
+  //    the very first login always falls back to remote Postgres
+  //    (auth.rs's do_login). Depending on that shared, mutable database
+  //    already having a correct admin row is what let a stale/missing row
+  //    silently break every single spec's login -- run the same seed a
+  //    developer runs manually so this suite doesn't depend on someone
+  //    else's Postgres state staying correct.
+  execFileSync("cargo", ["run", "--bin", "seed"], { cwd: SRC_TAURI_DIR, stdio: "inherit", shell: true });
+
+  // 2. Build the frontend (matches the real production build exactly).
   execFileSync("npm", ["run", "build"], { cwd: REPO_ROOT, stdio: "inherit", shell: true });
 
-  // 2. Build a debug Tauri binary under the isolated e2e identifier.
+  // 3. Build a debug Tauri binary under the isolated e2e identifier.
   //    --no-bundle: e2e only needs the raw .exe, not installer packaging.
   await wipeE2eAppData(exePath);
   execFileSync(
@@ -139,7 +149,7 @@ export default async function globalSetup() {
     throw new Error(`${exePath} not found after tauri build`);
   }
 
-  // 3. Launch the binary with WebView2's CDP port enabled so Playwright can
+  // 4. Launch the binary with WebView2's CDP port enabled so Playwright can
   //    drive it. cwd is src-tauri/ (not REPO_ROOT) because config.rs's
   //    dotenvy::dotenv() call looks for .env in the process's current
   //    directory, and DATABASE_URL lives at src-tauri/.env.

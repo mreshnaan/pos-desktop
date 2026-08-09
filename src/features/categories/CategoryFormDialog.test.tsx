@@ -82,4 +82,30 @@ describe("CategoryFormDialog", () => {
     await waitFor(() => expect(document.querySelector(".text-red-600")).not.toBeNull());
     expect(invokeMock).not.toHaveBeenCalled();
   });
+
+  it("disables the parent picker when editing a category that has active children", async () => {
+    const laptop: WithId<CategoryDoc> = {
+      id: "cccccccc-0000-0000-0000-000000000010",
+      name: "Laptop",
+      sortOrder: 1,
+      active: true,
+      parentId: null,
+    };
+    const lenovo: WithId<CategoryDoc> = {
+      id: "cccccccc-0000-0000-0000-000000000011",
+      name: "Lenovo",
+      sortOrder: 1,
+      active: true,
+      parentId: laptop.id,
+    };
+    render(
+      <QueryClientProvider client={new QueryClient()}>
+        <CategoryFormDialog open={true} onClose={vi.fn()} editing={laptop} categories={[laptop, lenovo]} />
+      </QueryClientProvider>,
+    );
+
+    await screen.findByLabelText("Name");
+    expect(screen.getByText("Not available — this category has sub-categories.")).toBeInTheDocument();
+    expect(screen.queryByRole("combobox")).toBeNull();
+  });
 });

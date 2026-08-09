@@ -15,6 +15,8 @@ pub(super) async fn push_category_upsert(remote: &PgPool, entity_id: &str, paylo
     let sort_order = payload["sortOrder"].as_i64().ok_or_else(|| "outbox payload missing sortOrder".to_string())?;
     let active = payload["active"].as_bool().ok_or_else(|| "outbox payload missing active".to_string())?;
     let updated_at = payload["updatedAt"].as_str().ok_or_else(|| "outbox payload missing updatedAt".to_string())?;
+    // Optional, not ok_or_else like the fields above: an outbox entry
+    // queued before this branch added parentId legitimately lacks the key.
     let parent_id = payload.get("parentId").and_then(|v| v.as_str());
 
     sqlx::query(

@@ -21,12 +21,20 @@ function toDoc(row: CategoryRustRow): WithId<CategoryDoc> {
 // sortOrder across the whole flat list.
 export function orderCategoriesForDisplay(categories: WithId<CategoryDoc>[]): WithId<CategoryDoc>[] {
   const topLevel = categories.filter((c) => c.parentId === null).sort((a, b) => a.sortOrder - b.sortOrder);
+  const topLevelIds = new Set(topLevel.map((c) => c.id));
   const result: WithId<CategoryDoc>[] = [];
   for (const parent of topLevel) {
     result.push(parent);
     const children = categories.filter((c) => c.parentId === parent.id).sort((a, b) => a.sortOrder - b.sortOrder);
     result.push(...children);
   }
+  // A child whose parent isn't in this list (e.g. the parent was
+  // deactivated on another device before this device saw the child) would
+  // otherwise vanish silently -- surface it instead of hiding it.
+  const orphans = categories
+    .filter((c) => c.parentId !== null && !topLevelIds.has(c.parentId))
+    .sort((a, b) => a.sortOrder - b.sortOrder);
+  result.push(...orphans);
   return result;
 }
 

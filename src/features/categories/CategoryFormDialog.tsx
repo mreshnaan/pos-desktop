@@ -42,9 +42,13 @@ export function CategoryFormDialog({
   const hasActiveChildren = editing ? categories.some((c) => c.parentId === editing.id) : false;
 
   async function onSubmit(data: CategoryDoc) {
-    await categoriesRepo.save(editing?.id ?? null, data);
-    toast.success(editing ? "Category updated" : "Category created");
-    onClose();
+    try {
+      await categoriesRepo.save(editing?.id ?? null, data);
+      toast.success(editing ? "Category updated" : "Category created");
+      onClose();
+    } catch (e) {
+      toast.error(e instanceof Error ? e.message : String(e));
+    }
   }
 
   return (

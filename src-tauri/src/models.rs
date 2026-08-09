@@ -115,6 +115,54 @@ pub struct SaleWithLines {
     pub lines: Vec<SaleLine>,
 }
 
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct Quotation {
+    pub id: String,
+    pub quote_no: String,
+    pub customer_id: Option<String>,
+    pub customer_name: Option<String>,
+    #[serde(rename = "type")]
+    #[sqlx(rename = "type")]
+    pub quotation_type: String,
+    pub subtotal_cents: i64,
+    pub line_discount_cents: i64,
+    pub invoice_discount_cents: i64,
+    pub discount_total_cents: i64,
+    pub tax_rate_pct: Option<f64>,
+    pub tax_cents: i64,
+    pub grand_total_cents: i64,
+    pub status: String,
+    pub expires_at: String,
+    pub converted_sale_id: Option<String>,
+    pub created_by: String,
+    pub date: String,
+}
+
+#[derive(Debug, Serialize, Deserialize, FromRow, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotationLine {
+    pub id: String,
+    pub quotation_id: String,
+    pub product_id: String,
+    pub name: String,
+    pub qty: f64,
+    pub unit_price_cents: i64,
+    pub discount_kind: Option<String>,
+    pub discount_value: Option<f64>,
+}
+
+// Not a #[derive(FromRow)] type -- quotation_lines is a separate table,
+// assembled onto its parent Quotation in Rust, not read off one flat SQL
+// row. Mirrors SaleWithLines exactly.
+#[derive(Debug, Serialize, Clone)]
+#[serde(rename_all = "camelCase")]
+pub struct QuotationWithLines {
+    #[serde(flatten)]
+    pub quotation: Quotation,
+    pub lines: Vec<QuotationLine>,
+}
+
 #[derive(Debug, Serialize, Clone)]
 #[serde(rename_all = "camelCase")]
 pub struct CashierSummary {

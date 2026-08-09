@@ -5,6 +5,7 @@ pub mod devices;
 pub mod files;
 pub mod products;
 pub mod purchases;
+pub mod quotations;
 pub mod remote_config;
 pub mod reports;
 pub mod sales;

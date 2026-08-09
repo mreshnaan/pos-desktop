@@ -17,6 +17,7 @@ import ProductsPage from "@/features/products/ProductsPage";
 import CustomersPage from "@/features/customers/CustomersPage";
 import PosPage from "@/features/pos/PosPage";
 import InvoicesPage from "@/features/invoices/InvoicesPage";
+import QuotationsPage from "@/features/quotations/QuotationsPage";
 import SuppliersPage from "@/features/suppliers/SuppliersPage";
 import PurchasesPage from "@/features/purchases/PurchasesPage";
 import ReportsPage from "@/features/reports/ReportsPage";
@@ -47,6 +48,7 @@ export const appRoutes: RouteObject[] = [
       { path: "/customers", element: <CustomersPage /> },
       { path: "/pos", element: <PosPage /> },
       { path: "/invoices", element: <InvoicesPage /> },
+      { path: "/quotations", element: <QuotationsPage /> },
       {
         path: "/suppliers",
         element: (

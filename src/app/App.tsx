@@ -88,7 +88,7 @@ const router = createHashRouter(appRoutes);
 // Sync starts on launch, not after login, so data is already syncing by sign-in.
 function SyncLifecycle() {
   useEffect(() => {
-    const orchestrator = createSyncOrchestrator();
+    const orchestrator = createSyncOrchestrator(queryClient);
     orchestrator.start();
     return () => orchestrator.stop();
   }, []);

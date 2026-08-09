@@ -1,27 +1,34 @@
 import { invoke } from "@tauri-apps/api/core";
+import type { QueryClient } from "@tanstack/react-query";
 import { SYNC_POLL_INTERVAL_MS } from "./constants";
 
-async function runOnce(): Promise<void> {
+async function runOnce(queryClient: QueryClient): Promise<void> {
   await invoke("drain_and_push");
-  await invoke("pull_and_apply");
+  const applied = await invoke<number>("pull_and_apply");
+  // A page already mounted when another device's change lands via this pull
+  // never remounts to pick it up on its own (React Query's refetchOnMount
+  // only fires on mount) -- invalidate everything so an already-open
+  // Reports/Customers/Products view reflects it without the user having to
+  // navigate away and back.
+  if (applied > 0) queryClient.invalidateQueries();
 }
 
-function runOnceIgnoringErrors(): void {
-  runOnce().catch((error: unknown) => {
+function runOnceIgnoringErrors(queryClient: QueryClient): void {
+  runOnce(queryClient).catch((error: unknown) => {
     console.error("syncOrchestrator: drain_and_push/pull_and_apply failed", error);
   });
 }
 
-export function createSyncOrchestrator() {
+export function createSyncOrchestrator(queryClient: QueryClient) {
   let timer: ReturnType<typeof setInterval> | null = null;
 
   function handleOnline() {
-    runOnceIgnoringErrors();
+    runOnceIgnoringErrors(queryClient);
   }
 
   function start(): void {
-    runOnceIgnoringErrors();
-    timer = setInterval(runOnceIgnoringErrors, SYNC_POLL_INTERVAL_MS);
+    runOnceIgnoringErrors(queryClient);
+    timer = setInterval(() => runOnceIgnoringErrors(queryClient), SYNC_POLL_INTERVAL_MS);
     window.addEventListener("online", handleOnline);
   }
 

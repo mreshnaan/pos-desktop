@@ -1,5 +1,5 @@
 import { describe, it, expect, vi, beforeEach } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { render, screen, waitFor } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { InvoicingTab } from "./InvoicingTab";
 
@@ -74,5 +74,27 @@ describe("InvoicingTab", () => {
     await user.click(screen.getByRole("option", { name: "Invoice Template 4" }));
 
     expect(screen.getByRole("radio", { name: "Default" })).toHaveAttribute("aria-checked", "true");
+  });
+
+  it("persists the quote prefix and validity fields", async () => {
+    const user = userEvent.setup();
+    render(<InvoicingTab />);
+
+    const quotePrefixInput = await screen.findByLabelText("Quotation number prefix");
+    await user.clear(quotePrefixInput);
+    await user.type(quotePrefixInput, "EST");
+
+    const validityInput = screen.getByLabelText("Quote validity (days)");
+    await user.clear(validityInput);
+    await user.type(validityInput, "30");
+
+    await user.click(screen.getByRole("button", { name: "Save" }));
+
+    await waitFor(() => {
+      expect(invokeMock).toHaveBeenCalledWith(
+        "save_invoicing_settings",
+        expect.objectContaining({ quotePrefix: "EST", quoteValidityDays: 30 }),
+      );
+    });
   });
 });

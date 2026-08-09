@@ -186,6 +186,26 @@ export function InvoicingTab() {
           <p className="text-sm text-red-600">{form.formState.errors.prefix.message}</p>
         )}
       </div>
+      <div>
+        <Label htmlFor="quotePrefix">Quotation number prefix</Label>
+        <Input id="quotePrefix" {...form.register("quotePrefix")} />
+        {form.formState.errors.quotePrefix && (
+          <p className="text-sm text-red-600">{form.formState.errors.quotePrefix.message}</p>
+        )}
+      </div>
+      <div>
+        <Label htmlFor="quoteValidityDays">Quote validity (days)</Label>
+        <Input
+          id="quoteValidityDays"
+          type="number"
+          min={1}
+          max={365}
+          {...form.register("quoteValidityDays", { valueAsNumber: true })}
+        />
+        {form.formState.errors.quoteValidityDays && (
+          <p className="text-sm text-red-600">{form.formState.errors.quoteValidityDays.message}</p>
+        )}
+      </div>
       <div className="flex items-center gap-2">
         <Controller
           name="taxEnabled"

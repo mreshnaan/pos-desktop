@@ -1082,8 +1082,8 @@ In `DEFAULT_INVOICING`, add after `prefix: "INV",`:
 
 - [ ] **Step 3: Run the existing schema-adjacent tests**
 
-Run: `npx vitest run src/data/schemas src/features/settings/InvoicingTab.test.tsx`
-Expected: `InvoicingTab.test.tsx` will fail here (Task 9 adds the corresponding UI fields) — that's expected at this point; confirm the failures are specifically about the two new fields being absent from the form, not a schema syntax error. No `schemas.test.ts` currently exists in this codebase (schemas are exercised indirectly through each feature's own tests), so this step doesn't need a dedicated new test file.
+Run: `npx vitest run src/data/schemas.test.ts src/features/settings/InvoicingTab.test.tsx`
+Expected: both pass unmodified. `InvoicingTab.tsx` builds its form as `useForm({ resolver: zodResolver(invoicingSettingsSchema), values: settings })` with `settings` state defaulting to `DEFAULT_INVOICING` (via `settingsRepo.watchInvoicing`'s `row ?? DEFAULT_INVOICING` fallback) — since `DEFAULT_INVOICING` already carries valid `quotePrefix`/`quoteValidityDays`, the two new required schema fields are always present in the form's live data even before Task 9 adds UI controls for them, so nothing here breaks. `src/data/schemas.test.ts` already exists in this codebase (pre-dates this branch) — do not create a new file; this step doesn't add any quotation-specific tests to it, it only confirms nothing regressed.
 
 - [ ] **Step 4: Typecheck**
 
@@ -1095,6 +1095,141 @@ Expected: errors only in files Task 5+ will touch (repos/components not yet upda
 ```bash
 git add src/data/schemas.ts
 git commit -m "feat(desktop): add quotation schema and quote prefix/validity settings fields"
+```
+
+---
+
+### Task 4b: Backend persistence for the quote prefix/validity settings
+
+**Discovered during Task 4's review**: Task 4 only added `quotePrefix`/`quoteValidityDays` to the *frontend* Zod schema. The `invoicing_settings` table, its Rust commands, and its sync push/pull never gained matching columns/fields — without this task, Task 9's Settings UI would build a form the backend can't actually persist (either a compile error in `settings.ts`'s already-explicit field-by-field `invoke()` call, or the values silently never reaching the database). This task closes that gap using the exact pattern the existing `accent_color`/`font_family`/etc. fields already established (`0012_invoicing_customization.sql`/`0015_invoicing_customization.sql`).
+
+**Files:**
+- Create: `src-tauri/migrations/postgres/0018_quote_settings.sql`
+- Create: `src-tauri/migrations/sqlite/0022_quote_settings.sql`
+- Modify: `src-tauri/src/models.rs`
+- Modify: `src-tauri/src/commands/settings.rs`
+- Modify: `src-tauri/src/commands/settings_test.rs`
+- Modify: `src-tauri/src/commands/sync/settings.rs`
+- Modify: `src-tauri/src/commands/sync/settings_test.rs`
+- Modify: `src-tauri/src/db_test.rs` (only if it asserts specific `invoicing_settings` columns — check first; the existing table-list tests assert table *names* only, not column lists, so this is likely a no-op check)
+- Modify: `src/data/repositories/settings.ts`
+- Modify: `src/data/repositories/settings.test.ts`
+
+**Interfaces:**
+- Consumes: `quotePrefix`/`quoteValidityDays` on `InvoicingSettings`/`invoicingSettingsSchema` (Task 4).
+- Produces: a full round trip for both fields — Settings UI (Task 9) save → local SQLite → outbox → Postgres → pull → back into any other device's local SQLite.
+
+- [ ] **Step 1: Postgres migration**
+
+Create `src-tauri/migrations/postgres/0018_quote_settings.sql`:
+```sql
+ALTER TABLE invoicing_settings ADD COLUMN quote_prefix text NOT NULL DEFAULT 'QUO';
+ALTER TABLE invoicing_settings ADD COLUMN quote_validity_days integer NOT NULL DEFAULT 14;
+```
+
+- [ ] **Step 2: SQLite migration**
+
+Create `src-tauri/migrations/sqlite/0022_quote_settings.sql`:
+```sql
+ALTER TABLE invoicing_settings ADD COLUMN quote_prefix text NOT NULL DEFAULT 'QUO';
+ALTER TABLE invoicing_settings ADD COLUMN quote_validity_days integer NOT NULL DEFAULT 14;
+```
+
+- [ ] **Step 3: Extend the `InvoicingSettings` Rust struct**
+
+In `src-tauri/src/models.rs`, add two fields to the existing `InvoicingSettings` struct, right after `pub prefix: String,`:
+```rust
+    pub quote_prefix: String,
+    pub quote_validity_days: i32,
+```
+
+- [ ] **Step 4: Extend `settings.rs`**
+
+In `src-tauri/src/commands/settings.rs`:
+
+`do_get_invoicing_settings`'s `SELECT` — add `quote_prefix, quote_validity_days` to the column list (right after `prefix,`):
+```rust
+    sqlx::query_as(
+        "SELECT template, prefix, quote_prefix, quote_validity_days, tax_enabled, tax_rate_pct, currency,
+                accent_color, font_family, show_business_contact, show_footer_note,
+                show_tax_breakdown, show_cashier_name
+         FROM invoicing_settings WHERE id = ?",
+    )
+```
+
+`do_save_invoicing_settings` — add two parameters right after `prefix: String,`:
+```rust
+    quote_prefix: String,
+    quote_validity_days: i32,
+```
+and thread them through its `INSERT ... ON CONFLICT DO UPDATE` (add `quote_prefix, quote_validity_days` to the column list right after `prefix`, add two more `?` placeholders in the matching position, add `.bind(&quote_prefix).bind(quote_validity_days)` right after `.bind(&prefix)`, and add `quote_prefix = excluded.quote_prefix, quote_validity_days = excluded.quote_validity_days,` to the `DO UPDATE SET` clause right after `prefix = excluded.prefix,`), and add them to the outbox `payload` JSON (`"quotePrefix": quote_prefix, "quoteValidityDays": quote_validity_days,` right after `"prefix": prefix,`).
+
+`save_invoicing_settings` (the `#[tauri::command]` wrapper) — add the same two parameters right after `prefix: String,` and pass them through to `do_save_invoicing_settings` in the same position.
+
+- [ ] **Step 5: Update `settings_test.rs`**
+
+In `src-tauri/src/commands/settings_test.rs`, `save_invoicing_settings_round_trips_and_a_second_save_overwrites_in_place` calls `do_save_invoicing_settings` positionally twice. Add `"QUO".to_string(), 14,` as two new arguments right after `"INV".to_string(),` in the first call, and `"EST".to_string(), 30,` right after `"SHOP".to_string(),` in the second call. Add matching assertions:
+```rust
+    assert_eq!(saved.quote_prefix, "QUO");
+    assert_eq!(saved.quote_validity_days, 14);
+```
+right after `assert_eq!(saved.template, "template1");`, and:
+```rust
+    assert_eq!(resaved.quote_prefix, "EST");
+    assert_eq!(resaved.quote_validity_days, 30);
+```
+right after `assert_eq!(resaved.template, "template2");`.
+
+- [ ] **Step 6: Extend `sync/settings.rs`**
+
+In `src-tauri/src/commands/sync/settings.rs`:
+
+`push_invoicing_settings_upsert` — add after the `prefix` extraction:
+```rust
+    let quote_prefix = payload["quotePrefix"].as_str().ok_or_else(|| "invoicing_settings payload missing quotePrefix".to_string())?;
+    let quote_validity_days = payload["quoteValidityDays"].as_i64().ok_or_else(|| "invoicing_settings payload missing quoteValidityDays".to_string())?;
+```
+Add `quote_prefix, quote_validity_days` to the `INSERT` column list right after `prefix,`, add two more `$N` placeholders in the matching position (renumber every placeholder after them by 2), add `quote_prefix = excluded.quote_prefix, quote_validity_days = excluded.quote_validity_days,` to `ON CONFLICT ... DO UPDATE SET` right after `prefix = excluded.prefix,`, and add `.bind(quote_prefix).bind(quote_validity_days as i32)` right after `.bind(prefix)`.
+
+`InvoicingSettingsPullRow` — add `quote_prefix: String, quote_validity_days: i32,` right after `prefix: String,`.
+
+`pull_invoicing_settings` — add `quote_prefix, quote_validity_days` to the `SELECT` column list right after `prefix,`, add `quote_prefix, quote_validity_days` to the local `INSERT` column list right after `prefix,` (with two more `?` placeholders in the matching position), add `quote_prefix = excluded.quote_prefix, quote_validity_days = excluded.quote_validity_days,` to its own `ON CONFLICT DO UPDATE SET`, and add `.bind(&row.quote_prefix).bind(row.quote_validity_days)` right after `.bind(&row.prefix)`.
+
+- [ ] **Step 7: Update `sync/settings_test.rs`**
+
+In `src-tauri/src/commands/sync/settings_test.rs`, the `payload` in `push_invoicing_settings_upsert_writes_the_new_style_fields` (or equivalently-named test) needs `"quotePrefix": "QUO", "quoteValidityDays": 14,` added right after `"prefix": "INV",`.
+
+- [ ] **Step 8: Extend `settings.ts`**
+
+In `src/data/repositories/settings.ts`'s `saveInvoicing`, add two lines to the explicit `invoke()` argument object, right after `prefix: clean.prefix,`:
+```ts
+      quotePrefix: clean.quotePrefix,
+      quoteValidityDays: clean.quoteValidityDays,
+```
+
+- [ ] **Step 9: Fix the `settings.test.ts` fixture**
+
+Task 4's review found `npx tsc -p tsconfig.app.json --noEmit` already reports one error at `src/data/repositories/settings.test.ts:132` — a test fixture object missing the two new required fields. Open that file, find the fixture, and add `quotePrefix: "QUO", quoteValidityDays: 14,` (or matching values already used by that specific fixture) so it satisfies `InvoicingSettings`.
+
+- [ ] **Step 10: Run the tests**
+
+Run: `cd src-tauri && cargo test --lib commands::settings -- --test-threads=1` and `cargo test --lib commands::sync::settings_test -- --test-threads=1`
+Expected: all pass, including the two new assertions added in Step 5.
+
+Run: `cd src-tauri && cargo test --lib -- --test-threads=1`
+Expected: all pass (rerun once if the known pre-existing `categories_test` shared-Postgres flake appears).
+
+Run: `npx vitest run`
+Expected: all pass.
+
+Run: `npx tsc -p tsconfig.app.json --noEmit`
+Expected: no errors (the `settings.test.ts:132` error from Task 4's review is now fixed).
+
+- [ ] **Step 11: Commit**
+
+```bash
+git add src-tauri/migrations/postgres/0018_quote_settings.sql src-tauri/migrations/sqlite/0022_quote_settings.sql src-tauri/src/models.rs src-tauri/src/commands/settings.rs src-tauri/src/commands/settings_test.rs src-tauri/src/commands/sync/settings.rs src-tauri/src/commands/sync/settings_test.rs src/data/repositories/settings.ts src/data/repositories/settings.test.ts
+git commit -m "feat(desktop): persist quote prefix/validity settings end to end"
 ```
 
 ---

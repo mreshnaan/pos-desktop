@@ -66,6 +66,8 @@ async fn save_invoicing_settings_round_trips_and_a_second_save_overwrites_in_pla
         &pool,
         "template1".to_string(),
         "INV".to_string(),
+        "QUO".to_string(),
+        14,
         false,
         0.0,
         "LKR".to_string(),
@@ -87,11 +89,15 @@ async fn save_invoicing_settings_round_trips_and_a_second_save_overwrites_in_pla
     assert!(saved.show_tax_breakdown);
     assert!(saved.show_cashier_name);
     assert_eq!(saved.template, "template1");
+    assert_eq!(saved.quote_prefix, "QUO");
+    assert_eq!(saved.quote_validity_days, 14);
 
     let resaved = do_save_invoicing_settings(
         &pool,
         "template2".to_string(),
         "SHOP".to_string(),
+        "EST".to_string(),
+        30,
         true,
         15.5,
         "LKR".to_string(),
@@ -114,6 +120,8 @@ async fn save_invoicing_settings_round_trips_and_a_second_save_overwrites_in_pla
     assert!(!resaved.show_footer_note);
     assert!(!resaved.show_tax_breakdown);
     assert!(!resaved.show_cashier_name);
+    assert_eq!(resaved.quote_prefix, "EST");
+    assert_eq!(resaved.quote_validity_days, 30);
 
     let (row_count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM invoicing_settings")
         .fetch_one(&pool)

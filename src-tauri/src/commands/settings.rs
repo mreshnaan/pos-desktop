@@ -63,7 +63,7 @@ pub(crate) async fn do_save_business_settings(
 
 pub(crate) async fn do_get_invoicing_settings(pool: &SqlitePool) -> Result<Option<InvoicingSettings>, String> {
     sqlx::query_as(
-        "SELECT template, prefix, tax_enabled, tax_rate_pct, currency,
+        "SELECT template, prefix, quote_prefix, quote_validity_days, tax_enabled, tax_rate_pct, currency,
                 accent_color, font_family, show_business_contact, show_footer_note,
                 show_tax_breakdown, show_cashier_name
          FROM invoicing_settings WHERE id = ?",
@@ -78,6 +78,8 @@ pub(crate) async fn do_save_invoicing_settings(
     pool: &SqlitePool,
     template: String,
     prefix: String,
+    quote_prefix: String,
+    quote_validity_days: i32,
     tax_enabled: bool,
     tax_rate_pct: f64,
     currency: String,
@@ -93,11 +95,12 @@ pub(crate) async fn do_save_invoicing_settings(
     let mut tx = pool.begin().await.map_err(|e| e.to_string())?;
     sqlx::query(
         "INSERT INTO invoicing_settings
-           (id, template, prefix, tax_enabled, tax_rate_pct, currency,
+           (id, template, prefix, quote_prefix, quote_validity_days, tax_enabled, tax_rate_pct, currency,
             accent_color, font_family, show_business_contact, show_footer_note,
             show_tax_breakdown, show_cashier_name, updated_at)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(id) DO UPDATE SET template = excluded.template, prefix = excluded.prefix,
+           quote_prefix = excluded.quote_prefix, quote_validity_days = excluded.quote_validity_days,
            tax_enabled = excluded.tax_enabled, tax_rate_pct = excluded.tax_rate_pct,
            currency = excluded.currency, accent_color = excluded.accent_color,
            font_family = excluded.font_family, show_business_contact = excluded.show_business_contact,
@@ -107,6 +110,8 @@ pub(crate) async fn do_save_invoicing_settings(
     .bind(INVOICING_SETTINGS_ID)
     .bind(&template)
     .bind(&prefix)
+    .bind(&quote_prefix)
+    .bind(quote_validity_days)
     .bind(tax_enabled)
     .bind(tax_rate_pct)
     .bind(&currency)
@@ -122,7 +127,9 @@ pub(crate) async fn do_save_invoicing_settings(
     .map_err(|e| e.to_string())?;
 
     let payload = json!({
-        "template": template, "prefix": prefix, "taxEnabled": tax_enabled,
+        "template": template, "prefix": prefix,
+        "quotePrefix": quote_prefix, "quoteValidityDays": quote_validity_days,
+        "taxEnabled": tax_enabled,
         "taxRatePct": tax_rate_pct, "currency": currency, "accentColor": accent_color,
         "fontFamily": font_family, "showBusinessContact": show_business_contact,
         "showFooterNote": show_footer_note, "showTaxBreakdown": show_tax_breakdown,
@@ -168,6 +175,8 @@ pub async fn save_invoicing_settings(
     session: State<'_, SessionState>,
     template: String,
     prefix: String,
+    quote_prefix: String,
+    quote_validity_days: i32,
     tax_enabled: bool,
     tax_rate_pct: f64,
     currency: String,
@@ -180,7 +189,7 @@ pub async fn save_invoicing_settings(
 ) -> Result<InvoicingSettings, String> {
     require_admin(session.0.lock().unwrap().as_ref())?;
     do_save_invoicing_settings(
-        pool.inner(), template, prefix, tax_enabled, tax_rate_pct, currency,
+        pool.inner(), template, prefix, quote_prefix, quote_validity_days, tax_enabled, tax_rate_pct, currency,
         accent_color, font_family, show_business_contact, show_footer_note,
         show_tax_breakdown, show_cashier_name,
     )

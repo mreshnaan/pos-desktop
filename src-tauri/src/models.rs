@@ -265,6 +265,8 @@ pub struct BusinessSettings {
 pub struct InvoicingSettings {
     pub template: String,
     pub prefix: String,
+    pub quote_prefix: String,
+    pub quote_validity_days: i32,
     pub tax_enabled: bool,
     pub tax_rate_pct: f64,
     pub currency: String,

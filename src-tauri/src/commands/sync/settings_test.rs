@@ -59,7 +59,7 @@ async fn drain_and_push_sends_pending_invoicing_settings_to_postgres_and_clears_
     let remote = test_remote_pool().await;
     cleanup_invoicing_settings(&remote).await;
     crate::commands::settings::do_save_invoicing_settings(
-        &local, "template3".to_string(), "SHOP".to_string(), true, 15.0, "LKR".to_string(),
+        &local, "template3".to_string(), "SHOP".to_string(), "QUO".to_string(), 14, true, 15.0, "LKR".to_string(),
         "#000000".to_string(), "sans".to_string(), true, true, true, true,
     )
     .await
@@ -108,7 +108,8 @@ async fn push_invoicing_settings_upsert_writes_the_new_style_fields() {
     cleanup_invoicing_settings(&remote).await;
 
     let payload = serde_json::json!({
-        "template": "template2", "prefix": "INV", "taxEnabled": true, "taxRatePct": 10.0,
+        "template": "template2", "prefix": "INV", "quotePrefix": "QUO", "quoteValidityDays": 14,
+        "taxEnabled": true, "taxRatePct": 10.0,
         "currency": "LKR", "accentColor": "#ff5500", "fontFamily": "serif",
         "showBusinessContact": false, "showFooterNote": false,
         "showTaxBreakdown": false, "showCashierName": false,
@@ -178,7 +179,8 @@ async fn invoicing_settings_template_check_constraint_accepts_all_nine_templates
 
     let payload = |template: &str| {
         serde_json::json!({
-            "template": template, "prefix": "INV", "taxEnabled": false, "taxRatePct": 0.0,
+            "template": template, "prefix": "INV", "quotePrefix": "QUO", "quoteValidityDays": 14,
+            "taxEnabled": false, "taxRatePct": 0.0,
             "currency": "LKR", "accentColor": "#000000", "fontFamily": "sans",
             "showBusinessContact": true, "showFooterNote": true,
             "showTaxBreakdown": true, "showCashierName": true,

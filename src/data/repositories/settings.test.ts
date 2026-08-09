@@ -132,6 +132,8 @@ describe("settingsRepo (Tauri-backed)", () => {
     await settingsRepo.saveInvoicing({
       template: "template3",
       prefix: "SHOP",
+      quotePrefix: "QUO",
+      quoteValidityDays: 14,
       taxEnabled: true,
       taxRatePct: 15,
       currency: "LKR",

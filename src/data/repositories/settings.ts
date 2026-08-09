@@ -103,6 +103,8 @@ export const settingsRepo = {
     await invoke<InvoicingSettings>("save_invoicing_settings", {
       template: clean.template,
       prefix: clean.prefix,
+      quotePrefix: clean.quotePrefix,
+      quoteValidityDays: clean.quoteValidityDays,
       taxEnabled: clean.taxEnabled,
       taxRatePct: clean.taxRatePct,
       currency: clean.currency,

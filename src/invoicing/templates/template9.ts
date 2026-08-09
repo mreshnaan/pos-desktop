@@ -92,7 +92,7 @@ export const template9: InvoiceTemplate = (sale, business, invoicing, cashierNam
           hLineWidth: () => 0.75,
           vLineWidth: () => 0,
           hLineColor: () => "#bbbbbb",
-          dashLine: () => ({ length: 2, space: 2 }) as unknown as undefined,
+          hLineStyle: () => ({ dash: { length: 2, space: 2 } }),
         },
       },
       {

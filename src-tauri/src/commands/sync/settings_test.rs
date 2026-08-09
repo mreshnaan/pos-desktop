@@ -59,7 +59,7 @@ async fn drain_and_push_sends_pending_invoicing_settings_to_postgres_and_clears_
     let remote = test_remote_pool().await;
     cleanup_invoicing_settings(&remote).await;
     crate::commands::settings::do_save_invoicing_settings(
-        &local, "modern".to_string(), "SHOP".to_string(), true, 15.0, "LKR".to_string(),
+        &local, "template3".to_string(), "SHOP".to_string(), true, 15.0, "LKR".to_string(),
         "#000000".to_string(), "sans".to_string(), true, true, true, true,
     )
     .await
@@ -84,7 +84,7 @@ async fn pull_and_apply_brings_a_remote_only_invoicing_settings_row_into_local_s
     let remote = test_remote_pool().await;
     cleanup_invoicing_settings(&remote).await;
 
-    sqlx::query("INSERT INTO invoicing_settings (id, template, prefix, tax_enabled, tax_rate_pct, currency) VALUES ('invoicing', 'classic', 'REMOTE', true, 8.5, 'LKR')")
+    sqlx::query("INSERT INTO invoicing_settings (id, template, prefix, tax_enabled, tax_rate_pct, currency) VALUES ('invoicing', 'template1', 'REMOTE', true, 8.5, 'LKR')")
         .execute(&remote)
         .await
         .unwrap();
@@ -108,7 +108,7 @@ async fn push_invoicing_settings_upsert_writes_the_new_style_fields() {
     cleanup_invoicing_settings(&remote).await;
 
     let payload = serde_json::json!({
-        "template": "formal", "prefix": "INV", "taxEnabled": true, "taxRatePct": 10.0,
+        "template": "template2", "prefix": "INV", "taxEnabled": true, "taxRatePct": 10.0,
         "currency": "LKR", "accentColor": "#ff5500", "fontFamily": "serif",
         "showBusinessContact": false, "showFooterNote": false,
         "showTaxBreakdown": false, "showCashierName": false,

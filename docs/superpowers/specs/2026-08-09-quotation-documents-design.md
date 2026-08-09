@@ -91,7 +91,6 @@ export const quotationSchema = z.object({
   customerName: z.string().optional(),
   type: z.enum(["retail", "wholesale"]),
   lines: z.array(quotationLineSchema).min(1),
-  invoiceDiscount: discountSchema.nullish(),
   subtotalCents: cents,
   lineDiscountCents: cents,
   invoiceDiscountCents: cents,

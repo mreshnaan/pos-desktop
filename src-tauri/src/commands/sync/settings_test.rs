@@ -129,3 +129,72 @@ async fn push_invoicing_settings_upsert_writes_the_new_style_fields() {
 
     cleanup_invoicing_settings(&remote).await;
 }
+
+// Tests 0016_invoice_templates_rename.sql's CASE rewrite on a scratch table,
+// since the live CHECK constraint it also installs now rejects the old
+// 'classic'/'formal'/'modern' values.
+#[tokio::test]
+async fn invoice_template_rename_migration_maps_legacy_names_to_numbered_templates() {
+    let remote = test_remote_pool().await;
+    // TEMP TABLE is connection-scoped; a tx pins every query to one connection.
+    let mut tx = remote.begin().await.unwrap();
+
+    sqlx::query("CREATE TEMP TABLE test_template_rewrite (template text)").execute(&mut *tx).await.unwrap();
+    sqlx::query(
+        "INSERT INTO test_template_rewrite (template) VALUES ('classic'), ('formal'), ('modern'), ('template5')",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+    sqlx::query(
+        "UPDATE test_template_rewrite SET template = CASE template
+           WHEN 'classic' THEN 'template1'
+           WHEN 'formal' THEN 'template2'
+           WHEN 'modern' THEN 'template3'
+           ELSE template
+         END",
+    )
+    .execute(&mut *tx)
+    .await
+    .unwrap();
+
+    let mut rows: Vec<String> = sqlx::query_as::<_, (String,)>("SELECT template FROM test_template_rewrite")
+        .fetch_all(&mut *tx)
+        .await
+        .unwrap()
+        .into_iter()
+        .map(|(t,)| t)
+        .collect();
+    rows.sort();
+    assert_eq!(rows, vec!["template1", "template2", "template3", "template5"]);
+}
+
+#[tokio::test]
+async fn invoicing_settings_template_check_constraint_accepts_all_nine_templates_and_rejects_an_invalid_one() {
+    let _guard = categories_test_lock().lock().await;
+    let remote = test_remote_pool().await;
+    cleanup_invoicing_settings(&remote).await;
+
+    let payload = |template: &str| {
+        serde_json::json!({
+            "template": template, "prefix": "INV", "taxEnabled": false, "taxRatePct": 0.0,
+            "currency": "LKR", "accentColor": "#000000", "fontFamily": "sans",
+            "showBusinessContact": true, "showFooterNote": true,
+            "showTaxBreakdown": true, "showCashierName": true,
+            "updatedAt": "2026-01-01T00:00:00Z",
+        })
+    };
+
+    for n in 1..=9 {
+        let name = format!("template{n}");
+        push_invoicing_settings_upsert(&remote, "invoicing", &payload(&name))
+            .await
+            .unwrap_or_else(|e| panic!("{name} should satisfy the CHECK constraint: {e}"));
+    }
+
+    let result = push_invoicing_settings_upsert(&remote, "invoicing", &payload("bogus")).await;
+    assert!(result.is_err(), "an unrecognized template value must violate the CHECK constraint");
+
+    cleanup_invoicing_settings(&remote).await;
+}

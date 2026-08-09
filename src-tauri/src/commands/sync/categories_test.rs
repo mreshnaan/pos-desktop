@@ -41,7 +41,7 @@ async fn pull_and_apply_brings_a_remote_only_category_into_local_sqlite() {
         .await
         .unwrap();
 
-    let applied = do_pull_and_apply(&local, &remote).await.unwrap();
+    let applied = pull_categories(&local, &remote).await.unwrap();
 
     assert_eq!(applied, 1);
     let (name,): (String,) = sqlx::query_as("SELECT name FROM categories WHERE name = 'Snacks'")
@@ -119,7 +119,7 @@ async fn pull_and_apply_lets_a_genuinely_newer_remote_update_win() {
         .await
         .unwrap();
 
-    let applied = do_pull_and_apply(&local, &remote).await.unwrap();
+    let applied = pull_categories(&local, &remote).await.unwrap();
 
     assert_eq!(applied, 1, "the genuinely newer remote row must be counted as applied");
     let (name,): (String,) = sqlx::query_as("SELECT name FROM categories WHERE id = ?")
@@ -168,7 +168,7 @@ async fn pull_and_apply_recovers_from_a_malformed_stored_cursor_instead_of_faili
         .await
         .unwrap();
 
-    let applied = do_pull_and_apply(&local, &remote).await.unwrap();
+    let applied = pull_categories(&local, &remote).await.unwrap();
 
     assert_eq!(applied, 1, "a malformed cursor must trigger a full resync, not an error");
     let (name,): (String,) = sqlx::query_as("SELECT name FROM categories WHERE name = 'Recovered'")
@@ -215,7 +215,7 @@ async fn pull_and_apply_recovers_from_a_malformed_local_row_timestamp_instead_of
         .await
         .unwrap();
 
-    let applied = do_pull_and_apply(&local, &remote).await.unwrap();
+    let applied = pull_categories(&local, &remote).await.unwrap();
 
     assert_eq!(applied, 1, "a malformed local row timestamp must let the remote row win, not error");
     let (name, updated_at): (String, String) =
@@ -277,7 +277,51 @@ async fn pull_and_apply_brings_a_remote_parent_child_pair_into_local_sqlite() {
         .await
         .unwrap();
 
-    let applied = do_pull_and_apply(&local, &remote).await.unwrap();
+    let applied = pull_categories(&local, &remote).await.unwrap();
+
+    assert_eq!(applied, 2);
+    let (local_parent_id,): (Option<String>,) =
+        sqlx::query_as("SELECT parent_id FROM categories WHERE name = 'Lenovo'")
+            .fetch_one(&local)
+            .await
+            .unwrap();
+    assert_eq!(local_parent_id, Some(parent_id.to_string()));
+    cleanup_categories(&remote).await;
+}
+
+#[tokio::test]
+async fn pull_and_apply_handles_a_child_row_that_sorts_before_its_parent_by_updated_at() {
+    let _guard = categories_test_lock().lock().await;
+    let local = setup_test_db().await;
+    let remote = test_remote_pool().await;
+    cleanup_categories(&remote).await;
+
+    let (parent_id,): (uuid::Uuid,) =
+        sqlx::query_as("INSERT INTO categories (name, sort_order, active) VALUES ($1, $2, $3) RETURNING id")
+            .bind("Laptop")
+            .bind(1)
+            .bind(true)
+            .fetch_one(&remote)
+            .await
+            .unwrap();
+    sqlx::query("INSERT INTO categories (name, sort_order, active, parent_id) VALUES ($1, $2, $3, $4)")
+        .bind("Lenovo")
+        .bind(1)
+        .bind(true)
+        .bind(parent_id)
+        .execute(&remote)
+        .await
+        .unwrap();
+    // Simulate the parent being touched again after its child (e.g. the
+    // parent deactivated after its child, per the active-children guard) --
+    // its updated_at now sorts later than the child's.
+    sqlx::query("UPDATE categories SET updated_at = now() + interval '1 second' WHERE id = $1")
+        .bind(parent_id)
+        .execute(&remote)
+        .await
+        .unwrap();
+
+    let applied = pull_categories(&local, &remote).await.unwrap();
 
     assert_eq!(applied, 2);
     let (local_parent_id,): (Option<String>,) =

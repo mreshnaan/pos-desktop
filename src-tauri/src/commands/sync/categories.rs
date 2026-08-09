@@ -76,6 +76,16 @@ pub(super) async fn pull_categories(local: &SqlitePool, remote: &PgPool) -> Resu
     .await
     .map_err(|e| e.to_string())?;
 
+    // A row is only guaranteed to sort after its parent by `updated_at` if
+    // nothing ever touches the parent again. The active-children guard on
+    // deactivation forces children to be removed first, so a parent's own
+    // deactivation lands LATER than its child's -- the child can then be
+    // inserted here before its parent exists locally, tripping the FK. Defer
+    // FK checking to COMMIT so insertion order within this transaction
+    // doesn't matter, while a genuinely missing parent still fails the pull.
+    let mut tx = local.begin().await.map_err(|e| e.to_string())?;
+    sqlx::query("PRAGMA defer_foreign_keys = ON").execute(&mut *tx).await.map_err(|e| e.to_string())?;
+
     let mut applied = 0usize;
     // Tracks "how far into Postgres's history have we looked" -- advances for
     // every row considered, independent of whether it actually won locally,
@@ -89,7 +99,7 @@ pub(super) async fn pull_categories(local: &SqlitePool, remote: &PgPool) -> Resu
 
         let existing: Option<(String,)> = sqlx::query_as("SELECT updated_at FROM categories WHERE id = ?")
             .bind(id)
-            .fetch_optional(local)
+            .fetch_optional(&mut *tx)
             .await
             .map_err(|e| e.to_string())?;
 
@@ -128,7 +138,7 @@ pub(super) async fn pull_categories(local: &SqlitePool, remote: &PgPool) -> Resu
         .bind(*active)
         .bind(updated_at.to_rfc3339())
         .bind(parent_id)
-        .execute(local)
+        .execute(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
 
@@ -140,9 +150,11 @@ pub(super) async fn pull_categories(local: &SqlitePool, remote: &PgPool) -> Resu
     sqlx::query("INSERT INTO sync_state (key, value) VALUES (?, ?) ON CONFLICT(key) DO UPDATE SET value = excluded.value")
         .bind(SYNC_CURSOR_KEY)
         .bind(latest.to_rfc3339())
-        .execute(local)
+        .execute(&mut *tx)
         .await
         .map_err(|e| e.to_string())?;
+
+    tx.commit().await.map_err(|e| e.to_string())?;
 
     Ok(applied)
 }

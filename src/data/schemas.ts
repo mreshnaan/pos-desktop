@@ -146,6 +146,8 @@ export const invoicingSettingsSchema = z.object({
     "template6", "template7", "template8", "template9",
   ]),
   prefix: z.string().min(1).max(6),
+  quotePrefix: z.string().min(1).max(6),
+  quoteValidityDays: z.number().int().min(1).max(365),
   taxEnabled: z.boolean(),
   taxRatePct: z.number().min(0).max(100),
   currency: z.literal("LKR"),
@@ -164,6 +166,42 @@ export type CustomerDoc = z.infer<typeof customerSchema>;
 export type SupplierDoc = z.infer<typeof supplierSchema>;
 export type PurchaseDoc = z.infer<typeof purchaseSchema>;
 export type SaleDoc = z.infer<typeof saleSchema>;
+
+export const quotationLineSchema = z.object({
+  productId: z.string().min(1),
+  name: z.string().min(1),
+  qty: z.number().positive(),
+  unitPriceCents: cents,
+  discount: discountSchema.nullish(),
+});
+
+export const quotationSchema = z.object({
+  quoteNo: z.string().min(1),
+  customerId: z.string().optional(),
+  customerName: z.string().optional(),
+  type: z.enum(["retail", "wholesale"]),
+  lines: z.array(quotationLineSchema).min(1),
+  // No invoiceDiscount field here (unlike saleSchema) -- the backend never
+  // stores which discount kind/value produced invoiceDiscountCents, only
+  // the resulting total, and nothing reads it back (PDF templates only ever
+  // render the numeric discountTotalCents). Discount is still an INPUT to
+  // quotationsRepo.create (drives computeTotals client-side) -- see
+  // CreateQuotationInput in Task 5 -- just not part of the persisted doc.
+  subtotalCents: cents,
+  lineDiscountCents: cents,
+  invoiceDiscountCents: cents,
+  discountTotalCents: cents,
+  taxRatePct: z.number().min(0).max(100).optional(),
+  taxCents: cents,
+  grandTotalCents: cents,
+  status: z.enum(["open", "converted"]),
+  expiresAt: isoDate,
+  convertedSaleId: z.string().optional(),
+  createdBy: z.string().min(1),
+  date: isoDate,
+});
+export type QuotationDoc = z.infer<typeof quotationSchema>;
+
 export type PaymentDoc = z.infer<typeof paymentSchema>;
 export type StockMovementDoc = z.infer<typeof stockMovementSchema>;
 export type BusinessSettings = z.infer<typeof businessSettingsSchema>;
@@ -183,6 +221,8 @@ export const DEFAULT_BUSINESS: BusinessSettings = { name: "My Shop" };
 export const DEFAULT_INVOICING: InvoicingSettings = {
   template: "template1",
   prefix: "INV",
+  quotePrefix: "QUO",
+  quoteValidityDays: 14,
   taxEnabled: false,
   taxRatePct: 0,
   currency: "LKR",

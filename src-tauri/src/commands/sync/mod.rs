@@ -8,6 +8,7 @@ mod customers;
 mod payments;
 mod products;
 mod purchases;
+mod quotations;
 mod sales;
 mod settings;
 mod summaries;
@@ -30,6 +31,9 @@ mod products_test;
 #[cfg(test)]
 #[path = "purchases_test.rs"]
 mod purchases_test;
+#[cfg(test)]
+#[path = "quotations_test.rs"]
+mod quotations_test;
 #[cfg(test)]
 #[path = "sales_test.rs"]
 mod sales_test;
@@ -111,6 +115,8 @@ pub(crate) async fn do_drain_and_push(local: &SqlitePool, remote: &PgPool) -> Re
             ("payments", "upsert") => payments::push_payment_upsert(remote, &payload).await,
             ("ledger", "upsert") => payments::push_ledger_upsert(remote, &payload).await,
             ("sales", "upsert") => sales::push_sale_upsert(remote, &entry.entity_id, &payload).await,
+            ("quotations", "upsert") => quotations::push_quotation_upsert(remote, &entry.entity_id, &payload).await,
+            ("quotations", "convert") => quotations::push_quotation_convert(remote, &payload).await,
             ("summaries", "summary_delta") => summaries::push_summary_delta(remote, &payload).await,
             ("suppliers", "upsert") => suppliers::push_supplier_upsert(remote, &entry.entity_id, &payload).await,
             ("purchases", "upsert") => purchases::push_purchase_upsert(remote, &entry.entity_id, &payload).await,
@@ -155,6 +161,7 @@ pub(crate) async fn do_pull_and_apply(local: &SqlitePool, remote: &PgPool) -> Re
     total_applied += customers::pull_customers(local, remote).await?;
     total_applied += payments::pull_ledger(local, remote).await?;
     total_applied += sales::pull_sales(local, remote).await?;
+    total_applied += quotations::pull_quotations(local, remote).await?;
     total_applied += summaries::pull_summaries(local, remote).await?;
     total_applied += suppliers::pull_suppliers(local, remote).await?;
     total_applied += purchases::pull_purchases(local, remote).await?;

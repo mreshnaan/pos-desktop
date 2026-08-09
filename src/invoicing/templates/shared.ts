@@ -63,14 +63,22 @@ export function businessLogoOrPlaceholder(business: BusinessSettings, size: numb
     return { image: business.logoDataUrl, width: size };
   }
   return {
-    stack: [
-      { canvas: [{ type: "rect", x: 0, y: 0, w: size, h: size, r: 4, color: "#e5e5e5" }] },
+    // A bare `stack` takes the full container width, so a centered child
+    // text centers on the page/column, not on the box next to it -- wrap in
+    // a fixed-width column so "LOGO" actually centers over its own box.
+    columns: [
       {
-        text: "LOGO",
-        fontSize: size / 5,
-        color: "#999999",
-        alignment: "center" as const,
-        relativePosition: { x: 0, y: -(size / 2 + size / 10) },
+        width: size,
+        stack: [
+          { canvas: [{ type: "rect", x: 0, y: 0, w: size, h: size, r: 4, color: "#e5e5e5" }] },
+          {
+            text: "LOGO",
+            fontSize: size / 5,
+            color: "#999999",
+            alignment: "center" as const,
+            relativePosition: { x: 0, y: -(size / 2 + size / 10) },
+          },
+        ],
       },
     ],
   };

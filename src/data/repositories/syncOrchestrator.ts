@@ -5,11 +5,7 @@ import { SYNC_POLL_INTERVAL_MS } from "./constants";
 async function runOnce(queryClient: QueryClient): Promise<void> {
   await invoke("drain_and_push");
   const applied = await invoke<number>("pull_and_apply");
-  // A page already mounted when another device's change lands via this pull
-  // never remounts to pick it up on its own (React Query's refetchOnMount
-  // only fires on mount) -- invalidate everything so an already-open
-  // Reports/Customers/Products view reflects it without the user having to
-  // navigate away and back.
+  // refetchOnMount alone misses changes pulled in while a page stays open.
   if (applied > 0) queryClient.invalidateQueries();
 }
 

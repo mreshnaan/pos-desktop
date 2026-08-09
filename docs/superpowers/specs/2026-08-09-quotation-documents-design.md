@@ -25,6 +25,7 @@ CREATE TABLE quotations (
   quote_no text NOT NULL,
   customer_id text,
   customer_name text,
+  type text NOT NULL CHECK (type IN ('retail', 'wholesale')),
   subtotal_cents integer NOT NULL,
   line_discount_cents integer NOT NULL DEFAULT 0,
   invoice_discount_cents integer NOT NULL DEFAULT 0,
@@ -88,6 +89,7 @@ export const quotationSchema = z.object({
   quoteNo: z.string().min(1),
   customerId: z.string().optional(),
   customerName: z.string().optional(),
+  type: z.enum(["retail", "wholesale"]),
   lines: z.array(quotationLineSchema).min(1),
   invoiceDiscount: discountSchema.nullish(),
   subtotalCents: cents,
@@ -111,7 +113,7 @@ List view: `DataTable` of quotes (quote #, customer, date, grand total, status b
 
 ### Quote form (`src/features/quotations/QuotationFormDialog.tsx`, new)
 
-Product-search-and-add cart, structurally the same interaction as POS's cart-building (search product → add line → adjust qty/price) but a new, separate component — not a reuse of `PosPage`'s cart, per the earlier decision to keep quote-building isolated from checkout. Customer picker uses the existing `SearchCombobox` pattern (per this project's standing searchable-picker convention). Expiry date field defaults from the new Settings field (below), editable per-quote.
+Product-search-and-add cart, structurally the same interaction as POS's cart-building (search product → add line → adjust qty/price) but a new, separate component — not a reuse of `PosPage`'s cart, per the earlier decision to keep quote-building isolated from checkout. Customer picker uses the existing `SearchCombobox` pattern (per this project's standing searchable-picker convention). `type` is derived the same way POS's cart already does (`customer?.type ?? "retail"`, see `cartStore.ts`), which selects `retailPriceCents` vs `wholesalePriceCents` per product line — not a separate field the user picks. Expiry date field defaults from the new Settings field (below), editable per-quote.
 
 ### PDF generation (`src/invoicing/`)
 

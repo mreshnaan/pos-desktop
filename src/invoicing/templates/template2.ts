@@ -40,8 +40,7 @@ export const template2: InvoiceTemplate = (sale, business, invoicing, cashierNam
           {
             // Content includes non-spreadable primitives; the logo/placeholder
             // is always an object at runtime, so the cast is safe.
-            ...(businessLogoOrPlaceholder(business, 48) as object),
-            alignment: "center" as const,
+            ...(businessLogoOrPlaceholder(business, 48, "center") as object),
             margin: [0, 0, 0, 10] as [number, number, number, number],
           } as Content,
           {

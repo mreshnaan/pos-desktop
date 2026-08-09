@@ -1,4 +1,3 @@
-import type { Content } from "pdfmake/interfaces";
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
@@ -37,7 +36,7 @@ export const template9: InvoiceTemplate = (sale, business, invoicing, cashierNam
           {
             width: "auto",
             stack: [
-              { ...(businessLogoOrPlaceholder(business, 28) as object), alignment: "right" as const } as Content,
+              businessLogoOrPlaceholder(business, 28, "right"),
               {
                 canvas: [
                   { type: "polyline", points: [{ x: 0, y: 0 }, { x: 14, y: 10 }, { x: 0, y: 20 }, { x: 6, y: 10 }], closePath: true, color: accent },

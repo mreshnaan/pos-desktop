@@ -58,28 +58,33 @@ export function templateAccent(currentAccentColor: string, nativeColor: string):
 // Real logo when set; otherwise a vector placeholder box (no binary asset
 // needed) so templates 4-9 never render blank space where a logo goes.
 // Switches to the real logo automatically once the user uploads one.
-export function businessLogoOrPlaceholder(business: BusinessSettings, size: number): Content {
+export function businessLogoOrPlaceholder(
+  business: BusinessSettings,
+  size: number,
+  align: "left" | "center" | "right" = "left",
+): Content {
   if (business.logoDataUrl) {
     return { image: business.logoDataUrl, width: size };
   }
-  return {
-    // Fixed-width column so "LOGO" centers on its own box, not the page.
-    columns: [
+  // Fixed-width column so "LOGO" centers on its own box, not the page. A
+  // columns node ignores `alignment`, so positioning within a wider
+  // container uses "*"-width spacer columns instead.
+  const box = {
+    width: size,
+    stack: [
+      { canvas: [{ type: "rect", x: 0, y: 0, w: size, h: size, r: 4, color: "#e5e5e5" }] },
       {
-        width: size,
-        stack: [
-          { canvas: [{ type: "rect", x: 0, y: 0, w: size, h: size, r: 4, color: "#e5e5e5" }] },
-          {
-            text: "LOGO",
-            fontSize: size / 5,
-            color: "#999999",
-            alignment: "center" as const,
-            relativePosition: { x: 0, y: -(size / 2 + size / 10) },
-          },
-        ],
+        text: "LOGO",
+        fontSize: size / 5,
+        color: "#999999",
+        alignment: "center" as const,
+        relativePosition: { x: 0, y: -(size / 2 + size / 10) },
       },
     ],
   };
+  const spacer = { width: "*" as const, text: "" };
+  const columns = align === "center" ? [spacer, box, spacer] : align === "right" ? [spacer, box] : [box];
+  return { columns } as Content;
 }
 
 export function accentHeading(color: string, fontSize: number): Style {

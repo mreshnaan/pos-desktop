@@ -18,6 +18,10 @@ vi.mock("@/data/repositories/quotations", () => ({
     }),
   },
 }));
+// Task 7 mounts QuotationFormDialog unconditionally (only its Dialog
+// visibility, not the component itself, is gated by `open`), so it calls
+// useAuth() on every render of this page regardless of formOpen.
+vi.mock("@/auth/AuthProvider", () => ({ useAuth: () => ({ uid: "u1" }) }));
 
 import QuotationsPage from "./QuotationsPage";
 

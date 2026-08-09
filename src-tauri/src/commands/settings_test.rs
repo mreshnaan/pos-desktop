@@ -64,7 +64,7 @@ async fn save_invoicing_settings_round_trips_and_a_second_save_overwrites_in_pla
 
     let saved = do_save_invoicing_settings(
         &pool,
-        "classic".to_string(),
+        "template1".to_string(),
         "INV".to_string(),
         false,
         0.0,
@@ -86,10 +86,11 @@ async fn save_invoicing_settings_round_trips_and_a_second_save_overwrites_in_pla
     assert!(saved.show_footer_note);
     assert!(saved.show_tax_breakdown);
     assert!(saved.show_cashier_name);
+    assert_eq!(saved.template, "template1");
 
     let resaved = do_save_invoicing_settings(
         &pool,
-        "formal".to_string(),
+        "template2".to_string(),
         "SHOP".to_string(),
         true,
         15.5,
@@ -103,7 +104,7 @@ async fn save_invoicing_settings_round_trips_and_a_second_save_overwrites_in_pla
     )
     .await
     .unwrap();
-    assert_eq!(resaved.template, "formal");
+    assert_eq!(resaved.template, "template2");
     assert_eq!(resaved.prefix, "SHOP");
     assert!(resaved.tax_enabled);
     assert_eq!(resaved.tax_rate_pct, 15.5);

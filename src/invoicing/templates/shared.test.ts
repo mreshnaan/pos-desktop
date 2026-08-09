@@ -7,8 +7,11 @@ import {
   taxBreakdownRow,
   cashierLine,
   deriveAccentPalette,
+  templateAccent,
+  businessLogoOrPlaceholder,
 } from "./shared";
 import type { BusinessSettings, SaleDoc } from "@/data/schemas";
+import { DEFAULT_INVOICING } from "@/data/schemas";
 
 const business: BusinessSettings = { name: "Nova Mart", address: "123 Main St", phone: "0771234567" };
 
@@ -119,5 +122,30 @@ describe("deriveAccentPalette", () => {
   it("keeps black accents readable (white text) instead of the pure-black edge case flipping the formula", () => {
     const palette = deriveAccentPalette("#000000");
     expect(palette.onAccent).toBe("#ffffff");
+  });
+});
+
+describe("templateAccent", () => {
+  it("returns the template's native color when accentColor is still the untouched default", () => {
+    expect(templateAccent(DEFAULT_INVOICING.accentColor, "#1e3a8a")).toBe("#1e3a8a");
+  });
+
+  it("returns the admin's picked color once it differs from the default", () => {
+    expect(templateAccent("#ff5500", "#1e3a8a")).toBe("#ff5500");
+  });
+});
+
+describe("businessLogoOrPlaceholder", () => {
+  it("renders the real logo image when logoDataUrl is set", () => {
+    const withLogo = { ...business, logoDataUrl: "data:image/png;base64,FAKE" };
+    const node = businessLogoOrPlaceholder(withLogo, 40);
+    expect(JSON.stringify(node)).toContain("FAKE");
+  });
+
+  it("renders a placeholder box (not a real image) when no logo is set", () => {
+    const node = businessLogoOrPlaceholder(business, 40);
+    const json = JSON.stringify(node);
+    expect(json).not.toContain('"image"');
+    expect(json).toContain("LOGO");
   });
 });

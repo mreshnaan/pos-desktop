@@ -3,11 +3,13 @@ import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
 import {
   businessContactLines,
+  businessLogoOrPlaceholder,
   cashierLine,
   deriveAccentPalette,
   footerNoteBlock,
   pdfFontName,
   taxBreakdownRow,
+  templateAccent,
 } from "./shared";
 
 // Redesigned against a supplied reference mockup ("Invoice - Modern.dc.html"):
@@ -26,12 +28,13 @@ import {
 // rather than adding a third font family, a bigger, separate decision
 // (font licensing + bundling) than this visual-refresh request asked for.
 export const template3: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
-  const palette = deriveAccentPalette(invoicing.accentColor);
+  const accent = templateAccent(invoicing.accentColor, "#2563eb");
+  const palette = deriveAccentPalette(accent);
   return {
     pageSize: "A4",
     pageMargins: [0, 0, 0, 50],
     content: [
-      { canvas: [{ type: "rect", x: 0, y: 0, w: 595, h: 100, color: invoicing.accentColor }] },
+      { canvas: [{ type: "rect", x: 0, y: 0, w: 595, h: 100, color: accent }] },
       {
         // absolutePosition ignores this node's own `width` -- pdfmake reads
         // available width from the page context (595.28 - x - pageMargins.right),
@@ -43,9 +46,7 @@ export const template3: InvoiceTemplate = (sale, business, invoicing, cashierNam
         // the right, matching the 44pt left inset `x: 44` already uses.
         absolutePosition: { x: 44, y: 30 },
         columns: [
-          business.logoDataUrl
-            ? { image: business.logoDataUrl, width: 44, fit: [44, 44] as [number, number] }
-            : { text: "" },
+          businessLogoOrPlaceholder(business, 44),
           {
             width: "*",
             stack: [
@@ -111,7 +112,7 @@ export const template3: InvoiceTemplate = (sale, business, invoicing, cashierNam
           {
             width: "*",
             stack: [
-              { text: "BILLED TO", fontSize: 8.5, bold: true, color: invoicing.accentColor },
+              { text: "BILLED TO", fontSize: 8.5, bold: true, color: accent },
               {
                 text: sale.customerName ?? "Walk-in customer",
                 fontSize: 10.5,
@@ -128,7 +129,7 @@ export const template3: InvoiceTemplate = (sale, business, invoicing, cashierNam
                 text: "DETAILS",
                 fontSize: 8.5,
                 bold: true,
-                color: invoicing.accentColor,
+                color: accent,
                 alignment: "right" as const,
               },
               {
@@ -152,14 +153,14 @@ export const template3: InvoiceTemplate = (sale, business, invoicing, cashierNam
                 text: "Description",
                 bold: true,
                 fontSize: 9.5,
-                color: invoicing.accentColor,
+                color: accent,
                 border: [false, false, false, false] as [boolean, boolean, boolean, boolean],
               },
               {
                 text: "Qty",
                 bold: true,
                 fontSize: 9.5,
-                color: invoicing.accentColor,
+                color: accent,
                 alignment: "right" as const,
                 border: [false, false, false, false] as [boolean, boolean, boolean, boolean],
               },
@@ -167,7 +168,7 @@ export const template3: InvoiceTemplate = (sale, business, invoicing, cashierNam
                 text: "Price",
                 bold: true,
                 fontSize: 9.5,
-                color: invoicing.accentColor,
+                color: accent,
                 alignment: "right" as const,
                 border: [false, false, false, false] as [boolean, boolean, boolean, boolean],
               },
@@ -175,7 +176,7 @@ export const template3: InvoiceTemplate = (sale, business, invoicing, cashierNam
                 text: "Total",
                 bold: true,
                 fontSize: 9.5,
-                color: invoicing.accentColor,
+                color: accent,
                 alignment: "right" as const,
                 border: [false, false, false, false] as [boolean, boolean, boolean, boolean],
               },
@@ -297,7 +298,7 @@ export const template3: InvoiceTemplate = (sale, business, invoicing, cashierNam
                 bold: true,
                 fontSize: 12,
                 color: palette.onAccent,
-                fillColor: invoicing.accentColor,
+                fillColor: accent,
                 margin: [10, 8, 0, 8] as [number, number, number, number],
               },
               {
@@ -305,7 +306,7 @@ export const template3: InvoiceTemplate = (sale, business, invoicing, cashierNam
                 bold: true,
                 fontSize: 12,
                 color: palette.onAccent,
-                fillColor: invoicing.accentColor,
+                fillColor: accent,
                 alignment: "right" as const,
                 margin: [0, 8, 10, 8] as [number, number, number, number],
               },

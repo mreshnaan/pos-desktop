@@ -27,6 +27,7 @@ vi.mock("@/data/repositories/products", () => ({
     getBySku: vi
       .fn()
       .mockImplementation(async (sku: string) => products.find((p) => p.sku === sku) ?? null),
+    get: vi.fn().mockImplementation(async (id: string) => products.find((p) => p.id === id) ?? null),
   },
 }));
 const customer = {
@@ -41,6 +42,32 @@ const customer = {
 
 vi.mock("@/data/repositories/customers", () => ({
   customersRepo: { searchByName: vi.fn().mockImplementation(async () => [customer]) },
+}));
+const quote = {
+  id: "q1",
+  quoteNo: "QUO-260808-A001",
+  type: "retail" as const,
+  customerId: customer.id,
+  customerName: customer.name,
+  lines: [{ productId: "p1", name: "Rice 5kg", qty: 3, unitPriceCents: 110000, discount: null }],
+  subtotalCents: 330000,
+  lineDiscountCents: 0,
+  invoiceDiscountCents: 0,
+  discountTotalCents: 0,
+  taxCents: 0,
+  grandTotalCents: 330000,
+  status: "open" as const,
+  expiresAt: "2026-09-01",
+  createdBy: "u1",
+  date: "2026-08-08",
+};
+const quotationGet = vi.fn().mockResolvedValue(quote);
+const convertToSale = vi.fn().mockResolvedValue(undefined);
+vi.mock("@/data/repositories/quotations", () => ({
+  quotationsRepo: {
+    get: (...a: unknown[]) => quotationGet(...a),
+    convertToSale: (...a: unknown[]) => convertToSale(...a),
+  },
 }));
 vi.mock("@/data/repositories/settings", () => ({
   settingsRepo: {
@@ -95,5 +122,21 @@ describe("PosPage", () => {
     expect(screen.getByText("Rs 100.00")).toBeInTheDocument(); // change
     await user.click(screen.getByRole("button", { name: /complete sale/i }));
     expect(commitSale).toHaveBeenCalledOnce();
+  });
+
+  it("pre-fills the cart from a quotation when ?fromQuotation is present", async () => {
+    useCartStore.getState().clear();
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/pos?fromQuotation=q1"]}>
+          <PosPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("Rice 5kg")).toBeInTheDocument();
+    expect(quotationGet).toHaveBeenCalledWith("q1");
+    expect(useCartStore.getState().lines[0].qty).toBe(3);
+    expect(useCartStore.getState().customer?.id).toBe("cust1");
   });
 });

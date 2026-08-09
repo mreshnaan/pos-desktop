@@ -1,7 +1,9 @@
 import { useEffect, useState } from "react";
-import { useNavigate } from "react-router-dom";
+import { useNavigate, useSearchParams } from "react-router-dom";
 import { toast } from "sonner";
 import { customersRepo } from "@/data/repositories/customers";
+import { productsRepo } from "@/data/repositories/products";
+import { quotationsRepo } from "@/data/repositories/quotations";
 import { settingsRepo } from "@/data/repositories/settings";
 import { salesRepo } from "@/data/repositories/sales";
 import {
@@ -34,6 +36,35 @@ export default function PosPage() {
 
   useEffect(() => settingsRepo.watchInvoicing(setInvoicing), []);
   useEffect(() => settingsRepo.watchBusiness(setBusiness), []);
+
+  const [searchParams, setSearchParams] = useSearchParams();
+  const [fromQuotationId, setFromQuotationId] = useState<string | null>(null);
+
+  useEffect(() => {
+    const fromQuotation = searchParams.get("fromQuotation");
+    if (!fromQuotation) return;
+    void (async () => {
+      const quote = await quotationsRepo.get(fromQuotation);
+      if (!quote) {
+        toast.error("Could not find that quotation");
+        return;
+      }
+      cart.clear();
+      for (const line of quote.lines) {
+        const product = await productsRepo.get(line.productId);
+        if (product) cart.addProduct(product, line.qty);
+      }
+      if (quote.customerId) {
+        const customer = await customersRepo.searchByName(quote.customerName ?? "");
+        const match = customer.find((c) => c.id === quote.customerId);
+        if (match) cart.setCustomer(match);
+      }
+      setFromQuotationId(quote.id);
+      const next = new URLSearchParams(searchParams);
+      next.delete("fromQuotation");
+      setSearchParams(next, { replace: true });
+    })();
+  }, [searchParams]);
 
   useEffect(() => {
     const h = (e: KeyboardEvent) => {
@@ -106,6 +137,10 @@ export default function PosPage() {
       cart.clear();
       setPayOpen(false);
       if (result) nav(`/invoices?justSold=${result.id}`);
+      if (result && fromQuotationId) {
+        await quotationsRepo.convertToSale(fromQuotationId, result.id);
+        setFromQuotationId(null);
+      }
     } catch (e) {
       toast.error(`Sale failed: ${String(e)}`);
     } finally {

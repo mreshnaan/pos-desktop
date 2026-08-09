@@ -9,7 +9,7 @@ interface CartState {
   lines: SaleLine[];
   customer: WithId<CustomerDoc> | null;
   invoiceDiscount: Discount | null;
-  addProduct(p: WithId<ProductDoc>): void;
+  addProduct(p: WithId<ProductDoc>, qty?: number): void;
   setQty(productId: string, qty: number): void;
   setUnitPrice(productId: string, cents: number): void;
   setLineDiscount(productId: string, d: Discount | null): void;
@@ -23,12 +23,14 @@ export const useCartStore = create<CartState>((set, get) => ({
   customer: null,
   invoiceDiscount: null,
 
-  addProduct(p) {
+  addProduct(p, qty = 1) {
     rememberPrices(p);
     const tier = get().customer?.type ?? "retail";
     const existing = get().lines.find((l) => l.productId === p.id);
     if (existing) {
-      set({ lines: get().lines.map((l) => (l.productId === p.id ? { ...l, qty: l.qty + 1 } : l)) });
+      set({
+        lines: get().lines.map((l) => (l.productId === p.id ? { ...l, qty: l.qty + qty } : l)),
+      });
     } else {
       set({
         lines: [
@@ -36,7 +38,7 @@ export const useCartStore = create<CartState>((set, get) => ({
           {
             productId: p.id,
             name: p.name,
-            qty: 1,
+            qty,
             unitPriceCents: pickUnitPrice(p, tier),
             unitCostCents: p.costPriceCents,
             discount: null,

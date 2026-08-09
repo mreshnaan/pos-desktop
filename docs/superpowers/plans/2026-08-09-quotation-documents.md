@@ -1603,7 +1603,9 @@ import { buildQuotationColumns } from "./quotationColumns";
 export default function QuotationsPage() {
   const qc = useQueryClient();
   const nav = useNavigate();
-  const [viewing, setViewing] = useState<WithId<QuotationDoc> | null>(null);
+  // Read starting in Task 8's Download PDF action -- not destructured yet
+  // since tsconfig.app.json's noUnusedLocals rejects an unread binding.
+  const [, setViewing] = useState<WithId<QuotationDoc> | null>(null);
 
   const paged = useInfiniteList(["quotations"], (after) => quotationsRepo.listPage({}, after));
   const invalidate = () => void qc.invalidateQueries({ queryKey: ["quotations"] });
@@ -1621,6 +1623,9 @@ export default function QuotationsPage() {
     <div className="space-y-4">
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-xl font-bold">Quotations</h1>
+        <Button variant="outline" onClick={invalidate}>
+          Refresh
+        </Button>
       </div>
       <DataTable
         columns={columns}
@@ -1634,6 +1639,7 @@ export default function QuotationsPage() {
   );
 }
 ```
+(`invalidate` needs a real caller in this task itself, not just a declaration Task 7 will later use — `tsconfig.app.json` has `noUnusedLocals: true`, so an unused const fails the build. A "Refresh" button, matching `InvoicesPage.tsx`'s own existing pattern, is the natural fit.)
 
 - [ ] **Step 3: Add the route and nav item**
 
@@ -1928,11 +1934,16 @@ export function QuotationFormDialog({
 In `src/features/quotations/QuotationsPage.tsx`:
 - Add `import { QuotationFormDialog } from "./QuotationFormDialog";` and `import { Button } from "@/components/ui/button";`.
 - Add a `formOpen` state, alongside the existing `viewing` state: `const [formOpen, setFormOpen] = useState(false);`.
-- Add a "New quotation" button to the existing header row:
+- Add a "New quotation" button to the existing header row, alongside the "Refresh" button Task 6 already added:
 ```tsx
       <div className="flex items-center justify-between gap-4">
         <h1 className="text-xl font-bold">Quotations</h1>
-        <Button onClick={() => setFormOpen(true)}>New quotation</Button>
+        <div className="flex gap-2">
+          <Button onClick={() => setFormOpen(true)}>New quotation</Button>
+          <Button variant="outline" onClick={invalidate}>
+            Refresh
+          </Button>
+        </div>
       </div>
 ```
 - Add the dialog itself right after the closing `<DataTable ... />` tag:
@@ -2251,7 +2262,7 @@ export async function downloadQuotationPdf(
 
 - [ ] **Step 7: Add the quotation detail dialog and a Download PDF action**
 
-In `src/features/quotations/QuotationsPage.tsx`, add an inline print action wired to `viewing` (right after the closing `<QuotationFormDialog ... />` tag Task 7 added):
+In `src/features/quotations/QuotationsPage.tsx`, first change `const [, setViewing] = useState<WithId<QuotationDoc> | null>(null);` back to `const [viewing, setViewing] = useState<WithId<QuotationDoc> | null>(null);` — this task is what finally reads `viewing`, so it needs the binding. Then add an inline print action wired to it (right after the closing `<QuotationFormDialog ... />` tag Task 7 added):
 ```tsx
       {viewing && (
         <Button

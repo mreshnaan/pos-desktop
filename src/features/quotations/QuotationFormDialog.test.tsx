@@ -1,5 +1,6 @@
 import { describe, expect, it, vi } from "vitest";
 import { render, screen } from "@testing-library/react";
+import userEvent from "@testing-library/user-event";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 
 const createMock = vi.fn().mockResolvedValue({ id: "q1", quoteNo: "QUO-260809-A001" });
@@ -38,5 +39,14 @@ describe("QuotationFormDialog", () => {
     renderDialog();
     const input = screen.getByLabelText("Valid until") as HTMLInputElement;
     expect(input.value).not.toBe("");
+  });
+
+  // Regression: a just-added line starts at qty 0, and computeTotals throws
+  // on qty <= 0 -- the total must filter those out before computing.
+  it("does not crash when a line is added with qty still 0", async () => {
+    const user = userEvent.setup();
+    renderDialog();
+    await user.click(screen.getByRole("button", { name: "+ Add line" }));
+    expect(screen.getByRole("button", { name: "Save quotation" })).toBeInTheDocument();
   });
 });

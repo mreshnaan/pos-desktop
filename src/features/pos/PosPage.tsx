@@ -123,6 +123,8 @@ export default function PosPage() {
               action: {
                 label: "Receipt",
                 onClick: () => {
+                  // Re-fetch rather than reuse local data -- commitSale's
+                  // assembly mutates device-sequence state.
                   void (async () => {
                     const sale = await salesRepo.get(result!.id);
                     if (sale) void printReceipt(sale, business, invoicing);

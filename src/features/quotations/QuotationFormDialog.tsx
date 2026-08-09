@@ -66,8 +66,9 @@ export function QuotationFormDialog({
   }, [type]);
 
   const taxRatePct = invoicing.taxEnabled ? invoicing.taxRatePct : null;
+  // computeTotals throws on qty <= 0 -- a just-added line starts at 0.
   const totals = computeTotals({
-    lines: lines.map((l) => ({ ...l, unitCostCents: 0 })),
+    lines: lines.filter((l) => l.qty > 0).map((l) => ({ ...l, unitCostCents: 0 })),
     taxRatePct,
   });
   const valid = lines.length > 0 && lines.every((l) => l.productId && l.qty > 0) && !!expiresAt;

@@ -4,6 +4,7 @@ import { template2 } from "./template2";
 import { template3 } from "./template3";
 import { template4 } from "./template4";
 import { template5 } from "./template5";
+import { template6 } from "./template6";
 
-export const TEMPLATES: Record<string, InvoiceTemplate> = { template1, template2, template3, template4, template5 };
+export const TEMPLATES: Record<string, InvoiceTemplate> = { template1, template2, template3, template4, template5, template6 };
 export type TemplateId = keyof typeof TEMPLATES;

@@ -78,6 +78,9 @@ pub(crate) async fn cleanup_customers(pool: &PgPool) {
 // this must run BEFORE cleanup_customers/cleanup_products in any test that
 // uses all three.
 pub(crate) async fn cleanup_sales(pool: &PgPool) {
+    // quotations.converted_sale_id REFERENCES sales(id) -- a converted
+    // quotation blocks DELETE FROM sales otherwise.
+    cleanup_quotations(pool).await;
     sqlx::query("DELETE FROM sale_lines").execute(pool).await.unwrap();
     sqlx::query("DELETE FROM sales").execute(pool).await.unwrap();
 }

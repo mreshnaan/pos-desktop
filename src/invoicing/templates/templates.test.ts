@@ -69,6 +69,8 @@ describe("invoice templates", () => {
       const def = JSON.stringify(tpl(quote, { name: "Nova Mart" }, DEFAULT_INVOICING, undefined, "quotation"));
       expect(def.toUpperCase()).toContain("QUOTATION");
       expect(def).toContain("QUO-260720-A001");
+      expect(def).not.toContain("Balance due");
+      expect(def).not.toContain("\"Paid\"");
     });
   }
 });

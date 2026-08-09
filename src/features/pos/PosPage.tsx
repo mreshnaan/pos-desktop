@@ -59,6 +59,13 @@ export default function PosPage() {
         const match = customer.find((c) => c.id === quote.customerId);
         if (match) cart.setCustomer(match);
       }
+      // setCustomer re-prices lines to the *current* catalog price -- restore
+      // the quoted price/discount after, so the cashier honors what the
+      // customer was actually quoted, not today's catalog price.
+      for (const line of quote.lines) {
+        cart.setUnitPrice(line.productId, line.unitPriceCents);
+        if (line.discount) cart.setLineDiscount(line.productId, line.discount);
+      }
       setFromQuotationId(quote.id);
       const next = new URLSearchParams(searchParams);
       next.delete("fromQuotation");
@@ -93,6 +100,7 @@ export default function PosPage() {
   async function complete(r: PaymentResult) {
     if (busy) return;
     setBusy(true);
+    let result: { id: string; invoiceNo: string } | null = null;
     try {
       const commit = salesRepo.commitSale({
         lines: cart.lines,
@@ -106,10 +114,7 @@ export default function PosPage() {
         prefix: invoicing.prefix,
       });
       // Offline-safe: don't hang on server ack — the local queue is durable.
-      const result = await Promise.race([
-        commit,
-        new Promise<null>((res) => setTimeout(() => res(null), 1500)),
-      ]);
+      result = await Promise.race([commit, new Promise<null>((res) => setTimeout(() => res(null), 1500))]);
       const msg = result ? `Invoice ${result.invoiceNo} saved` : "Sale saved (queued offline)";
       toast.success(
         msg,
@@ -118,14 +123,8 @@ export default function PosPage() {
               action: {
                 label: "Receipt",
                 onClick: () => {
-                  // Lazy fetch: don't block the success toast on a round-trip, and don't
-                  // reconstruct the SaleDoc client-side (commitSale's assembly — totals,
-                  // invoice numbering — mutates local device-sequence state and would drift
-                  // out of sync if duplicated here). The write just succeeded, so this reads
-                  // back from the local SQLite pool directly (no network round-trip either way),
-                  // which resolves fast regardless of connectivity.
                   void (async () => {
-                    const sale = await salesRepo.get(result.id);
+                    const sale = await salesRepo.get(result!.id);
                     if (sale) void printReceipt(sale, business, invoicing);
                     else toast.error("Could not find that invoice to print");
                   })();
@@ -137,15 +136,21 @@ export default function PosPage() {
       cart.clear();
       setPayOpen(false);
       if (result) nav(`/invoices?justSold=${result.id}`);
-      if (result && fromQuotationId) {
-        await quotationsRepo.convertToSale(fromQuotationId, result.id);
-        setFromQuotationId(null);
-      }
     } catch (e) {
       toast.error(`Sale failed: ${String(e)}`);
-    } finally {
       setBusy(false);
+      return;
     }
+    // Sale already committed above -- a failure here isn't "Sale failed".
+    if (result && fromQuotationId) {
+      try {
+        await quotationsRepo.convertToSale(fromQuotationId, result.id);
+      } catch (e) {
+        toast.error(`Sale saved, but the quotation could not be marked converted: ${String(e)}`);
+      }
+      setFromQuotationId(null);
+    }
+    setBusy(false);
   }
 
   return (

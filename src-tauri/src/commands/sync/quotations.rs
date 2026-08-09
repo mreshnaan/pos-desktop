@@ -68,20 +68,21 @@ pub(super) async fn push_quotation_convert(remote: &PgPool, payload: &serde_json
     let id = payload["id"].as_str().ok_or_else(|| "quotation convert payload missing id".to_string())?;
     let converted_sale_id = payload["convertedSaleId"].as_str().ok_or_else(|| "quotation convert payload missing convertedSaleId".to_string())?;
 
-    // Without bumping updated_at here, a peer that already pulled this
-    // quotation before it converted would never see the conversion --
-    // pull_quotations' cursor is `WHERE updated_at > $cursor`, and Postgres
-    // never touches this column on its own. Uses the server's own now()
-    // (not a client-supplied timestamp) so it's guaranteed to be later than
-    // push_quotation_upsert's own DEFAULT now() at creation -- a client
-    // clock could otherwise land earlier than the server's insert time and
-    // never clear the cursor.
-    sqlx::query("UPDATE quotations SET status = 'converted', converted_sale_id = $1::uuid, updated_at = now() WHERE id = $2::uuid")
-        .bind(converted_sale_id)
-        .bind(id)
-        .execute(remote)
-        .await
-        .map_err(|e| e.to_string())?;
+    // now() (server clock), not a client timestamp -- guaranteed later than
+    // push_quotation_upsert's own DEFAULT now(), so pull_quotations' cursor
+    // (updated_at > $cursor) always re-selects the converted row.
+    let result = sqlx::query(
+        "UPDATE quotations SET status = 'converted', converted_sale_id = $1::uuid, updated_at = now() WHERE id = $2::uuid",
+    )
+    .bind(converted_sale_id)
+    .bind(id)
+    .execute(remote)
+    .await
+    .map_err(|e| e.to_string())?;
+
+    if result.rows_affected() == 0 {
+        return Err(format!("push_quotation_convert: no remote quotation row found for id {id}"));
+    }
     Ok(())
 }
 

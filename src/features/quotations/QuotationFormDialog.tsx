@@ -6,6 +6,7 @@ import { settingsRepo } from "@/data/repositories/settings";
 import { useAuth } from "@/auth/AuthProvider";
 import { DEFAULT_INVOICING, type CustomerDoc, type InvoicingSettings } from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
+import { computeTotals } from "@/domain/sale";
 import { Button } from "@/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "@/components/ui/dialog";
 import { Input } from "@/components/ui/input";
@@ -49,7 +50,26 @@ export function QuotationFormDialog({
   }, [open, invoicing.quoteValidityDays]);
 
   const type = customer?.type ?? "retail";
-  const total = lines.reduce((s, l) => s + (Math.round(l.qty * l.unitPriceCents) || 0), 0);
+
+  // Re-price lines still at a standard tier price when the customer (and so
+  // the tier) changes -- an overridden price is left alone.
+  useEffect(() => {
+    setLines((prev) =>
+      prev.map((l) => {
+        if (!l.product) return l;
+        const isStandard = l.unitPriceCents === l.product.retailPriceCents || l.unitPriceCents === l.product.wholesalePriceCents;
+        if (!isStandard) return l;
+        return { ...l, unitPriceCents: type === "wholesale" ? l.product.wholesalePriceCents : l.product.retailPriceCents };
+      }),
+    );
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [type]);
+
+  const taxRatePct = invoicing.taxEnabled ? invoicing.taxRatePct : null;
+  const totals = computeTotals({
+    lines: lines.map((l) => ({ ...l, unitCostCents: 0 })),
+    taxRatePct,
+  });
   const valid = lines.length > 0 && lines.every((l) => l.productId && l.qty > 0) && !!expiresAt;
 
   async function save() {
@@ -58,6 +78,7 @@ export function QuotationFormDialog({
         lines: lines.map(({ product: _p, ...line }) => line),
         type,
         customer,
+        taxRatePct,
         expiresAt: new Date(expiresAt).toISOString(),
         createdBy: uid!,
         prefix: invoicing.quotePrefix,
@@ -95,7 +116,7 @@ export function QuotationFormDialog({
           </div>
           <div className="flex items-center justify-between border-t pt-3">
             <span className="font-semibold">
-              Total: <MoneyText cents={total} />
+              Total: <MoneyText cents={totals.grandTotalCents} />
             </span>
             <Button disabled={!valid} onClick={() => void save()}>
               Save quotation

@@ -49,13 +49,16 @@ const quote = {
   type: "retail" as const,
   customerId: customer.id,
   customerName: customer.name,
-  lines: [{ productId: "p1", name: "Rice 5kg", qty: 3, unitPriceCents: 110000, discount: null }],
-  subtotalCents: 330000,
+  // Deliberately different from the product's current retailPriceCents
+  // (110000) so the pre-fill test can prove the quoted price wins, not
+  // today's catalog price.
+  lines: [{ productId: "p1", name: "Rice 5kg", qty: 3, unitPriceCents: 95000, discount: null }],
+  subtotalCents: 285000,
   lineDiscountCents: 0,
   invoiceDiscountCents: 0,
   discountTotalCents: 0,
   taxCents: 0,
-  grandTotalCents: 330000,
+  grandTotalCents: 285000,
   status: "open" as const,
   expiresAt: "2026-09-01",
   createdBy: "u1",
@@ -138,5 +141,8 @@ describe("PosPage", () => {
     expect(quotationGet).toHaveBeenCalledWith("q1");
     expect(useCartStore.getState().lines[0].qty).toBe(3);
     expect(useCartStore.getState().customer?.id).toBe("cust1");
+    // The quoted price (95000), not the product's current catalog price
+    // (110000) -- setCustomer's re-price pass must not clobber this.
+    expect(useCartStore.getState().lines[0].unitPriceCents).toBe(95000);
   });
 });

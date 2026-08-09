@@ -18,7 +18,7 @@ async fn migrations_create_the_expected_tables() {
         vec![
             "business_settings", "categories", "customers", "devices", "invoicing_settings",
             "ledger", "outbox", "payments", "products", "purchase_lines", "purchases",
-            "sale_lines", "sales", "stock_movements", "summaries", "summary_by_cashier",
+            "quotation_lines", "quotations", "sale_lines", "sales", "stock_movements", "summaries", "summary_by_cashier",
             "summary_by_product", "suppliers", "sync_state", "users",
         ]
     );
@@ -63,8 +63,8 @@ async fn remote_pool_migrates_the_expected_tables() {
         names,
         vec![
             "business_settings", "categories", "customers", "devices", "invoicing_settings",
-            "ledger", "payments", "products", "purchase_lines", "purchases", "sale_lines",
-            "sales", "stock_movements", "summaries", "summary_by_cashier", "summary_by_product",
+            "ledger", "payments", "products", "purchase_lines", "purchases", "quotation_lines",
+            "quotations", "sale_lines", "sales", "stock_movements", "summaries", "summary_by_cashier", "summary_by_product",
             "suppliers", "users",
         ]
     );
@@ -85,7 +85,7 @@ async fn local_migrations_include_customers_payments_and_ledger() {
         vec![
             "business_settings", "categories", "customers", "devices", "invoicing_settings",
             "ledger", "outbox", "payments", "products", "purchase_lines", "purchases",
-            "sale_lines", "sales", "stock_movements", "summaries", "summary_by_cashier",
+            "quotation_lines", "quotations", "sale_lines", "sales", "stock_movements", "summaries", "summary_by_cashier",
             "summary_by_product", "suppliers", "sync_state", "users",
         ]
     );
@@ -109,8 +109,8 @@ async fn remote_migrations_include_customers_payments_and_ledger() {
         names,
         vec![
             "business_settings", "categories", "customers", "devices", "invoicing_settings",
-            "ledger", "payments", "products", "purchase_lines", "purchases", "sale_lines",
-            "sales", "stock_movements", "summaries", "summary_by_cashier", "summary_by_product",
+            "ledger", "payments", "products", "purchase_lines", "purchases", "quotation_lines",
+            "quotations", "sale_lines", "sales", "stock_movements", "summaries", "summary_by_cashier", "summary_by_product",
             "suppliers", "users",
         ]
     );

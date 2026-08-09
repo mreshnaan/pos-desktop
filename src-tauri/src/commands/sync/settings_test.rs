@@ -193,8 +193,11 @@ async fn invoicing_settings_template_check_constraint_accepts_all_nine_templates
             .unwrap_or_else(|e| panic!("{name} should satisfy the CHECK constraint: {e}"));
     }
 
-    let result = push_invoicing_settings_upsert(&remote, "invoicing", &payload("bogus")).await;
-    assert!(result.is_err(), "an unrecognized template value must violate the CHECK constraint");
+    let error = push_invoicing_settings_upsert(&remote, "invoicing", &payload("bogus")).await.unwrap_err();
+    assert!(
+        error.contains("invoicing_settings_template_check"),
+        "expected a CHECK constraint violation, got: {error}"
+    );
 
     cleanup_invoicing_settings(&remote).await;
 }

@@ -1,13 +1,13 @@
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
-import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAccentPalette, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
+import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAccentPalette, documentHeading, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
 
 // Matches "Red Modern Company Invoice": a two-tone (accent + dark)
 // geometric triangle corner, Montserrat headings, PT Serif body/table
 // text, Brittany-script "Thank You!" -- confirmed as the one template
 // using three distinct font families. Native color: deep red.
-export const template7: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
+export const template7: InvoiceTemplate = (sale, business, invoicing, cashierName, documentType) => {
   const accent = templateAccent(invoicing.accentColor, "#9c1c3c");
   const palette = deriveAccentPalette(accent);
   return {
@@ -41,7 +41,7 @@ export const template7: InvoiceTemplate = (sale, business, invoicing, cashierNam
       },
       businessLogoOrPlaceholder(business, 32),
       { text: business.name, font: "Montserrat", bold: true, fontSize: 11, margin: [0, 8, 0, 6] as [number, number, number, number] },
-      { text: "INVOICE", font: "Montserrat", bold: true, fontSize: 30, color: accent, margin: [0, 0, 0, 18] as [number, number, number, number] },
+      { text: documentHeading(documentType), font: "Montserrat", bold: true, fontSize: 30, color: accent, margin: [0, 0, 0, 18] as [number, number, number, number] },
       {
         columns: [
           [

@@ -1,13 +1,13 @@
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
-import { businessContactLines, businessLogoOrPlaceholder, cashierLine, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
+import { businessContactLines, businessLogoOrPlaceholder, cashierLine, documentHeading, documentWord, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
 
 // Matches "Simple Minimalist Business Invoice": letter-spaced heading with
 // a rule to its left, Issued To / meta two-column, Pay To bank-info block.
 // Native color: near-black. Kept distinct from template2 (Formal) per
 // explicit user choice.
-export const template8: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
+export const template8: InvoiceTemplate = (sale, business, invoicing, cashierName, documentType) => {
   const accent = templateAccent(invoicing.accentColor, "#1a1a1a");
   return {
     pageSize: "A4",
@@ -20,7 +20,7 @@ export const template8: InvoiceTemplate = (sale, business, invoicing, cashierNam
             width: "*",
             canvas: [{ type: "line", x1: 0, y1: 12, x2: 300, y2: 12, lineWidth: 1, lineColor: accent }],
           },
-          { text: "I N V O I C E", fontSize: 24, width: "auto" },
+          { text: documentHeading(documentType, true), fontSize: 24, width: "auto" },
         ],
         margin: [0, 10, 0, 40] as [number, number, number, number],
       },
@@ -33,7 +33,7 @@ export const template8: InvoiceTemplate = (sale, business, invoicing, cashierNam
           [
             {
               columns: [
-                { text: "INVOICE NO:", fontSize: 9, alignment: "right" as const, width: "*" },
+                { text: `${documentWord(documentType).toUpperCase()} NO:`, fontSize: 9, alignment: "right" as const, width: "*" },
                 { text: sale.invoiceNo, fontSize: 9, bold: true, alignment: "right" as const, width: "auto" },
               ],
             },

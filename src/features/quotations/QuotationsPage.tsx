@@ -1,22 +1,33 @@
-import { useMemo, useState } from "react";
+import { useEffect, useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { quotationsRepo } from "@/data/repositories/quotations";
-import type { QuotationDoc } from "@/data/schemas";
+import { settingsRepo } from "@/data/repositories/settings";
+import {
+  DEFAULT_BUSINESS,
+  DEFAULT_INVOICING,
+  type BusinessSettings,
+  type InvoicingSettings,
+  type QuotationDoc,
+} from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/ui/DataTable";
 import { useInfiniteList } from "@/data/useInfiniteList";
+import { downloadQuotationPdf } from "@/invoicing/printService";
 import { buildQuotationColumns } from "./quotationColumns";
 import { QuotationFormDialog } from "./QuotationFormDialog";
 
 export default function QuotationsPage() {
   const qc = useQueryClient();
   const nav = useNavigate();
-  // Read starting in a later task's Download PDF action -- not destructured
-  // yet since noUnusedLocals rejects an unread binding.
-  const [, setViewing] = useState<WithId<QuotationDoc> | null>(null);
+  const [viewing, setViewing] = useState<WithId<QuotationDoc> | null>(null);
   const [formOpen, setFormOpen] = useState(false);
+  const [business, setBusiness] = useState<BusinessSettings>(DEFAULT_BUSINESS);
+  const [invoicing, setInvoicing] = useState<InvoicingSettings>(DEFAULT_INVOICING);
+
+  useEffect(() => settingsRepo.watchBusiness(setBusiness), []);
+  useEffect(() => settingsRepo.watchInvoicing(setInvoicing), []);
 
   const paged = useInfiniteList(["quotations"], (after) => quotationsRepo.listPage({}, after));
   const invalidate = () => void qc.invalidateQueries({ queryKey: ["quotations"] });
@@ -50,6 +61,14 @@ export default function QuotationsPage() {
         loadingMore={paged.isFetchingNextPage}
       />
       <QuotationFormDialog open={formOpen} onClose={() => setFormOpen(false)} onSaved={invalidate} />
+      {viewing && (
+        <Button
+          variant="outline"
+          onClick={() => void downloadQuotationPdf(viewing, business, invoicing)}
+        >
+          Download PDF
+        </Button>
+      )}
     </div>
   );
 }

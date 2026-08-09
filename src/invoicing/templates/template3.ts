@@ -6,6 +6,8 @@ import {
   businessLogoOrPlaceholder,
   cashierLine,
   deriveAccentPalette,
+  documentHeading,
+  documentWord,
   footerNoteBlock,
   pdfFontName,
   taxBreakdownRow,
@@ -27,7 +29,7 @@ import {
 // (invoicing.fontFamily's only two options) -- approximated with Roboto
 // rather than adding a third font family, a bigger, separate decision
 // (font licensing + bundling) than this visual-refresh request asked for.
-export const template3: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
+export const template3: InvoiceTemplate = (sale, business, invoicing, cashierName, documentType) => {
   const accent = templateAccent(invoicing.accentColor, "#2563eb");
   const palette = deriveAccentPalette(accent);
   return {
@@ -87,7 +89,7 @@ export const template3: InvoiceTemplate = (sale, business, invoicing, cashierNam
             width: "auto",
             stack: [
               {
-                text: "INVOICE",
+                text: documentHeading(documentType),
                 fontSize: 24,
                 bold: true,
                 color: palette.onAccent,
@@ -133,7 +135,7 @@ export const template3: InvoiceTemplate = (sale, business, invoicing, cashierNam
                 alignment: "right" as const,
               },
               {
-                text: `Invoice date: ${sale.date.slice(0, 10)}`,
+                text: `${documentWord(documentType)} date: ${sale.date.slice(0, 10)}`,
                 fontSize: 9.5,
                 alignment: "right" as const,
                 margin: [0, 4, 0, 0] as [number, number, number, number],
@@ -270,17 +272,21 @@ export const template3: InvoiceTemplate = (sale, business, invoicing, cashierNam
               { text: `-${formatMoney(sale.discountTotalCents)}`, alignment: "right" as const },
             ],
             ...taxBreakdownRow(sale, invoicing.showTaxBreakdown),
-            ["Paid", { text: formatMoney(sale.paidCents), alignment: "right" as const }],
-            ...(sale.balanceCents > 0
+            ...(documentType === "invoice"
               ? [
-                  [
-                    { text: "Balance due", bold: true },
-                    {
-                      text: formatMoney(sale.balanceCents),
-                      bold: true,
-                      alignment: "right" as const,
-                    },
-                  ],
+                  ["Paid", { text: formatMoney(sale.paidCents!), alignment: "right" as const }],
+                  ...(sale.balanceCents! > 0
+                    ? [
+                        [
+                          { text: "Balance due", bold: true },
+                          {
+                            text: formatMoney(sale.balanceCents!),
+                            bold: true,
+                            alignment: "right" as const,
+                          },
+                        ],
+                      ]
+                    : []),
                 ]
               : []),
           ],

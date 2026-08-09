@@ -7,6 +7,8 @@ import {
   businessLogoOrPlaceholder,
   cashierLine,
   deriveAccentPalette,
+  documentHeading,
+  documentWord,
   footerNoteBlock,
   pdfFontName,
   taxBreakdownRow,
@@ -28,7 +30,7 @@ import {
 // rather than adding a third font family, which is a bigger, separate
 // decision (font licensing + bundling, like Task 5's PT Serif work) than
 // this visual-refresh request asked for.
-export const template2: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
+export const template2: InvoiceTemplate = (sale, business, invoicing, cashierName, documentType) => {
   const accent = templateAccent(invoicing.accentColor, "#1e3a5f");
   const palette = deriveAccentPalette(accent);
   return {
@@ -81,7 +83,7 @@ export const template2: InvoiceTemplate = (sale, business, invoicing, cashierNam
         ],
       },
       {
-        text: "I N V O I C E",
+        text: documentHeading(documentType, true),
         fontSize: 15,
         bold: true,
         color: accent,
@@ -115,11 +117,11 @@ export const template2: InvoiceTemplate = (sale, business, invoicing, cashierNam
               widths: ["auto", "auto"],
               body: [
                 [
-                  { text: "Invoice No.", fontSize: 9.5, color: "#808080" },
+                  { text: `${documentWord(documentType)} No.`, fontSize: 9.5, color: "#808080" },
                   { text: sale.invoiceNo, fontSize: 9.5, alignment: "right" as const },
                 ],
                 [
-                  { text: "Invoice Date", fontSize: 9.5, color: "#808080" },
+                  { text: `${documentWord(documentType)} Date`, fontSize: 9.5, color: "#808080" },
                   { text: sale.date.slice(0, 10), fontSize: 9.5, alignment: "right" as const },
                 ],
               ],
@@ -180,17 +182,21 @@ export const template2: InvoiceTemplate = (sale, business, invoicing, cashierNam
               { text: `-${formatMoney(sale.discountTotalCents)}`, alignment: "right" as const },
             ],
             ...taxBreakdownRow(sale, invoicing.showTaxBreakdown),
-            ["Paid", { text: formatMoney(sale.paidCents), alignment: "right" as const }],
-            ...(sale.balanceCents > 0
+            ...(documentType === "invoice"
               ? [
-                  [
-                    { text: "Balance due", bold: true },
-                    {
-                      text: formatMoney(sale.balanceCents),
-                      bold: true,
-                      alignment: "right" as const,
-                    },
-                  ],
+                  ["Paid", { text: formatMoney(sale.paidCents!), alignment: "right" as const }],
+                  ...(sale.balanceCents! > 0
+                    ? [
+                        [
+                          { text: "Balance due", bold: true },
+                          {
+                            text: formatMoney(sale.balanceCents!),
+                            bold: true,
+                            alignment: "right" as const,
+                          },
+                        ],
+                      ]
+                    : []),
                 ]
               : []),
           ],

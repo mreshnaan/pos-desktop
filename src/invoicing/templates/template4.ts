@@ -1,11 +1,11 @@
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
-import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAccentPalette, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
+import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAccentPalette, documentHeading, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
 
 // Bold wordmark, light-gray table header, dark wave footer. Native color:
 // charcoal, matching the reference's fixed dark gray.
-export const template4: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
+export const template4: InvoiceTemplate = (sale, business, invoicing, cashierName, documentType) => {
   const accent = templateAccent(invoicing.accentColor, "#2b2b2b");
   const palette = deriveAccentPalette(accent);
   return {
@@ -18,7 +18,7 @@ export const template4: InvoiceTemplate = (sale, business, invoicing, cashierNam
           { text: `NO. ${sale.invoiceNo}`, alignment: "right" as const, fontSize: 9, bold: true },
         ],
       },
-      { text: "INVOICE", fontSize: 44, bold: true, margin: [0, 16, 0, 20] },
+      { text: documentHeading(documentType), fontSize: 44, bold: true, margin: [0, 16, 0, 20] },
       { text: `Date: ${sale.date.slice(0, 10)}`, bold: true, margin: [0, 0, 0, 18] },
       {
         columns: [

@@ -36,7 +36,7 @@ export function InvoicePreview({
     let cancelled = false;
     setFailed(false);
     try {
-      const def = TEMPLATES[debounced.template](SAMPLE_SALE, business, debounced, SAMPLE_CASHIER_NAME);
+      const def = TEMPLATES[debounced.template](SAMPLE_SALE, business, debounced, SAMPLE_CASHIER_NAME, "invoice");
       const pdfDoc = pdfMake.createPdf(def);
       // Installed pdfmake (0.3.11, same version pdf.ts targets) returns a
       // Promise here rather than taking a callback -- see pdf.ts's comment

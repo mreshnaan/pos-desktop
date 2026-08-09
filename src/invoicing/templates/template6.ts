@@ -2,11 +2,11 @@ import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
 import type { Content } from "pdfmake/interfaces";
-import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAccentPalette, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
+import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAccentPalette, documentHeading, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
 
 // Curved banner header matching "Blue Modern Creative Professional
 // Company Invoice". Native color: deep blue.
-export const template6: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
+export const template6: InvoiceTemplate = (sale, business, invoicing, cashierName, documentType) => {
   const accent = templateAccent(invoicing.accentColor, "#1e3a8a");
   const palette = deriveAccentPalette(accent);
   return {
@@ -33,7 +33,7 @@ export const template6: InvoiceTemplate = (sale, business, invoicing, cashierNam
         absolutePosition: { x: 44, y: 34 },
         columns: [
           { ...(businessLogoOrPlaceholder(business, 32) as object), width: 32 } as Content,
-          { text: "INVOICE", fontSize: 30, bold: true, color: palette.onAccent, width: "*", margin: [12, 0, 0, 0] as [number, number, number, number] },
+          { text: documentHeading(documentType), fontSize: 30, bold: true, color: palette.onAccent, width: "*", margin: [12, 0, 0, 0] as [number, number, number, number] },
           { text: `NO: ${sale.invoiceNo}`, fontSize: 10, bold: true, color: palette.onAccent, alignment: "right" as const, width: "auto" },
           { text: "", width: 44 },
         ],

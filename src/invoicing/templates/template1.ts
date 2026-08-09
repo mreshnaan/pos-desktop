@@ -7,13 +7,14 @@ import {
   businessLogoOrPlaceholder,
   cashierLine,
   deriveAccentPalette,
+  documentHeading,
   footerNoteBlock,
   pdfFontName,
   taxBreakdownRow,
   templateAccent,
 } from "./shared";
 
-export const template1: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
+export const template1: InvoiceTemplate = (sale, business, invoicing, cashierName, documentType) => {
   const accent = templateAccent(invoicing.accentColor, "#1f2937");
   const palette = deriveAccentPalette(accent);
   return {
@@ -32,7 +33,7 @@ export const template1: InvoiceTemplate = (sale, business, invoicing, cashierNam
           ],
         ],
       },
-      { text: "INVOICE", style: "h2", margin: [0, 20, 0, 4] },
+      { text: documentHeading(documentType), style: "h2", margin: [0, 20, 0, 4] },
       {
         canvas: [
           {
@@ -109,17 +110,21 @@ export const template1: InvoiceTemplate = (sale, business, invoicing, cashierNam
                 fillColor: palette.tint,
               },
             ],
-            ["Paid", { text: formatMoney(sale.paidCents), alignment: "right" as const }],
-            ...(sale.balanceCents > 0
+            ...(documentType === "invoice"
               ? [
-                  [
-                    { text: "Balance due", bold: true },
-                    {
-                      text: formatMoney(sale.balanceCents),
-                      bold: true,
-                      alignment: "right" as const,
-                    },
-                  ],
+                  ["Paid", { text: formatMoney(sale.paidCents!), alignment: "right" as const }],
+                  ...(sale.balanceCents! > 0
+                    ? [
+                        [
+                          { text: "Balance due", bold: true },
+                          {
+                            text: formatMoney(sale.balanceCents!),
+                            bold: true,
+                            alignment: "right" as const,
+                          },
+                        ],
+                      ]
+                    : []),
                 ]
               : []),
           ],

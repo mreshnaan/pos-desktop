@@ -1,7 +1,17 @@
 import type { Style, Content, ContentText, TableCell } from "pdfmake/interfaces";
-import type { BusinessSettings, InvoicingSettings, SaleDoc } from "@/data/schemas";
+import type { BusinessSettings, InvoicingSettings, QuotationDoc } from "@/data/schemas";
 import { DEFAULT_INVOICING } from "@/data/schemas";
 import { formatMoney } from "@/domain/money";
+import type { PrintableSale } from "./types";
+
+export function documentWord(documentType: "invoice" | "quotation"): "Invoice" | "Quotation" {
+  return documentType === "quotation" ? "Quotation" : "Invoice";
+}
+
+export function documentHeading(documentType: "invoice" | "quotation", spaced = false): string {
+  const word = documentType === "quotation" ? "QUOTATION" : "INVOICE";
+  return spaced ? word.split("").join(" ") : word;
+}
 
 export function pdfFontName(fontFamily: InvoicingSettings["fontFamily"]): string {
   return fontFamily === "serif" ? "Serif" : "Roboto";
@@ -113,7 +123,7 @@ export function footerNoteBlock(business: BusinessSettings, show: boolean): Cont
   };
 }
 
-export function taxBreakdownRow(sale: SaleDoc, show: boolean): TableCell[][] {
+export function taxBreakdownRow(sale: PrintableSale, show: boolean): TableCell[][] {
   if (!show || sale.taxCents <= 0) return [];
   return [
     [
@@ -128,4 +138,23 @@ export function taxBreakdownRow(sale: SaleDoc, show: boolean): TableCell[][] {
 export function cashierLine(cashierName: string | undefined, show: boolean): ContentText[] {
   if (!show || !cashierName) return [];
   return [{ text: `Cashier: ${cashierName}` }];
+}
+
+// A quotation carries no cost/profit data (see QuotationLineInput in
+// quotations.ts), so its lines are SaleLine minus unitCostCents -- filled
+// with 0 here the same way quotationsRepo.create does, since no template
+// ever reads unitCostCents for rendering.
+export function quotationToPrintable(quote: QuotationDoc): PrintableSale {
+  return {
+    invoiceNo: quote.quoteNo,
+    type: quote.type,
+    customerName: quote.customerName,
+    lines: quote.lines.map((l) => ({ ...l, unitCostCents: 0 })),
+    subtotalCents: quote.subtotalCents,
+    discountTotalCents: quote.discountTotalCents,
+    taxRatePct: quote.taxRatePct,
+    taxCents: quote.taxCents,
+    grandTotalCents: quote.grandTotalCents,
+    date: quote.date,
+  };
 }

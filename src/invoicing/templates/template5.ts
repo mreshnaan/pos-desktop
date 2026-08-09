@@ -2,12 +2,12 @@ import type { Content } from "pdfmake/interfaces";
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
-import { businessContactLines, businessLogoOrPlaceholder, cashierLine, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
+import { businessContactLines, businessLogoOrPlaceholder, cashierLine, documentHeading, documentWord, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
 
 // Ultra-minimal circular monogram, matching the "Black and White Simple
 // Minimalist Invoice A4" reference (hand-drawn circle simplified to a
 // plain vector circle). Native color: near-black.
-export const template5: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
+export const template5: InvoiceTemplate = (sale, business, invoicing, cashierName, documentType) => {
   const accent = templateAccent(invoicing.accentColor, "#1a1a1a");
   const initial = business.name.trim().charAt(0).toUpperCase() || "?";
   return {
@@ -22,7 +22,7 @@ export const template5: InvoiceTemplate = (sale, business, invoicing, cashierNam
       } as Content,
       {
         columns: [
-          { text: "I N V O I C E", fontSize: 30, bold: true, width: "*" },
+          { text: documentHeading(documentType, true), fontSize: 30, bold: true, width: "*" },
           {
             width: 90,
             stack: [
@@ -60,7 +60,7 @@ export const template5: InvoiceTemplate = (sale, business, invoicing, cashierNam
           [
             {
               columns: [
-                { text: "INVOICE NO:", fontSize: 9, alignment: "right" as const, width: "*" },
+                { text: `${documentWord(documentType).toUpperCase()} NO:`, fontSize: 9, alignment: "right" as const, width: "*" },
                 { text: sale.invoiceNo, fontSize: 9, bold: true, alignment: "right" as const, width: "auto" },
               ],
             },

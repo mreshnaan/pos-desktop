@@ -1,14 +1,14 @@
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
-import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAccentPalette, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
+import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAccentPalette, documentHeading, documentWord, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
 
 // Matches "White Simple Invoice": a chevron logo mark, bold "INVOICE"
 // heading, dotted table row separators, a subtle corner triangle. Body
 // font is Roboto (the reference's own body font wasn't confirmed from a
 // Canva source file); The Bigmaker (script) is used for one decorative
 // closing line only. Native color: near-black.
-export const template9: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
+export const template9: InvoiceTemplate = (sale, business, invoicing, cashierName, documentType) => {
   const accent = templateAccent(invoicing.accentColor, "#1a1a1a");
   const palette = deriveAccentPalette(accent);
   return {
@@ -32,7 +32,7 @@ export const template9: InvoiceTemplate = (sale, business, invoicing, cashierNam
       },
       {
         columns: [
-          { text: "INVOICE", fontSize: 34, bold: true, width: "*" },
+          { text: documentHeading(documentType), fontSize: 34, bold: true, width: "*" },
           {
             width: "auto",
             stack: [
@@ -58,7 +58,7 @@ export const template9: InvoiceTemplate = (sale, business, invoicing, cashierNam
       {
         columns: [
           [
-            { text: "Invoice No:", bold: true, fontSize: 9 },
+            { text: `${documentWord(documentType)} No:`, bold: true, fontSize: 9 },
             { text: sale.invoiceNo, fontSize: 9, margin: [0, 0, 0, 8] as [number, number, number, number] },
             { text: "Bill to:", bold: true, fontSize: 9 },
             { text: sale.customerName ?? "Walk-in customer", fontSize: 9 },

@@ -1621,8 +1621,8 @@ export const template9: InvoiceTemplate = (sale, business, invoicing, cashierNam
               { ...(businessLogoOrPlaceholder(business, 28) as object), alignment: "right" as const } as Content,
               {
                 canvas: [
-                  { type: "polygon", points: [{ x: 0, y: 0 }, { x: 14, y: 10 }, { x: 0, y: 20 }, { x: 6, y: 10 }], color: accent },
-                  { type: "polygon", points: [{ x: 12, y: 0 }, { x: 26, y: 10 }, { x: 12, y: 20 }, { x: 18, y: 10 }], color: accent },
+                  { type: "polyline", points: [{ x: 0, y: 0 }, { x: 14, y: 10 }, { x: 0, y: 20 }, { x: 6, y: 10 }], closePath: true, color: accent },
+                  { type: "polyline", points: [{ x: 12, y: 0 }, { x: 26, y: 10 }, { x: 12, y: 20 }, { x: 18, y: 10 }], closePath: true, color: accent },
                 ],
                 margin: [0, 6, 0, 0] as [number, number, number, number],
               },

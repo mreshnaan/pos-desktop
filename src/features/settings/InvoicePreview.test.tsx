@@ -71,7 +71,7 @@ describe("InvoicePreview", () => {
     // Let the first debounced effect (300ms) fire and call createPdf once.
     await waitFor(() => expect(callCount).toBe(1));
 
-    rerender(<InvoicePreview invoicing={{ ...DEFAULT_INVOICING, template: "modern" }} business={business} />);
+    rerender(<InvoicePreview invoicing={{ ...DEFAULT_INVOICING, template: "template3" }} business={business} />);
     // Let the second debounced effect fire and call createPdf a second time.
     await waitFor(() => expect(callCount).toBe(2));
 

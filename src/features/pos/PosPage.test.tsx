@@ -45,7 +45,7 @@ vi.mock("@/data/repositories/customers", () => ({
 vi.mock("@/data/repositories/settings", () => ({
   settingsRepo: {
     watchInvoicing: (cb: (s: unknown) => void) => {
-      cb({ template: "classic", prefix: "INV", taxEnabled: false, taxRatePct: 0, currency: "LKR" });
+      cb({ template: "template1", prefix: "INV", taxEnabled: false, taxRatePct: 0, currency: "LKR" });
       return () => {};
     },
     watchBusiness: (cb: (s: unknown) => void) => {

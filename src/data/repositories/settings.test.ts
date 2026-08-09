@@ -86,7 +86,7 @@ describe("settingsRepo (Tauri-backed)", () => {
   });
 
   it("watchInvoicing calls get_invoicing_settings and invokes the callback with the saved row", async () => {
-    invokeMock.mockResolvedValue({ template: "classic", prefix: "INV", taxEnabled: false, taxRatePct: 0, currency: "LKR" });
+    invokeMock.mockResolvedValue({ template: "template1", prefix: "INV", taxEnabled: false, taxRatePct: 0, currency: "LKR" });
     const cb = vi.fn();
 
     settingsRepo.watchInvoicing(cb);
@@ -94,7 +94,7 @@ describe("settingsRepo (Tauri-backed)", () => {
     await Promise.resolve();
 
     expect(invokeMock).toHaveBeenCalledWith("get_invoicing_settings");
-    expect(cb).toHaveBeenCalledWith({ template: "classic", prefix: "INV", taxEnabled: false, taxRatePct: 0, currency: "LKR" });
+    expect(cb).toHaveBeenCalledWith({ template: "template1", prefix: "INV", taxEnabled: false, taxRatePct: 0, currency: "LKR" });
   });
 
   it("watchInvoicing falls back to DEFAULT_INVOICING when nothing has been saved yet", async () => {
@@ -112,7 +112,7 @@ describe("settingsRepo (Tauri-backed)", () => {
     const cb = vi.fn();
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "get_invoicing_settings") {
-        return Promise.resolve({ template: "classic", prefix: "INV", taxEnabled: false, taxRatePct: 0, currency: "LKR" });
+        return Promise.resolve({ template: "template1", prefix: "INV", taxEnabled: false, taxRatePct: 0, currency: "LKR" });
       }
       throw new Error(`unexpected command ${cmd}`);
     });
@@ -124,13 +124,13 @@ describe("settingsRepo (Tauri-backed)", () => {
 
     invokeMock.mockImplementation((cmd: string) => {
       if (cmd === "save_invoicing_settings" || cmd === "get_invoicing_settings") {
-        return Promise.resolve({ template: "modern", prefix: "SHOP", taxEnabled: true, taxRatePct: 15, currency: "LKR" });
+        return Promise.resolve({ template: "template3", prefix: "SHOP", taxEnabled: true, taxRatePct: 15, currency: "LKR" });
       }
       throw new Error(`unexpected command ${cmd}`);
     });
 
     await settingsRepo.saveInvoicing({
-      template: "modern",
+      template: "template3",
       prefix: "SHOP",
       taxEnabled: true,
       taxRatePct: 15,
@@ -146,7 +146,7 @@ describe("settingsRepo (Tauri-backed)", () => {
     await Promise.resolve();
 
     expect(cb).toHaveBeenCalledTimes(2);
-    expect(cb).toHaveBeenLastCalledWith({ template: "modern", prefix: "SHOP", taxEnabled: true, taxRatePct: 15, currency: "LKR" });
+    expect(cb).toHaveBeenLastCalledWith({ template: "template3", prefix: "SHOP", taxEnabled: true, taxRatePct: 15, currency: "LKR" });
     unsubscribe();
   });
 });

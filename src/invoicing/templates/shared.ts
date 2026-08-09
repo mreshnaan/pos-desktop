@@ -1,5 +1,6 @@
 import type { Style, Content, ContentText, TableCell } from "pdfmake/interfaces";
 import type { BusinessSettings, InvoicingSettings, SaleDoc } from "@/data/schemas";
+import { DEFAULT_INVOICING } from "@/data/schemas";
 import { formatMoney } from "@/domain/money";
 
 export function pdfFontName(fontFamily: InvoicingSettings["fontFamily"]): string {
@@ -45,6 +46,44 @@ export function deriveAccentPalette(accentColor: string): AccentPalette {
     tint: `#${toHex2(mix(r, 0.88))}${toHex2(mix(g, 0.88))}${toHex2(mix(b, 0.88))}`,
     onAccent: luminance > 0.6 ? "#1a1a1a" : "#ffffff",
   };
+}
+
+// Each template has a native color matching its reference design -- stays
+// the default until the admin picks a different Theme swatch ("Default" IS
+// DEFAULT_INVOICING.accentColor, see TEMPLATE_THEME_PRESETS in InvoicingTab.tsx).
+export function templateAccent(currentAccentColor: string, nativeColor: string): string {
+  return currentAccentColor === DEFAULT_INVOICING.accentColor ? nativeColor : currentAccentColor;
+}
+
+// Real logo when set; otherwise a vector placeholder box (no binary asset
+// needed) so templates 4-9 never render blank space where a logo goes.
+// Switches to the real logo automatically once the user uploads one.
+export function businessLogoOrPlaceholder(
+  business: BusinessSettings,
+  size: number,
+  align: "left" | "center" | "right" = "left",
+): Content {
+  // Fixed-width column so both the real logo and the placeholder's "LOGO"
+  // caption position the same way. A columns node ignores `alignment`, so
+  // positioning within a wider container uses "*"-width spacer columns.
+  const box = business.logoDataUrl
+    ? { width: size, image: business.logoDataUrl }
+    : {
+        width: size,
+        stack: [
+          { canvas: [{ type: "rect", x: 0, y: 0, w: size, h: size, r: 4, color: "#e5e5e5" }] },
+          {
+            text: "LOGO",
+            fontSize: size / 5,
+            color: "#999999",
+            alignment: "center" as const,
+            relativePosition: { x: 0, y: -(size / 2 + size / 10) },
+          },
+        ],
+      };
+  const spacer = { width: "*" as const, text: "" };
+  const columns = align === "center" ? [spacer, box, spacer] : align === "right" ? [spacer, box] : [box];
+  return { columns } as Content;
 }
 
 export function accentHeading(color: string, fontSize: number): Style {

@@ -1,13 +1,16 @@
+import type { Content } from "pdfmake/interfaces";
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
 import {
   businessContactLines,
+  businessLogoOrPlaceholder,
   cashierLine,
   deriveAccentPalette,
   footerNoteBlock,
   pdfFontName,
   taxBreakdownRow,
+  templateAccent,
 } from "./shared";
 
 // Redesigned against a supplied reference mockup ("Invoice - Formal.dc.html"):
@@ -25,22 +28,21 @@ import {
 // rather than adding a third font family, which is a bigger, separate
 // decision (font licensing + bundling, like Task 5's PT Serif work) than
 // this visual-refresh request asked for.
-export const formal: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
-  const palette = deriveAccentPalette(invoicing.accentColor);
+export const template2: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
+  const accent = templateAccent(invoicing.accentColor, "#1e3a5f");
+  const palette = deriveAccentPalette(accent);
   return {
     pageSize: "A4",
     pageMargins: [54, 50, 54, 50],
     content: [
       {
         stack: [
-          business.logoDataUrl
-            ? {
-                image: business.logoDataUrl,
-                width: 48,
-                alignment: "center" as const,
-                margin: [0, 0, 0, 10] as [number, number, number, number],
-              }
-            : { text: "" },
+          {
+            // Content includes non-spreadable primitives; the logo/placeholder
+            // is always an object at runtime, so the cast is safe.
+            ...(businessLogoOrPlaceholder(business, 48, "center") as object),
+            margin: [0, 0, 0, 10] as [number, number, number, number],
+          } as Content,
           {
             text: business.name,
             fontSize: 18,
@@ -74,7 +76,7 @@ export const formal: InvoiceTemplate = (sale, business, invoicing, cashierName) 
             x2: 487,
             y2: 0,
             lineWidth: 1.5,
-            lineColor: invoicing.accentColor,
+            lineColor: accent,
           },
         ],
       },
@@ -82,7 +84,7 @@ export const formal: InvoiceTemplate = (sale, business, invoicing, cashierName) 
         text: "I N V O I C E",
         fontSize: 15,
         bold: true,
-        color: invoicing.accentColor,
+        color: accent,
         alignment: "center" as const,
         margin: [0, 12, 0, 10] as [number, number, number, number],
       },
@@ -163,7 +165,7 @@ export const formal: InvoiceTemplate = (sale, business, invoicing, cashierName) 
             i <= 1 || i === node.table.body.length ? 1.5 : 0.5,
           vLineWidth: () => 0,
           hLineColor: (i: number, node: { table: { body: unknown[] } }) =>
-            i <= 1 || i === node.table.body.length ? invoicing.accentColor : "#e0e0e0",
+            i <= 1 || i === node.table.body.length ? accent : "#e0e0e0",
         },
       },
       {
@@ -222,7 +224,7 @@ export const formal: InvoiceTemplate = (sale, business, invoicing, cashierName) 
           ],
         },
         layout: {
-          hLineColor: () => invoicing.accentColor,
+          hLineColor: () => accent,
           hLineWidth: (i: number) => (i === 0 ? 1.5 : 0),
         },
       },
@@ -240,7 +242,7 @@ export const formal: InvoiceTemplate = (sale, business, invoicing, cashierName) 
             text: formatMoney(sale.grandTotalCents),
             fontSize: 13,
             bold: true,
-            color: invoicing.accentColor,
+            color: accent,
             width: 90,
             alignment: "right" as const,
           },

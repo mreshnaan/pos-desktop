@@ -24,25 +24,78 @@ import {
 import { InvoicePreview } from "./InvoicePreview";
 
 const TEMPLATE_DESCRIPTIONS: Record<InvoicingSettings["template"], string> = {
-  classic: "Simple, compact layout — best for narrow thermal receipt printers.",
-  modern: "Colored header band with a logo — best for A4/letter printing.",
-  formal: "Letterhead, a ruled invoice banner, and a signature area — best for formal/business invoices.",
+  template1: "Simple, compact layout — best for narrow thermal receipt printers.",
+  template2: "Letterhead, a ruled invoice banner, and a signature area — best for formal/business invoices.",
+  template3: "Colored header band with a logo — best for A4/letter printing.",
+  template4: "Bold wordmark with an organic wave footer — best for a modern minimal look.",
+  template5: "Ultra-minimal with a circular monogram mark — best for a personal/freelance look.",
+  template6: "Curved color banner header with a colored totals bar — best for a bold corporate look.",
+  template7: "Geometric corner accent with a handwritten thank-you — best for a bold branded look.",
+  template8: "Letter-spaced heading with a single rule — best for a clean minimal look.",
+  template9: "Chevron logo mark with dotted table rows — best for a clean corporate look.",
 };
 
-// Fixed set of theme swatches -- no freeform color picker. Each color is
-// mid-to-dark and saturated, so it reads cleanly on Classic/Formal's white
+// Fixed set of theme swatches per template -- no freeform color picker. Each
+// color is mid-to-dark and saturated, so it reads cleanly on white
 // backgrounds and (via deriveAccentPalette in shared.ts) never produces
-// unreadable text on Modern's colored fills. "Default" is
-// DEFAULT_INVOICING.accentColor itself, so it doubles as "reset to what a
-// fresh install looks like."
-const THEME_PRESETS: { name: string; color: string }[] = [
-  { name: "Default", color: DEFAULT_INVOICING.accentColor },
-  { name: "Theme 1", color: "#1f3a93" },
-  { name: "Theme 2", color: "#1e7145" },
-  { name: "Theme 3", color: "#7a2048" },
-  { name: "Theme 4", color: "#374151" },
-  { name: "Theme 5", color: "#c0392b" },
-];
+// unreadable text on colored fills. "Default" is DEFAULT_INVOICING.accentColor
+// itself, so it doubles as "reset to what a fresh install looks like."
+const TEMPLATE_THEME_PRESETS: Record<InvoicingSettings["template"], { name: string; color: string }[]> = {
+  template1: [
+    { name: "Default", color: DEFAULT_INVOICING.accentColor },
+    { name: "Slate", color: "#1f2937" },
+    { name: "Navy", color: "#1f3a93" },
+    { name: "Forest", color: "#1e7145" },
+  ],
+  template2: [
+    { name: "Default", color: DEFAULT_INVOICING.accentColor },
+    { name: "Navy", color: "#1e3a5f" },
+    { name: "Burgundy", color: "#7a2048" },
+    { name: "Slate", color: "#374151" },
+  ],
+  template3: [
+    { name: "Default", color: DEFAULT_INVOICING.accentColor },
+    { name: "Sky", color: "#2563eb" },
+    { name: "Teal", color: "#0f766e" },
+    { name: "Indigo", color: "#4338ca" },
+  ],
+  template4: [
+    { name: "Default", color: DEFAULT_INVOICING.accentColor },
+    { name: "Charcoal", color: "#2b2b2b" },
+    { name: "Slate", color: "#334155" },
+    { name: "Stone", color: "#57534e" },
+  ],
+  template5: [
+    { name: "Default", color: DEFAULT_INVOICING.accentColor },
+    { name: "Ink", color: "#1a1a1a" },
+    { name: "Espresso", color: "#3f2e25" },
+    { name: "Midnight", color: "#1e293b" },
+  ],
+  template6: [
+    { name: "Default", color: DEFAULT_INVOICING.accentColor },
+    { name: "Deep Blue", color: "#1e3a8a" },
+    { name: "Sky", color: "#2563eb" },
+    { name: "Teal", color: "#0f766e" },
+  ],
+  template7: [
+    { name: "Default", color: DEFAULT_INVOICING.accentColor },
+    { name: "Crimson", color: "#9c1c3c" },
+    { name: "Rose", color: "#be123c" },
+    { name: "Burgundy", color: "#7f1d1d" },
+  ],
+  template8: [
+    { name: "Default", color: DEFAULT_INVOICING.accentColor },
+    { name: "Graphite", color: "#1a1a1a" },
+    { name: "Sand", color: "#78716c" },
+    { name: "Navy", color: "#1e3a5f" },
+  ],
+  template9: [
+    { name: "Default", color: DEFAULT_INVOICING.accentColor },
+    { name: "Ink", color: "#1a1a1a" },
+    { name: "Steel", color: "#475569" },
+    { name: "Sky", color: "#0284c7" },
+  ],
+};
 
 export function InvoicingTab() {
   const [settings, setSettings] = useState<InvoicingSettings>(DEFAULT_INVOICING);
@@ -97,14 +150,29 @@ export function InvoicingTab() {
           name="template"
           control={form.control}
           render={({ field }) => (
-            <Select value={field.value} onValueChange={field.onChange}>
+            <Select
+              value={field.value}
+              onValueChange={(value) => {
+                field.onChange(value);
+                // Switching templates resets the color back to that
+                // template's own default look, instead of carrying over a
+                // color chosen for a completely different template.
+                form.setValue("accentColor", DEFAULT_INVOICING.accentColor);
+              }}
+            >
               <SelectTrigger>
                 <SelectValue />
               </SelectTrigger>
               <SelectContent>
-                <SelectItem value="classic">Classic</SelectItem>
-                <SelectItem value="modern">Modern</SelectItem>
-                <SelectItem value="formal">Formal</SelectItem>
+                <SelectItem value="template1">Invoice Template 1</SelectItem>
+                <SelectItem value="template2">Invoice Template 2</SelectItem>
+                <SelectItem value="template3">Invoice Template 3</SelectItem>
+                <SelectItem value="template4">Invoice Template 4</SelectItem>
+                <SelectItem value="template5">Invoice Template 5</SelectItem>
+                <SelectItem value="template6">Invoice Template 6</SelectItem>
+                <SelectItem value="template7">Invoice Template 7</SelectItem>
+                <SelectItem value="template8">Invoice Template 8</SelectItem>
+                <SelectItem value="template9">Invoice Template 9</SelectItem>
               </SelectContent>
             </Select>
           )}
@@ -152,7 +220,7 @@ export function InvoicingTab() {
           control={form.control}
           render={({ field }) => (
             <div role="radiogroup" aria-labelledby="invAccentColorLabel" className="mt-1 flex flex-wrap gap-3">
-              {THEME_PRESETS.map((preset) => (
+              {TEMPLATE_THEME_PRESETS[template].map((preset) => (
                 <button
                   key={preset.name}
                   type="button"

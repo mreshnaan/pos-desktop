@@ -4,22 +4,25 @@ import type { InvoiceTemplate } from "./types";
 import {
   accentHeading,
   businessContactLines,
+  businessLogoOrPlaceholder,
   cashierLine,
   deriveAccentPalette,
   footerNoteBlock,
   pdfFontName,
   taxBreakdownRow,
+  templateAccent,
 } from "./shared";
 
-export const classic: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
-  const palette = deriveAccentPalette(invoicing.accentColor);
+export const template1: InvoiceTemplate = (sale, business, invoicing, cashierName) => {
+  const accent = templateAccent(invoicing.accentColor, "#1f2937");
+  const palette = deriveAccentPalette(accent);
   return {
     pageSize: "A4",
     pageMargins: [40, 40, 40, 60],
     content: [
       {
         columns: [
-          business.logoDataUrl ? { image: business.logoDataUrl, width: 70 } : { text: "" },
+          businessLogoOrPlaceholder(business, 70),
           [
             { text: business.name, style: "h1", alignment: "right" as const },
             ...businessContactLines(business, invoicing.showBusinessContact).map((c) => ({
@@ -39,7 +42,7 @@ export const classic: InvoiceTemplate = (sale, business, invoicing, cashierName)
             x2: 60,
             y2: 0,
             lineWidth: 2,
-            lineColor: invoicing.accentColor,
+            lineColor: accent,
           },
         ],
         margin: [0, 0, 0, 12],
@@ -79,7 +82,7 @@ export const classic: InvoiceTemplate = (sale, business, invoicing, cashierName)
         layout: {
           hLineWidth: (i: number) => (i === 1 ? 1.5 : 0.5),
           vLineWidth: () => 0,
-          hLineColor: (i: number) => (i === 1 ? invoicing.accentColor : "#e5e5e5"),
+          hLineColor: (i: number) => (i === 1 ? accent : "#e5e5e5"),
           paddingTop: () => 5,
           paddingBottom: () => 5,
         },
@@ -97,11 +100,11 @@ export const classic: InvoiceTemplate = (sale, business, invoicing, cashierName)
             ],
             ...taxBreakdownRow(sale, invoicing.showTaxBreakdown),
             [
-              { text: "TOTAL", bold: true, color: invoicing.accentColor, fillColor: palette.tint },
+              { text: "TOTAL", bold: true, color: accent, fillColor: palette.tint },
               {
                 text: formatMoney(sale.grandTotalCents),
                 bold: true,
-                color: invoicing.accentColor,
+                color: accent,
                 alignment: "right" as const,
                 fillColor: palette.tint,
               },
@@ -134,8 +137,8 @@ export const classic: InvoiceTemplate = (sale, business, invoicing, cashierName)
       footerNoteBlock(business, invoicing.showFooterNote),
     ],
     styles: {
-      h1: accentHeading(invoicing.accentColor, 16),
-      h2: accentHeading(invoicing.accentColor, 20),
+      h1: accentHeading(accent, 16),
+      h2: accentHeading(accent, 20),
     },
     defaultStyle: { fontSize: 10, font: pdfFontName(invoicing.fontFamily) },
   };

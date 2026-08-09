@@ -63,25 +63,24 @@ export function businessLogoOrPlaceholder(
   size: number,
   align: "left" | "center" | "right" = "left",
 ): Content {
-  if (business.logoDataUrl) {
-    return { image: business.logoDataUrl, width: size };
-  }
-  // Fixed-width column so "LOGO" centers on its own box, not the page. A
-  // columns node ignores `alignment`, so positioning within a wider
-  // container uses "*"-width spacer columns instead.
-  const box = {
-    width: size,
-    stack: [
-      { canvas: [{ type: "rect", x: 0, y: 0, w: size, h: size, r: 4, color: "#e5e5e5" }] },
-      {
-        text: "LOGO",
-        fontSize: size / 5,
-        color: "#999999",
-        alignment: "center" as const,
-        relativePosition: { x: 0, y: -(size / 2 + size / 10) },
-      },
-    ],
-  };
+  // Fixed-width column so both the real logo and the placeholder's "LOGO"
+  // caption position the same way. A columns node ignores `alignment`, so
+  // positioning within a wider container uses "*"-width spacer columns.
+  const box = business.logoDataUrl
+    ? { width: size, image: business.logoDataUrl }
+    : {
+        width: size,
+        stack: [
+          { canvas: [{ type: "rect", x: 0, y: 0, w: size, h: size, r: 4, color: "#e5e5e5" }] },
+          {
+            text: "LOGO",
+            fontSize: size / 5,
+            color: "#999999",
+            alignment: "center" as const,
+            relativePosition: { x: 0, y: -(size / 2 + size / 10) },
+          },
+        ],
+      };
   const spacer = { width: "*" as const, text: "" };
   const columns = align === "center" ? [spacer, box, spacer] : align === "right" ? [spacer, box] : [box];
   return { columns } as Content;

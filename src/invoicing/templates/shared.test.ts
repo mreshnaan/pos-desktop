@@ -148,4 +148,20 @@ describe("businessLogoOrPlaceholder", () => {
     expect(json).not.toContain('"image"');
     expect(json).toContain("LOGO");
   });
+
+  // Regression: `align` was once applied to the placeholder box only, so a
+  // real logo silently ignored it and rendered flush-left regardless of the
+  // caller's requested alignment -- both branches must wrap in the same
+  // number of spacer columns for a given align.
+  it.each([
+    ["left", 1],
+    ["center", 3],
+    ["right", 2],
+  ] as const)("wraps both the logo and the placeholder in %s alignment identically", (align, columnCount) => {
+    const withLogo = { ...business, logoDataUrl: "data:image/png;base64,FAKE" };
+    const logoNode = businessLogoOrPlaceholder(withLogo, 40, align) as { columns: unknown[] };
+    const placeholderNode = businessLogoOrPlaceholder(business, 40, align) as { columns: unknown[] };
+    expect(logoNode.columns).toHaveLength(columnCount);
+    expect(placeholderNode.columns).toHaveLength(columnCount);
+  });
 });

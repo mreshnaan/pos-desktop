@@ -77,6 +77,22 @@ async fn create_quotation_rejects_an_unknown_product() {
 }
 
 #[tokio::test]
+async fn create_quotation_allows_a_line_qty_beyond_current_stock() {
+    // Unlike do_commit_sale, a quotation never validates against stock.
+    let pool = setup_test_db().await;
+    let product_id = seed_product(&pool).await;
+    let mut input = sample_input(&product_id);
+    input.lines[0].qty = 999.0;
+
+    let result = do_create_quotation(&pool, input).await.unwrap();
+
+    assert_eq!(result.quotation.status, "open");
+    assert_eq!(result.lines[0].qty, 999.0);
+    let product = crate::commands::products::do_get_product(&pool, product_id).await.unwrap().unwrap();
+    assert_eq!(product.stock_qty, 10.0, "a quotation must never touch stock, regardless of qty quoted");
+}
+
+#[tokio::test]
 async fn create_quotation_rejects_an_empty_line_list() {
     let pool = setup_test_db().await;
     let mut input = sample_input("unused");

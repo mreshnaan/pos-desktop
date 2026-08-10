@@ -54,7 +54,8 @@ export function ProductSearch({ onPick }: { onPick: (p: WithId<ProductDoc>) => v
             <li key={p.id}>
               <button
                 type="button"
-                className="flex w-full justify-between px-3 py-2 text-sm hover:bg-accent"
+                disabled={p.stockQty <= 0}
+                className="flex w-full justify-between px-3 py-2 text-sm hover:bg-accent disabled:cursor-not-allowed disabled:opacity-50 disabled:hover:bg-transparent"
                 onClick={() => pick(p)}
               >
                 <span className="flex items-center gap-2">

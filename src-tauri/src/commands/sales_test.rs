@@ -140,6 +140,143 @@ async fn commit_sale_decrements_stock_for_every_line() {
 }
 
 #[tokio::test]
+async fn commit_sale_rejects_a_line_that_would_oversell() {
+    let pool = setup_test_db().await;
+    let (customer_id, product_id) = setup_customer_and_product(&pool).await;
+
+    let result = do_commit_sale(&pool, CommitSaleInput {
+        invoice_no: "INV-OVERSELL".to_string(), sale_type: "retail".to_string(),
+        customer_id: Some(customer_id), customer_name: Some("Test Customer".to_string()),
+        lines: vec![line(&product_id, 101.0)],
+        invoice_discount_kind: None, invoice_discount_value: None,
+        subtotal_cents: 50500, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+        tax_rate_pct: None, tax_cents: 0, grand_total_cents: 50500,
+        paid_cents: 50500, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+        cashier_id: "user-1".to_string(),
+    }).await;
+
+    let err = result.expect_err("a sale that would oversell (101 requested, 100 available) must be rejected");
+    assert!(err.contains("insufficient stock"), "error should explain why: {err}");
+
+    let product = crate::commands::products::do_get_product(&pool, product_id).await.unwrap().unwrap();
+    assert_eq!(product.stock_qty, 100.0, "a rejected sale must not touch stock");
+
+    let (count,): (i64,) = sqlx::query_as("SELECT COUNT(*) FROM sales WHERE invoice_no = ?")
+        .bind("INV-OVERSELL")
+        .fetch_one(&pool)
+        .await
+        .unwrap();
+    assert_eq!(count, 0, "a rejected sale must not leave a sales row behind");
+}
+
+#[tokio::test]
+async fn commit_sale_allows_selling_exactly_all_remaining_stock() {
+    // Boundary: qty == stock must succeed (guard is `>`, not `>=`).
+    let pool = setup_test_db().await;
+    let (customer_id, product_id) = setup_customer_and_product(&pool).await;
+
+    do_commit_sale(&pool, CommitSaleInput {
+        invoice_no: "INV-EXACT".to_string(), sale_type: "retail".to_string(),
+        customer_id: Some(customer_id), customer_name: Some("Test Customer".to_string()),
+        lines: vec![line(&product_id, 100.0)],
+        invoice_discount_kind: None, invoice_discount_value: None,
+        subtotal_cents: 50000, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+        tax_rate_pct: None, tax_cents: 0, grand_total_cents: 50000,
+        paid_cents: 50000, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+        cashier_id: "user-1".to_string(),
+    }).await.unwrap();
+
+    let product = crate::commands::products::do_get_product(&pool, product_id).await.unwrap().unwrap();
+    assert_eq!(product.stock_qty, 0.0, "selling exactly the last unit must succeed and zero out stock");
+}
+
+#[tokio::test]
+async fn commit_sale_rejects_the_whole_transaction_if_any_line_oversells() {
+    // One line oversells -- the whole sale must reject atomically, with no partial stock deduction.
+    let pool = setup_test_db().await;
+    let customer = do_create_customer(
+        &pool, "Test Customer".to_string(), "0771234567".to_string(), None, None,
+        "retail".to_string(), None,
+    ).await.unwrap();
+    let ok_product = do_create_product(
+        &pool, "OK Product".to_string(), "SKU-OK".to_string(), "cat-1".to_string(), "pcs".to_string(),
+        300, 500, 400, 5.0, 100.0, "user-1".to_string(),
+    ).await.unwrap();
+    let short_product = do_create_product(
+        &pool, "Short Product".to_string(), "SKU-SHORT".to_string(), "cat-1".to_string(), "pcs".to_string(),
+        300, 500, 400, 5.0, 2.0, "user-1".to_string(),
+    ).await.unwrap();
+
+    let result = do_commit_sale(&pool, CommitSaleInput {
+        invoice_no: "INV-MULTI".to_string(), sale_type: "retail".to_string(),
+        customer_id: Some(customer.id), customer_name: Some("Test Customer".to_string()),
+        lines: vec![
+            CommitSaleLine {
+                product_id: ok_product.id.clone(), name: "OK Product".to_string(), qty: 3.0,
+                unit_price_cents: 500, unit_cost_cents: 300, discount_kind: None, discount_value: None,
+            },
+            CommitSaleLine {
+                product_id: short_product.id.clone(), name: "Short Product".to_string(), qty: 5.0,
+                unit_price_cents: 500, unit_cost_cents: 300, discount_kind: None, discount_value: None,
+            },
+        ],
+        invoice_discount_kind: None, invoice_discount_value: None,
+        subtotal_cents: 4000, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+        tax_rate_pct: None, tax_cents: 0, grand_total_cents: 4000,
+        paid_cents: 4000, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+        cashier_id: "user-1".to_string(),
+    }).await;
+
+    assert!(result.is_err(), "a sale with any oversold line must be rejected entirely");
+
+    let ok_after = crate::commands::products::do_get_product(&pool, ok_product.id).await.unwrap().unwrap();
+    assert_eq!(ok_after.stock_qty, 100.0, "the in-stock line must not be deducted when the sale as a whole fails");
+    let short_after = crate::commands::products::do_get_product(&pool, short_product.id).await.unwrap().unwrap();
+    assert_eq!(short_after.stock_qty, 2.0, "the oversold line's own stock must be untouched too");
+}
+
+#[tokio::test]
+async fn commit_sale_rejects_a_fractional_oversell() {
+    // stock_qty can be fractional (weighed goods) -- the guard must compare it correctly.
+    let pool = setup_test_db().await;
+    let customer = do_create_customer(
+        &pool, "Test Customer".to_string(), "0771234567".to_string(), None, None,
+        "retail".to_string(), None,
+    ).await.unwrap();
+    let product = do_create_product(
+        &pool, "Fractional Product".to_string(), "SKU-FRAC".to_string(), "cat-1".to_string(), "kg".to_string(),
+        300, 500, 400, 1.0, 2.5, "user-1".to_string(),
+    ).await.unwrap();
+
+    let result = do_commit_sale(&pool, CommitSaleInput {
+        invoice_no: "INV-FRAC".to_string(), sale_type: "retail".to_string(),
+        customer_id: Some(customer.id.clone()), customer_name: Some("Test Customer".to_string()),
+        lines: vec![line(&product.id, 2.75)],
+        invoice_discount_kind: None, invoice_discount_value: None,
+        subtotal_cents: 1375, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+        tax_rate_pct: None, tax_cents: 0, grand_total_cents: 1375,
+        paid_cents: 1375, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+        cashier_id: "user-1".to_string(),
+    }).await;
+    assert!(result.is_err(), "2.75 requested against 2.5 available must be rejected");
+
+    // Selling exactly the fractional amount on hand must still succeed.
+    do_commit_sale(&pool, CommitSaleInput {
+        invoice_no: "INV-FRAC-OK".to_string(), sale_type: "retail".to_string(),
+        customer_id: Some(customer.id), customer_name: Some("Test Customer".to_string()),
+        lines: vec![line(&product.id, 2.5)],
+        invoice_discount_kind: None, invoice_discount_value: None,
+        subtotal_cents: 1250, line_discount_cents: 0, invoice_discount_cents: 0, discount_total_cents: 0,
+        tax_rate_pct: None, tax_cents: 0, grand_total_cents: 1250,
+        paid_cents: 1250, balance_cents: 0, payment_method: "cash".to_string(), status: "paid".to_string(),
+        cashier_id: "user-1".to_string(),
+    }).await.unwrap();
+
+    let after = crate::commands::products::do_get_product(&pool, product.id).await.unwrap().unwrap();
+    assert_eq!(after.stock_qty, 0.0, "2.5 opening stock - 2.5 sold = 0");
+}
+
+#[tokio::test]
 async fn commit_sale_with_a_balance_increments_the_customer_and_writes_a_ledger_entry() {
     let pool = setup_test_db().await;
     let (customer_id, product_id) = setup_customer_and_product(&pool).await;

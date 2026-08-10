@@ -1,3 +1,4 @@
+import { toast } from "sonner";
 import type { SaleLine } from "@/domain/sale";
 import { lineTotal } from "@/domain/sale";
 import { useCartStore } from "./cartStore";
@@ -5,7 +6,13 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { MoneyText } from "@/ui/money";
 
-export function CartTable({ lines }: { lines: SaleLine[] }) {
+export function CartTable({
+  lines,
+  stockByProduct,
+}: {
+  lines: SaleLine[];
+  stockByProduct: Record<string, number>;
+}) {
   const { setQty, setLineDiscount } = useCartStore();
   return (
     <table className="w-full text-sm">
@@ -28,8 +35,18 @@ export function CartTable({ lines }: { lines: SaleLine[] }) {
                 type="number"
                 step="any"
                 min="0"
+                max={stockByProduct[l.productId]}
                 value={l.qty}
-                onChange={(e) => setQty(l.productId, Number(e.target.value))}
+                onChange={(e) => {
+                  const stock = stockByProduct[l.productId];
+                  const wanted = Number(e.target.value);
+                  if (stock !== undefined && wanted > stock) {
+                    toast.error(`${l.name}: only ${stock} in stock`);
+                    setQty(l.productId, stock);
+                    return;
+                  }
+                  setQty(l.productId, wanted);
+                }}
               />
             </td>
             <td>

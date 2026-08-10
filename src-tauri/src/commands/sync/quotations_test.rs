@@ -26,6 +26,7 @@ const Q3: &str = "00000000-0000-0000-0000-000000000003";
 
 #[tokio::test]
 async fn drain_and_push_sends_a_pending_quotation_to_postgres_and_clears_the_outbox() {
+    let _guard = categories_test_lock().lock().await;
     let local = setup_test_db().await;
     let remote = test_remote_pool().await;
     cleanup_quotations(&remote).await;
@@ -52,6 +53,7 @@ async fn drain_and_push_sends_a_pending_quotation_to_postgres_and_clears_the_out
 
 #[tokio::test]
 async fn pull_and_apply_brings_a_remote_only_quotation_into_local_sqlite() {
+    let _guard = categories_test_lock().lock().await;
     let local = setup_test_db().await;
     let remote = test_remote_pool().await;
     cleanup_quotations(&remote).await;
@@ -81,6 +83,7 @@ const SALE_ID: &str = "44444444-4444-4444-4444-444444444444";
 
 #[tokio::test]
 async fn push_quotation_convert_updates_status_and_converted_sale_id() {
+    let _guard = categories_test_lock().lock().await;
     let remote = test_remote_pool().await;
     cleanup_quotations(&remote).await;
     cleanup_sales(&remote).await;
@@ -133,6 +136,7 @@ const SALE_ID_2: &str = "55555555-5555-5555-5555-555555555555";
 // pull, not just a device pulling it for the first time.
 #[tokio::test]
 async fn a_device_that_already_pulled_a_quotation_sees_it_converted_on_a_later_pull() {
+    let _guard = categories_test_lock().lock().await;
     let local = setup_test_db().await;
     let remote = test_remote_pool().await;
     cleanup_quotations(&remote).await;

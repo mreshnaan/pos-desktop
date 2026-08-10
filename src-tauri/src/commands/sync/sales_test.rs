@@ -28,7 +28,7 @@ async fn push_sale_upsert_pushes_the_sale_and_all_its_lines_together() {
     let category = do_create_category(&local, "Line Integrity Category".to_string(), 1, None).await.unwrap();
     let product = crate::commands::products::do_create_product(
         &local, "Line Integrity Product".to_string(), "SKU-LINE-INTEGRITY".to_string(), category.id.clone(),
-        "pcs".to_string(), 300, 500, 400, 5.0, 0.0, user_id.clone(),
+        "pcs".to_string(), 300, 500, 400, 5.0, 10.0, user_id.clone(),
     )
     .await
     .unwrap();

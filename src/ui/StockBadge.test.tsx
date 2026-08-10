@@ -11,8 +11,13 @@ describe("StockBadge", () => {
     render(<StockBadge stockQty={2} lowStockThreshold={2} />);
     expect(screen.getByText("Low")).toBeInTheDocument();
   });
-  it("renders Out of stock when stock is zero or negative", () => {
+  it("renders Out of stock when stock is zero", () => {
     render(<StockBadge stockQty={0} lowStockThreshold={2} />);
+    expect(screen.getByText("Out of stock")).toBeInTheDocument();
+  });
+  it("renders Out of stock (not a crash or a bad label) when stock is negative", () => {
+    // stock_qty can go negative via a manual write-off -- must still read "Out of stock".
+    render(<StockBadge stockQty={-3} lowStockThreshold={2} />);
     expect(screen.getByText("Out of stock")).toBeInTheDocument();
   });
 });

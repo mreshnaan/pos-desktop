@@ -18,6 +18,12 @@ import { CartTable } from "./CartTable";
 import { TotalsPanel } from "./TotalsPanel";
 import { PaymentDialog, type PaymentResult } from "./PaymentDialog";
 
+function stockShortage(name: string, stockQty: number, wantQty: number): string | null {
+  if (stockQty <= 0) return `${name} is out of stock`;
+  if (wantQty > stockQty) return `${name}: only ${stockQty} in stock`;
+  return null;
+}
+
 export default function PosPage() {
   const { uid } = useAuth();
   const nav = useNavigate();
@@ -29,6 +35,7 @@ export default function PosPage() {
 
   const [searchParams, setSearchParams] = useSearchParams();
   const [fromQuotationId, setFromQuotationId] = useState<string | null>(null);
+  const [stockByProduct, setStockByProduct] = useState<Record<string, number>>({});
 
   useEffect(() => {
     const fromQuotation = searchParams.get("fromQuotation");
@@ -42,7 +49,12 @@ export default function PosPage() {
       cart.clear();
       for (const line of quote.lines) {
         const product = await productsRepo.get(line.productId);
-        if (product) cart.addProduct(product, line.qty);
+        if (product) {
+          const shortage = stockShortage(product.name, product.stockQty, line.qty);
+          if (shortage) toast.warning(shortage);
+          setStockByProduct((s) => ({ ...s, [product.id]: product.stockQty }));
+          cart.addProduct(product, line.qty);
+        }
       }
       if (quote.customerId) {
         const customer = await customersRepo.searchByName(quote.customerName ?? "");
@@ -83,8 +95,12 @@ export default function PosPage() {
 
   function guardStock(p: WithId<ProductDoc>) {
     const inCart = cart.lines.find((l) => l.productId === p.id)?.qty ?? 0;
-    if (p.stockQty <= 0) toast.warning(`${p.name} is out of stock`);
-    else if (inCart + 1 > p.stockQty) toast.warning(`${p.name}: only ${p.stockQty} in stock`);
+    const shortage = stockShortage(p.name, p.stockQty, inCart + 1);
+    setStockByProduct((s) => ({ ...s, [p.id]: p.stockQty }));
+    if (shortage) {
+      toast.error(shortage);
+      return;
+    }
     cart.addProduct(p);
   }
 
@@ -150,7 +166,7 @@ export default function PosPage() {
     <div className="grid grid-cols-[1fr_290px] gap-4">
       <div className="space-y-3">
         <ProductSearch onPick={guardStock} />
-        <CartTable lines={cart.lines} />
+        <CartTable lines={cart.lines} stockByProduct={stockByProduct} />
       </div>
       <div className="space-y-4 rounded border bg-card p-3">
         <SearchCombobox<WithId<CustomerDoc>>

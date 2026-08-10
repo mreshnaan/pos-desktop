@@ -270,9 +270,15 @@ pub(crate) async fn do_commit_sale(pool: &SqlitePool, input: CommitSaleInput) ->
         .await?
         .ok_or_else(|| format!("unknown customer {customer_id}"))?;
     for l in &input.lines {
-        crate::commands::products::do_get_product(pool, l.product_id.clone())
+        let product = crate::commands::products::do_get_product(pool, l.product_id.clone())
             .await?
             .ok_or_else(|| format!("unknown product {}", l.product_id))?;
+        if l.qty > product.stock_qty {
+            return Err(format!(
+                "insufficient stock for {}: {} available, {} requested",
+                product.name, product.stock_qty, l.qty
+            ));
+        }
     }
 
     let id = uuid::Uuid::new_v4().to_string();

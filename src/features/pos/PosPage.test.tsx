@@ -1,7 +1,9 @@
 import { describe, expect, it, vi } from "vitest";
-import { render, screen } from "@testing-library/react";
+import { fireEvent, render, screen } from "@testing-library/react";
 import userEvent from "@testing-library/user-event";
 import { MemoryRouter } from "react-router-dom";
+
+vi.mock("sonner", () => ({ toast: { success: vi.fn(), error: vi.fn(), warning: vi.fn() } }));
 
 const products = [
   {
@@ -19,11 +21,30 @@ const products = [
     stockValueCents: 50 * 90000,
     active: true,
   },
+  {
+    id: "p2",
+    name: "Coca Cola 500ml",
+    sku: "2000002",
+    categoryId: "c",
+    unit: "pcs",
+    costPriceCents: 5000,
+    retailPriceCents: 8000,
+    wholesalePriceCents: 7000,
+    currency: "LKR",
+    stockQty: 3,
+    lowStockThreshold: 1,
+    stockValueCents: 3 * 5000,
+    active: true,
+  },
 ];
 
 vi.mock("@/data/repositories/products", () => ({
   productsRepo: {
-    searchByName: vi.fn().mockResolvedValue([]),
+    searchByName: vi
+      .fn()
+      .mockImplementation(async (prefix: string) =>
+        products.filter((p) => p.name.toLowerCase().includes(prefix.toLowerCase())),
+      ),
     getBySku: vi
       .fn()
       .mockImplementation(async (sku: string) => products.find((p) => p.sku === sku) ?? null),
@@ -64,7 +85,9 @@ const quote = {
   createdBy: "u1",
   date: "2026-08-08",
 };
-const quotationGet = vi.fn().mockResolvedValue(quote);
+// Quoted qty (100) beyond current stock (50) -- proves pre-fill warns too.
+const lowStockQuote = { ...quote, id: "q2", lines: [{ ...quote.lines[0], qty: 100 }] };
+const quotationGet = vi.fn().mockImplementation(async (id: string) => (id === "q2" ? lowStockQuote : quote));
 const convertToSale = vi.fn().mockResolvedValue(undefined);
 vi.mock("@/data/repositories/quotations", () => ({
   quotationsRepo: {
@@ -86,6 +109,7 @@ vi.mock("@/data/repositories/sales", () => ({
 vi.mock("@/auth/AuthProvider", () => ({ useAuth: () => ({ uid: "u1", isAdmin: false }) }));
 
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
+import { toast } from "sonner";
 import PosPage from "./PosPage";
 import { useCartStore } from "./cartStore";
 
@@ -138,5 +162,94 @@ describe("PosPage", () => {
     // The quoted price (95000), not the product's current catalog price
     // (110000) -- setCustomer's re-price pass must not clobber this.
     expect(useCartStore.getState().lines[0].unitPriceCents).toBe(95000);
+  });
+
+  it("warns when converting a quotation whose quoted qty now exceeds current stock", async () => {
+    useCartStore.getState().clear();
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter initialEntries={["/pos?fromQuotation=q2"]}>
+          <PosPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    expect(await screen.findByText("Rice 5kg")).toBeInTheDocument();
+    expect(toast.warning).toHaveBeenCalledWith("Rice 5kg: only 50 in stock");
+  });
+
+  it("caps additions at available stock: 3 in stock, 4th click is refused", async () => {
+    useCartStore.getState().clear();
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <PosPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const search = screen.getByPlaceholderText(/scan barcode/i);
+    for (let i = 0; i < 4; i++) {
+      await user.type(search, "Coca");
+      await user.click(await screen.findByRole("button", { name: /Coca Cola 500ml/ }));
+    }
+
+    expect(useCartStore.getState().lines.find((l) => l.productId === "p2")?.qty).toBe(3);
+    expect(toast.error).toHaveBeenCalledWith("Coca Cola 500ml: only 3 in stock");
+  });
+
+  it("clamps a manually-typed cart qty down to available stock", async () => {
+    useCartStore.getState().clear();
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <PosPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const search = screen.getByPlaceholderText(/scan barcode/i);
+    await user.type(search, "Coca");
+    await user.click(await screen.findByRole("button", { name: /Coca Cola 500ml/ }));
+
+    const qtyInput = screen.getByDisplayValue("1");
+    fireEvent.change(qtyInput, { target: { value: "9" } });
+
+    expect(useCartStore.getState().lines.find((l) => l.productId === "p2")?.qty).toBe(3);
+    expect(toast.error).toHaveBeenCalledWith("Coca Cola 500ml: only 3 in stock");
+  });
+
+  it("disables an out-of-stock product in the search results", async () => {
+    products.push({
+      id: "p3",
+      name: "Sold Out Item",
+      sku: "3000003",
+      categoryId: "c",
+      unit: "pcs",
+      costPriceCents: 1000,
+      retailPriceCents: 2000,
+      wholesalePriceCents: 1500,
+      currency: "LKR",
+      stockQty: 0,
+      lowStockThreshold: 1,
+      stockValueCents: 0,
+      active: true,
+    });
+    useCartStore.getState().clear();
+    const user = userEvent.setup();
+    render(
+      <QueryClientProvider client={qc}>
+        <MemoryRouter>
+          <PosPage />
+        </MemoryRouter>
+      </QueryClientProvider>,
+    );
+
+    const search = screen.getByPlaceholderText(/scan barcode/i);
+    await user.type(search, "Sold Out");
+    const option = await screen.findByRole("button", { name: /Sold Out Item/ });
+    expect(option).toBeDisabled();
   });
 });

@@ -1,3 +1,4 @@
+import { useEffect, useState } from "react";
 import {
   businessSettingsSchema,
   invoicingSettingsSchema,
@@ -118,3 +119,15 @@ export const settingsRepo = {
     refreshInvoicingListeners();
   },
 };
+
+export function useBusinessSettings(): BusinessSettings {
+  const [settings, setSettings] = useState<BusinessSettings>(DEFAULT_BUSINESS);
+  useEffect(() => settingsRepo.watchBusiness(setSettings), []);
+  return settings;
+}
+
+export function useInvoicingSettings(): InvoicingSettings {
+  const [settings, setSettings] = useState<InvoicingSettings>(DEFAULT_INVOICING);
+  useEffect(() => settingsRepo.watchInvoicing(setSettings), []);
+  return settings;
+}

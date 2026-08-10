@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useState, type ReactNode } from "react";
 import { useQuery } from "@tanstack/react-query";
 import { Button } from "@/components/ui/button";
 import {
@@ -16,6 +16,7 @@ export function SearchCombobox<T extends { id: string }>({
   onSelect,
   search,
   getLabel,
+  renderOption,
   placeholder = "Search…",
   allowClear,
 }: {
@@ -23,12 +24,14 @@ export function SearchCombobox<T extends { id: string }>({
   onSelect: (v: T | null) => void;
   search: (prefix: string) => Promise<T[]>;
   getLabel: (v: T) => string;
+  renderOption?: (v: T) => ReactNode;
   placeholder?: string;
   allowClear?: boolean;
 }) {
   const [open, setOpen] = useState(false);
   const [term, setTerm] = useState("");
   const debounced = useDebounced(term);
+  const render = renderOption ?? getLabel;
 
   const { data: options = [], isFetching } = useQuery({
     queryKey: ["combobox", placeholder, debounced],
@@ -71,7 +74,7 @@ export function SearchCombobox<T extends { id: string }>({
                   setOpen(false);
                 }}
               >
-                {getLabel(o)}
+                {render(o)}
               </CommandItem>
             ))}
           </CommandList>

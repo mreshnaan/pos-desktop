@@ -1,15 +1,9 @@
-import { useEffect, useMemo, useState } from "react";
+import { useMemo, useState } from "react";
 import { useNavigate } from "react-router-dom";
 import { useQueryClient } from "@tanstack/react-query";
 import { quotationsRepo } from "@/data/repositories/quotations";
-import { settingsRepo } from "@/data/repositories/settings";
-import {
-  DEFAULT_BUSINESS,
-  DEFAULT_INVOICING,
-  type BusinessSettings,
-  type InvoicingSettings,
-  type QuotationDoc,
-} from "@/data/schemas";
+import { useBusinessSettings, useInvoicingSettings } from "@/data/repositories/settings";
+import { type QuotationDoc } from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/ui/DataTable";
@@ -23,11 +17,8 @@ export default function QuotationsPage() {
   const nav = useNavigate();
   const [viewing, setViewing] = useState<WithId<QuotationDoc> | null>(null);
   const [formOpen, setFormOpen] = useState(false);
-  const [business, setBusiness] = useState<BusinessSettings>(DEFAULT_BUSINESS);
-  const [invoicing, setInvoicing] = useState<InvoicingSettings>(DEFAULT_INVOICING);
-
-  useEffect(() => settingsRepo.watchBusiness(setBusiness), []);
-  useEffect(() => settingsRepo.watchInvoicing(setInvoicing), []);
+  const business = useBusinessSettings();
+  const invoicing = useInvoicingSettings();
 
   const paged = useInfiniteList(["quotations"], (after) => quotationsRepo.listPage({}, after));
   const invalidate = () => void qc.invalidateQueries({ queryKey: ["quotations"] });

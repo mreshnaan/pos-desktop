@@ -1,9 +1,9 @@
-import { useEffect, useState, type ChangeEvent } from "react";
+import { type ChangeEvent } from "react";
 import { useForm } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import { settingsRepo } from "@/data/repositories/settings";
-import { businessSettingsSchema, DEFAULT_BUSINESS, type BusinessSettings } from "@/data/schemas";
+import { settingsRepo, useBusinessSettings } from "@/data/repositories/settings";
+import { businessSettingsSchema, type BusinessSettings } from "@/data/schemas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -40,8 +40,7 @@ async function fileToDownscaledDataUrl(file: File, maxSize = LOGO_MAX_PX): Promi
 }
 
 export function BusinessTab() {
-  const [settings, setSettings] = useState<BusinessSettings>(DEFAULT_BUSINESS);
-  useEffect(() => settingsRepo.watchBusiness(setSettings), []);
+  const settings = useBusinessSettings();
 
   const form = useForm<BusinessSettings>({
     resolver: zodResolver(businessSettingsSchema),

@@ -35,4 +35,29 @@ describe("DataTable", () => {
     expect(cb).toHaveBeenCalled();
     vi.unstubAllGlobals();
   });
+  it("does not recreate the observer on a re-render, and always calls the latest onEndReached", () => {
+    let observerCount = 0;
+    let trigger: (e: { isIntersecting: boolean }[]) => void = () => {};
+    vi.stubGlobal(
+      "IntersectionObserver",
+      class {
+        constructor(f: typeof trigger) {
+          observerCount++;
+          trigger = f;
+        }
+        observe() {}
+        disconnect() {}
+      },
+    );
+    const first = vi.fn();
+    const second = vi.fn();
+    const { rerender } = render(<DataTable columns={columns} data={[]} onEndReached={first} />);
+    // A fresh inline callback identity, as every real caller passes on each render.
+    rerender(<DataTable columns={columns} data={[]} onEndReached={second} />);
+    expect(observerCount).toBe(1);
+    trigger([{ isIntersecting: true }]);
+    expect(first).not.toHaveBeenCalled();
+    expect(second).toHaveBeenCalledTimes(1);
+    vi.unstubAllGlobals();
+  });
 });

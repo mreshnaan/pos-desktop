@@ -1,15 +1,8 @@
-import { useEffect, useState } from "react";
 import { useForm, useWatch, Controller } from "react-hook-form";
 import { zodResolver } from "@hookform/resolvers/zod";
 import { toast } from "sonner";
-import { settingsRepo } from "@/data/repositories/settings";
-import {
-  invoicingSettingsSchema,
-  DEFAULT_INVOICING,
-  DEFAULT_BUSINESS,
-  type InvoicingSettings,
-  type BusinessSettings,
-} from "@/data/schemas";
+import { settingsRepo, useBusinessSettings, useInvoicingSettings } from "@/data/repositories/settings";
+import { invoicingSettingsSchema, DEFAULT_INVOICING, type InvoicingSettings } from "@/data/schemas";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Label } from "@/components/ui/label";
@@ -98,10 +91,8 @@ const TEMPLATE_THEME_PRESETS: Record<InvoicingSettings["template"], { name: stri
 };
 
 export function InvoicingTab() {
-  const [settings, setSettings] = useState<InvoicingSettings>(DEFAULT_INVOICING);
-  useEffect(() => settingsRepo.watchInvoicing(setSettings), []);
-  const [business, setBusiness] = useState<BusinessSettings>(DEFAULT_BUSINESS);
-  useEffect(() => settingsRepo.watchBusiness(setBusiness), []);
+  const settings = useInvoicingSettings();
+  const business = useBusinessSettings();
 
   const form = useForm<InvoicingSettings>({
     resolver: zodResolver(invoicingSettingsSchema),

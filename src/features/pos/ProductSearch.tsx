@@ -5,6 +5,7 @@ import type { ProductDoc } from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
 import { Input } from "@/components/ui/input";
 import { MoneyText } from "@/ui/money";
+import { StockBadge } from "@/ui/StockBadge";
 import { useDebounced } from "@/ui/useDebounced";
 
 export function ProductSearch({ onPick }: { onPick: (p: WithId<ProductDoc>) => void }) {
@@ -56,8 +57,10 @@ export function ProductSearch({ onPick }: { onPick: (p: WithId<ProductDoc>) => v
                 className="flex w-full justify-between px-3 py-2 text-sm hover:bg-accent"
                 onClick={() => pick(p)}
               >
-                <span>
-                  {p.name} <span className="text-xs text-muted-foreground">({p.stockQty} in stock)</span>
+                <span className="flex items-center gap-2">
+                  <span>{p.name}</span>
+                  <span className="text-xs text-muted-foreground">({p.stockQty} in stock)</span>
+                  <StockBadge stockQty={p.stockQty} lowStockThreshold={p.lowStockThreshold} />
                 </span>
                 <MoneyText cents={p.retailPriceCents} />
               </button>

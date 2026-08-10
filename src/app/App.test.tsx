@@ -191,7 +191,7 @@ describe("App routing", () => {
 
     await user.click(screen.getByText("POS"));
     await waitFor(() => expect(router.state.location.pathname).toBe("/pos"));
-    expect(screen.getByPlaceholderText("Scan barcode or type product name… (F2)")).toBeInTheDocument();
+    expect(await screen.findByPlaceholderText("Scan barcode or type product name… (F2)")).toBeInTheDocument();
 
     await user.click(screen.getByText("Invoices"));
     await waitFor(() => expect(router.state.location.pathname).toBe("/invoices"));

@@ -1,4 +1,5 @@
 import { LogOut } from "lucide-react";
+import { Suspense } from "react";
 import { Outlet } from "react-router-dom";
 import { useAuth } from "@/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
@@ -24,7 +25,9 @@ export function AppShell() {
             </Button>
           </header>
           <div className="min-h-0 flex-1 overflow-auto p-4">
-            <Outlet />
+            <Suspense fallback={null}>
+              <Outlet />
+            </Suspense>
           </div>
         </SidebarInset>
       </SidebarProvider>

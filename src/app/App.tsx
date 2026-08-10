@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { lazy, useEffect, useState } from "react";
 import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 import { createHashRouter, Navigate, RouterProvider, type RouteObject } from "react-router-dom";
 import { invoke } from "@tauri-apps/api/core";
@@ -11,17 +11,22 @@ import { remoteConfigRepo } from "@/data/repositories/remoteConfig";
 import { createSyncOrchestrator } from "@/data/repositories/syncOrchestrator";
 import { ThemeProvider } from "@/theme/ThemeProvider";
 import { Layout } from "./Layout";
-import DashboardPage from "@/features/dashboard/DashboardPage";
-import CategoriesPage from "@/features/categories/CategoriesPage";
-import ProductsPage from "@/features/products/ProductsPage";
-import CustomersPage from "@/features/customers/CustomersPage";
-import PosPage from "@/features/pos/PosPage";
-import InvoicesPage from "@/features/invoices/InvoicesPage";
-import QuotationsPage from "@/features/quotations/QuotationsPage";
-import SuppliersPage from "@/features/suppliers/SuppliersPage";
-import PurchasesPage from "@/features/purchases/PurchasesPage";
-import ReportsPage from "@/features/reports/ReportsPage";
-import SettingsPage from "@/features/settings/SettingsPage";
+
+// Lazy so each page's code (and whatever it pulls in, e.g. pdfmake via
+// invoices/quotations) only loads when its route is actually visited,
+// instead of all pages loading in one bundle at app startup. AppShell wraps
+// the routed <Outlet /> in the <Suspense> boundary these need.
+const DashboardPage = lazy(() => import("@/features/dashboard/DashboardPage"));
+const CategoriesPage = lazy(() => import("@/features/categories/CategoriesPage"));
+const ProductsPage = lazy(() => import("@/features/products/ProductsPage"));
+const CustomersPage = lazy(() => import("@/features/customers/CustomersPage"));
+const PosPage = lazy(() => import("@/features/pos/PosPage"));
+const InvoicesPage = lazy(() => import("@/features/invoices/InvoicesPage"));
+const QuotationsPage = lazy(() => import("@/features/quotations/QuotationsPage"));
+const SuppliersPage = lazy(() => import("@/features/suppliers/SuppliersPage"));
+const PurchasesPage = lazy(() => import("@/features/purchases/PurchasesPage"));
+const ReportsPage = lazy(() => import("@/features/reports/ReportsPage"));
+const SettingsPage = lazy(() => import("@/features/settings/SettingsPage"));
 
 const queryClient = new QueryClient({
   defaultOptions: { queries: { staleTime: 60_000, retry: 1 } },

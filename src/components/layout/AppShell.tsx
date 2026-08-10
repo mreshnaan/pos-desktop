@@ -6,6 +6,7 @@ import { Button } from "@/components/ui/button";
 import { SidebarProvider, SidebarInset, SidebarTrigger } from "@/components/ui/sidebar";
 import { TooltipProvider } from "@/components/ui/tooltip";
 import { AppSidebar } from "./AppSidebar";
+import { PageSkeleton } from "./PageSkeleton";
 import { ThemeToggle } from "@/theme/ThemeToggle";
 
 export function AppShell() {
@@ -25,7 +26,7 @@ export function AppShell() {
             </Button>
           </header>
           <div className="min-h-0 flex-1 overflow-auto p-4">
-            <Suspense fallback={null}>
+            <Suspense fallback={<PageSkeleton />}>
               <Outlet />
             </Suspense>
           </div>

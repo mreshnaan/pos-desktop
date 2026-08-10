@@ -1,11 +1,5 @@
 import { useEffect, useState } from "react";
-import pdfMake from "pdfmake/build/pdfmake";
-// Side-effect import -- registers the Roboto/Serif fonts pdfMake.createPdf
-// below needs. Previously this only worked because App.tsx's static import
-// chain (App.tsx -> InvoicesPage.tsx -> printService.ts -> pdf.ts) happened
-// to load it first; that's an implicit, easily-broken coupling (e.g. by a
-// future route-level code-split), not a guarantee. Import it directly.
-import "@/invoicing/pdf";
+import { getPdfMake } from "@/invoicing/pdf";
 import type { BusinessSettings, InvoicingSettings } from "@/data/schemas";
 import { TEMPLATES } from "@/invoicing/templates";
 import { SAMPLE_SALE, SAMPLE_CASHIER_NAME } from "@/invoicing/sampleData";
@@ -35,23 +29,20 @@ export function InvoicePreview({
     // pattern for discarding out-of-order async results.
     let cancelled = false;
     setFailed(false);
-    try {
-      const def = TEMPLATES[debounced.template](SAMPLE_SALE, business, debounced, SAMPLE_CASHIER_NAME, "invoice");
-      const pdfDoc = pdfMake.createPdf(def);
-      // Installed pdfmake (0.3.11, same version pdf.ts targets) returns a
-      // Promise here rather than taking a callback -- see pdf.ts's comment
-      // on the same version mismatch for addVirtualFileSystem/addFonts.
-      pdfDoc
-        .getDataUrl()
-        .then((url: string) => {
-          if (!cancelled) setDataUrl(url);
-        })
-        .catch(() => {
-          if (!cancelled) setFailed(true);
-        });
-    } catch {
-      setFailed(true);
-    }
+    const def = TEMPLATES[debounced.template](SAMPLE_SALE, business, debounced, SAMPLE_CASHIER_NAME, "invoice");
+    getPdfMake()
+      .then((pdfMake) => {
+        // Installed pdfmake (0.3.11, same version pdf.ts targets) returns a
+        // Promise here rather than taking a callback -- see pdf.ts's comment
+        // on the same version mismatch for addVirtualFileSystem/addFonts.
+        return pdfMake.createPdf(def).getDataUrl();
+      })
+      .then((url: string) => {
+        if (!cancelled) setDataUrl(url);
+      })
+      .catch(() => {
+        if (!cancelled) setFailed(true);
+      });
     return () => {
       cancelled = true;
     };

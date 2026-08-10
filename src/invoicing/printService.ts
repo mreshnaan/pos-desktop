@@ -1,9 +1,7 @@
 import { invoke } from "@tauri-apps/api/core";
 import { toast } from "sonner";
 import type { BusinessSettings, InvoicingSettings, QuotationDoc, SaleDoc } from "@/data/schemas";
-import pdfMake from "pdfmake/build/pdfmake";
-// openPdf also registers pdfMake's fonts as a side effect (see pdf.ts).
-import { openPdf } from "./pdf";
+import { getPdfMake, openPdf } from "./pdf";
 import { TEMPLATES } from "./templates";
 import { quotationToPrintable } from "./templates/shared";
 import { receiptHtml } from "./receipt";
@@ -17,6 +15,7 @@ export async function downloadInvoicePdf(
   const filename = `${sale.invoiceNo}.pdf`;
   try {
     const def = TEMPLATES[invoicing.template](sale, business, invoicing, cashierName, "invoice");
+    const pdfMake = await getPdfMake();
     const buffer = await pdfMake.createPdf(def).getBuffer();
     const savedPath = await invoke<string>("save_bytes_to_downloads", {
       bytes: Array.from(buffer),
@@ -32,8 +31,8 @@ export function printInvoicePdf(
   business: BusinessSettings,
   invoicing: InvoicingSettings,
   cashierName: string | undefined,
-): void {
-  openPdf(TEMPLATES[invoicing.template](sale, business, invoicing, cashierName, "invoice"));
+): Promise<void> {
+  return openPdf(TEMPLATES[invoicing.template](sale, business, invoicing, cashierName, "invoice"));
 }
 
 export async function downloadQuotationPdf(
@@ -44,6 +43,7 @@ export async function downloadQuotationPdf(
   const filename = `${quote.quoteNo}.pdf`;
   try {
     const def = TEMPLATES[invoicing.template](quotationToPrintable(quote), business, invoicing, undefined, "quotation");
+    const pdfMake = await getPdfMake();
     const buffer = await pdfMake.createPdf(def).getBuffer();
     const savedPath = await invoke<string>("save_bytes_to_downloads", {
       bytes: Array.from(buffer),

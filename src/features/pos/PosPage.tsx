@@ -4,16 +4,9 @@ import { toast } from "sonner";
 import { customersRepo } from "@/data/repositories/customers";
 import { productsRepo } from "@/data/repositories/products";
 import { quotationsRepo } from "@/data/repositories/quotations";
-import { settingsRepo } from "@/data/repositories/settings";
+import { useBusinessSettings, useInvoicingSettings } from "@/data/repositories/settings";
 import { salesRepo } from "@/data/repositories/sales";
-import {
-  DEFAULT_BUSINESS,
-  DEFAULT_INVOICING,
-  type BusinessSettings,
-  type CustomerDoc,
-  type InvoicingSettings,
-  type ProductDoc,
-} from "@/data/schemas";
+import { type CustomerDoc, type ProductDoc } from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
 import { useAuth } from "@/auth/AuthProvider";
 import { Button } from "@/components/ui/button";
@@ -29,13 +22,10 @@ export default function PosPage() {
   const { uid } = useAuth();
   const nav = useNavigate();
   const cart = useCartStore();
-  const [invoicing, setInvoicing] = useState<InvoicingSettings>(DEFAULT_INVOICING);
-  const [business, setBusiness] = useState<BusinessSettings>(DEFAULT_BUSINESS);
+  const invoicing = useInvoicingSettings();
+  const business = useBusinessSettings();
   const [payOpen, setPayOpen] = useState(false);
   const [busy, setBusy] = useState(false);
-
-  useEffect(() => settingsRepo.watchInvoicing(setInvoicing), []);
-  useEffect(() => settingsRepo.watchBusiness(setBusiness), []);
 
   const [searchParams, setSearchParams] = useSearchParams();
   const [fromQuotationId, setFromQuotationId] = useState<string | null>(null);
@@ -93,7 +83,8 @@ export default function PosPage() {
 
   function guardStock(p: WithId<ProductDoc>) {
     const inCart = cart.lines.find((l) => l.productId === p.id)?.qty ?? 0;
-    if (inCart + 1 > p.stockQty) toast.warning(`${p.name}: only ${p.stockQty} in stock`);
+    if (p.stockQty <= 0) toast.warning(`${p.name} is out of stock`);
+    else if (inCart + 1 > p.stockQty) toast.warning(`${p.name}: only ${p.stockQty} in stock`);
     cart.addProduct(p);
   }
 

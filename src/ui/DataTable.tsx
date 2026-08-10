@@ -22,15 +22,17 @@ export function DataTable<T>({
 }) {
   const table = useReactTable({ data, columns, getCoreRowModel: getCoreRowModel() });
   const sentinel = useRef<HTMLDivElement>(null);
+  const onEndReachedRef = useRef(onEndReached);
+  onEndReachedRef.current = onEndReached;
 
   useEffect(() => {
-    if (!onEndReached || !sentinel.current) return;
+    if (!sentinel.current) return;
     const obs = new IntersectionObserver((es) => {
-      if (es[0].isIntersecting) onEndReached();
+      if (es[0].isIntersecting) onEndReachedRef.current?.();
     });
     obs.observe(sentinel.current);
     return () => obs.disconnect();
-  }, [onEndReached]);
+  }, []);
 
   return (
     <div>

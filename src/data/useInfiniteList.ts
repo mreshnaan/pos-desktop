@@ -1,3 +1,4 @@
+import { useMemo } from "react";
 import { useInfiniteQuery, type QueryKey } from "@tanstack/react-query";
 import type { Cursor, Page, WithId } from "@/data/repositories/helpers";
 
@@ -17,6 +18,6 @@ export function useInfiniteList<T>(key: QueryKey, fetcher: (after?: Cursor) => P
     // a minute-old snapshot.
     refetchOnMount: "always",
   });
-  const rows: WithId<T>[] = q.data?.pages.flatMap((p) => p.rows) ?? [];
+  const rows = useMemo<WithId<T>[]>(() => q.data?.pages.flatMap((p) => p.rows) ?? [], [q.data]);
   return { ...q, rows };
 }

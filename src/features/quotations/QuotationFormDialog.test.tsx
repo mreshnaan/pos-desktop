@@ -6,12 +6,7 @@ import { QueryClient, QueryClientProvider } from "@tanstack/react-query";
 const createMock = vi.fn().mockResolvedValue({ id: "q1", quoteNo: "QUO-260809-A001" });
 vi.mock("@/data/repositories/quotations", () => ({ quotationsRepo: { create: (...a: unknown[]) => createMock(...a) } }));
 vi.mock("@/data/repositories/settings", () => ({
-  settingsRepo: {
-    watchInvoicing: (cb: (s: unknown) => void) => {
-      cb({ quotePrefix: "QUO", quoteValidityDays: 14 });
-      return () => {};
-    },
-  },
+  useInvoicingSettings: () => ({ quotePrefix: "QUO", quoteValidityDays: 14 }),
 }));
 vi.mock("@/auth/AuthProvider", () => ({ useAuth: () => ({ uid: "u1" }) }));
 

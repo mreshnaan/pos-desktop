@@ -73,16 +73,10 @@ vi.mock("@/data/repositories/quotations", () => ({
   },
 }));
 vi.mock("@/data/repositories/settings", () => ({
-  settingsRepo: {
-    watchInvoicing: (cb: (s: unknown) => void) => {
-      cb({ template: "template1", prefix: "INV", taxEnabled: false, taxRatePct: 0, currency: "LKR" });
-      return () => {};
-    },
-    watchBusiness: (cb: (s: unknown) => void) => {
-      cb({ name: "My Shop" });
-      return () => {};
-    },
-  },
+  useInvoicingSettings: () => ({
+    template: "template1", prefix: "INV", taxEnabled: false, taxRatePct: 0, currency: "LKR",
+  }),
+  useBusinessSettings: () => ({ name: "My Shop" }),
 }));
 const commitSale = vi.fn().mockResolvedValue({ id: "s1", invoiceNo: "INV-260720-A001" });
 const get = vi.fn().mockResolvedValue(null);

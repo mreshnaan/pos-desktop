@@ -5,14 +5,8 @@ import { useQuery, useQueryClient } from "@tanstack/react-query";
 import { salesRepo, type SaleFilters } from "@/data/repositories/sales";
 import { useAuth } from "@/auth/AuthProvider";
 import { usersRepo } from "@/data/repositories/users";
-import { settingsRepo } from "@/data/repositories/settings";
-import {
-  DEFAULT_BUSINESS,
-  DEFAULT_INVOICING,
-  type BusinessSettings,
-  type InvoicingSettings,
-  type SaleDoc,
-} from "@/data/schemas";
+import { useBusinessSettings, useInvoicingSettings } from "@/data/repositories/settings";
+import { type SaleDoc } from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
 import { Button } from "@/components/ui/button";
 import { DataTable } from "@/ui/DataTable";
@@ -31,13 +25,10 @@ export default function InvoicesPage() {
   const search = useDebounced(filter.trim());
   const [filters, setFilters] = useState<SaleFilters>({});
   const [viewing, setViewing] = useState<WithId<SaleDoc> | null>(null);
-  const [business, setBusiness] = useState<BusinessSettings>(DEFAULT_BUSINESS);
-  const [invoicing, setInvoicing] = useState<InvoicingSettings>(DEFAULT_INVOICING);
+  const business = useBusinessSettings();
+  const invoicing = useInvoicingSettings();
 
   const [cashierNames, setCashierNames] = useState<Record<string, string>>({});
-
-  useEffect(() => settingsRepo.watchBusiness(setBusiness), []);
-  useEffect(() => settingsRepo.watchInvoicing(setInvoicing), []);
 
   useEffect(() => {
     if (!isAdmin) return;

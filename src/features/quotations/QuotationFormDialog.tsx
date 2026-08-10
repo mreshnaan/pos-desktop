@@ -2,9 +2,9 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { quotationsRepo } from "@/data/repositories/quotations";
 import { customersRepo } from "@/data/repositories/customers";
-import { settingsRepo } from "@/data/repositories/settings";
+import { useInvoicingSettings } from "@/data/repositories/settings";
 import { useAuth } from "@/auth/AuthProvider";
-import { DEFAULT_INVOICING, type CustomerDoc, type InvoicingSettings } from "@/data/schemas";
+import { type CustomerDoc } from "@/data/schemas";
 import type { WithId } from "@/data/repositories/helpers";
 import { computeTotals } from "@/domain/sale";
 import { Button } from "@/components/ui/button";
@@ -31,12 +31,10 @@ export function QuotationFormDialog({
   onSaved: () => void;
 }) {
   const { uid } = useAuth();
-  const [invoicing, setInvoicing] = useState<InvoicingSettings>(DEFAULT_INVOICING);
+  const invoicing = useInvoicingSettings();
   const [customer, setCustomer] = useState<WithId<CustomerDoc> | null>(null);
   const [lines, setLines] = useState<QuotationEditorLine[]>([]);
   const [expiresAt, setExpiresAt] = useState("");
-
-  useEffect(() => settingsRepo.watchInvoicing(setInvoicing), []);
 
   // Mirrors PurchaseFormDialog.tsx's own reset-on-open effect -- this dialog
   // stays mounted for the whole Quotations session, so an abandoned draft

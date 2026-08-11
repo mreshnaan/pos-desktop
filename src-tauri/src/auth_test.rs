@@ -262,3 +262,15 @@ async fn forgetting_a_user_that_was_never_remembered_does_not_error() {
     do_forget_remembered_user(&local).await.unwrap();
     assert_eq!(do_get_remembered_user(&local).await.unwrap(), None);
 }
+
+#[test]
+fn get_current_session_returns_none_before_any_login() {
+    let session = SessionState(std::sync::Mutex::new(None));
+    assert!(do_get_current_session(&session).is_none());
+}
+
+#[test]
+fn get_current_session_returns_the_logged_in_user_after_login() {
+    let session = SessionState(std::sync::Mutex::new(Some(admin())));
+    assert_eq!(do_get_current_session(&session).unwrap().name, "Admin");
+}

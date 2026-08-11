@@ -28,3 +28,18 @@ test("logs in with username + PIN, reaches the dashboard, and logs out cleanly",
   await page.getByRole("button", { name: "Log out" }).click();
   await expect(page.locator("#username")).toBeVisible();
 });
+
+// Regression: a webview reload used to always drop back to the login screen,
+// discarding an active session even though the backend process (and its
+// SessionState) survives the reload untouched.
+test("a page reload while logged in restores the session instead of returning to login", async () => {
+  const page = await connectToApp();
+  await login(page);
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible({ timeout: 15_000 });
+
+  await page.reload();
+
+  await expect(page.getByRole("heading", { name: "Dashboard" })).toBeVisible({ timeout: 15_000 });
+  await page.getByRole("button", { name: "Log out" }).click();
+  await expect(page.locator("#username")).toBeVisible();
+});

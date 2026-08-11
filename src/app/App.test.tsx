@@ -56,6 +56,7 @@ describe("App routing", () => {
     localStorage.clear();
     invokeMock.mockReset();
     invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_current_session") return Promise.resolve(null);
       if (cmd === "get_remembered_user") return Promise.resolve(null);
       if (cmd === "list_categories") return Promise.resolve([]);
       if (cmd === "list_products") return Promise.resolve([[], null]);

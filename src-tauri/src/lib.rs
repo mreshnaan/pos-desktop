@@ -37,6 +37,7 @@ pub fn run() {
             auth::login,
             auth::remember_user,
             auth::get_remembered_user,
+            auth::get_current_session,
             auth::forget_user,
             commands::backup::backup_now,
             commands::backup::list_backups,

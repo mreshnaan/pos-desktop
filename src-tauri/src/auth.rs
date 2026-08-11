@@ -189,6 +189,20 @@ pub async fn get_remembered_user(local: State<'_, SqlitePool>) -> Result<Option<
     do_get_remembered_user(local.inner()).await
 }
 
+// The session set by login() lives for the lifetime of this running process
+// (SessionState), independent of `remembered_user_id` in SQLite -- a webview
+// reload (F5, right-click Reload) restarts the frontend but not this Rust
+// process, so the session is still valid and should be handed straight back
+// rather than forcing a fresh login.
+pub(crate) fn do_get_current_session(session: &SessionState) -> Option<CurrentUser> {
+    session.0.lock().unwrap().clone()
+}
+
+#[tauri::command]
+pub async fn get_current_session(session: State<'_, SessionState>) -> Result<Option<CurrentUser>, String> {
+    Ok(do_get_current_session(&session))
+}
+
 #[tauri::command]
 pub async fn forget_user(session: State<'_, SessionState>, local: State<'_, SqlitePool>) -> Result<(), String> {
     *session.0.lock().unwrap() = None;

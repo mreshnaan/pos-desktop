@@ -102,6 +102,30 @@ function SyncLifecycle() {
   return null;
 }
 
+// This is a desktop app, not a browser tab -- the WebView's native
+// right-click menu (Save As, Print, Reload, Inspect) and reload/print
+// shortcuts have no place here. Dev-only: skipped so `npm run dev` keeps
+// normal browser devtools access.
+function DisableWebviewChrome() {
+  useEffect(() => {
+    if (import.meta.env.DEV) return;
+    const onContextMenu = (e: MouseEvent) => e.preventDefault();
+    const onKeyDown = (e: KeyboardEvent) => {
+      const key = e.key.toLowerCase();
+      if (key === "f5" || ((e.ctrlKey || e.metaKey) && ["r", "p", "s", "u"].includes(key))) {
+        e.preventDefault();
+      }
+    };
+    window.addEventListener("contextmenu", onContextMenu);
+    window.addEventListener("keydown", onKeyDown);
+    return () => {
+      window.removeEventListener("contextmenu", onContextMenu);
+      window.removeEventListener("keydown", onKeyDown);
+    };
+  }, []);
+  return null;
+}
+
 // Needed only when there's no local user AND no remote configured -- a
 // device with a configured remote but an empty local cache should fall
 // through to login instead, where do_login's remote fallback applies.
@@ -128,6 +152,7 @@ export function App() {
     return (
       <ThemeProvider>
         <Toaster />
+        <DisableWebviewChrome />
         <FirstRunSetup onComplete={() => window.location.reload()} />
       </ThemeProvider>
     );
@@ -136,6 +161,7 @@ export function App() {
   return (
     <ThemeProvider>
       <Toaster />
+      <DisableWebviewChrome />
       <QueryClientProvider client={queryClient}>
         <AuthProvider>
           <SyncLifecycle />

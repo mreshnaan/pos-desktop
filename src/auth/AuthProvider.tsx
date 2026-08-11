@@ -27,17 +27,17 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   useEffect(() => {
     let cancelled = false;
     async function restoreSession() {
-      const rememberedId = await invoke<string | null>("get_remembered_user");
+      // The backend process keeps the session alive across a webview reload
+      // (F5, right-click Reload) -- only a full app restart loses it, at
+      // which point this correctly falls through to the login screen.
+      const current = await invoke<CurrentUser | null>("get_current_session");
       if (!cancelled) {
-        // Phase 1 scope: a remembered id restores nothing more than "was
-        // logged in before" -- resolving it to full user details requires
-        // a lookup command not yet built. Treat as signed-out until signIn.
-        void rememberedId;
+        if (current) setUser(current);
         setLoading(false);
       }
     }
     restoreSession().catch((error: unknown) => {
-      console.error("AuthProvider: get_remembered_user failed", error);
+      console.error("AuthProvider: get_current_session failed", error);
       if (!cancelled) setLoading(false);
     });
     return () => {

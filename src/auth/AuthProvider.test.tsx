@@ -18,9 +18,9 @@ describe("AuthProvider (Tauri-backed)", () => {
     localStorage.clear();
   });
 
-  it("shows signed-out state when no user is remembered", async () => {
+  it("shows signed-out state when there is no active session", async () => {
     invokeMock.mockImplementation((cmd: string) => {
-      if (cmd === "get_remembered_user") return Promise.resolve(null);
+      if (cmd === "get_current_session") return Promise.resolve(null);
       throw new Error(`unexpected invoke: ${cmd}`);
     });
 
@@ -33,9 +33,29 @@ describe("AuthProvider (Tauri-backed)", () => {
     await waitFor(() => expect(screen.getByText("signed out")).toBeInTheDocument());
   });
 
+  // Regression: a webview reload restarts the frontend but not the Rust
+  // process, so an already-logged-in session must come back without a
+  // fresh login, not drop the user back to the login screen.
+  it("restores an already-authenticated session on mount", async () => {
+    invokeMock.mockImplementation((cmd: string) => {
+      if (cmd === "get_current_session") {
+        return Promise.resolve({ id: "u1", name: "Admin", role: "admin", active: true });
+      }
+      throw new Error(`unexpected invoke: ${cmd}`);
+    });
+
+    render(
+      <AuthProvider>
+        <TestConsumer />
+      </AuthProvider>,
+    );
+
+    await waitFor(() => expect(screen.getByText("Admin (admin)")).toBeInTheDocument());
+  });
+
   it("signIn calls login then remember_user, and updates the context", async () => {
     invokeMock.mockImplementation((cmd: string) => {
-      if (cmd === "get_remembered_user") return Promise.resolve(null);
+      if (cmd === "get_current_session") return Promise.resolve(null);
       if (cmd === "login") return Promise.resolve({ id: "u1", name: "Admin", role: "admin", active: true });
       if (cmd === "remember_user") return Promise.resolve(undefined);
       if (cmd === "claim_device_code") return Promise.resolve("A");

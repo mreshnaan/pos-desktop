@@ -1,18 +1,24 @@
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
-import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAccentPalette, documentHeading, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
+import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAccentPalette, documentHeading, footerNoteBlock, mixWithWhite, taxBreakdownRow, templateAccent } from "./shared";
 
 // Matches "Red Modern Company Invoice": a two-tone (accent + dark)
-// geometric triangle corner, Montserrat headings, PT Serif body/table
-// text, Brittany-script "Thank You!" -- confirmed as the one template
-// using three distinct font families. Native color: deep red.
+// geometric triangle corner, a full-width dark footer bar, Montserrat
+// headings, PT Serif body/table text, Brittany-script "Thank You!" --
+// confirmed as the one template using three distinct font families.
+// Native color: deep red (the reference's own default accent,
+// #A81645); native dark tone #313031 (the reference's fixed secondary
+// color, distinct from the accent).
 export const template7: InvoiceTemplate = (sale, business, invoicing, cashierName, documentType) => {
-  const accent = templateAccent(invoicing.accentColor, "#9c1c3c");
+  const accent = templateAccent(invoicing.accentColor, "#A81645");
   const palette = deriveAccentPalette(accent);
+  const dark = "#313031";
+  // Reference's row-separator tint: color-mix(accent 35%, white).
+  const rowTint = mixWithWhite(accent, 0.65);
   return {
     pageSize: "A4",
-    pageMargins: [44, 110, 44, 50],
+    pageMargins: [44, 120, 44, 50],
     content: [
       {
         absolutePosition: { x: 0, y: 0 },
@@ -25,7 +31,7 @@ export const template7: InvoiceTemplate = (sale, business, invoicing, cashierNam
               { x: 595, y: 140 },
             ],
             closePath: true,
-            color: "#1a1a1a",
+            color: dark,
           },
           {
             type: "polyline",
@@ -39,8 +45,19 @@ export const template7: InvoiceTemplate = (sale, business, invoicing, cashierNam
           },
         ],
       },
-      businessLogoOrPlaceholder(business, 32),
-      { text: business.name, font: "Montserrat", bold: true, fontSize: 11, margin: [0, 8, 0, 6] as [number, number, number, number] },
+      {
+        columns: [
+          [
+            businessLogoOrPlaceholder(business, 32),
+            { text: business.name, font: "Montserrat", bold: true, fontSize: 11, margin: [0, 8, 0, 0] as [number, number, number, number] },
+          ],
+          [
+            { text: `NO: ${sale.invoiceNo}`, font: "Montserrat", bold: true, alignment: "right" as const },
+            { text: `Date: ${sale.date.slice(0, 10)}`, font: "Montserrat", bold: true, alignment: "right" as const, margin: [0, 2, 0, 0] as [number, number, number, number] },
+          ],
+        ],
+        margin: [0, 0, 0, 6] as [number, number, number, number],
+      },
       { text: documentHeading(documentType), font: "Montserrat", bold: true, fontSize: 30, color: accent, margin: [0, 0, 0, 18] as [number, number, number, number] },
       {
         columns: [
@@ -59,10 +76,9 @@ export const template7: InvoiceTemplate = (sale, business, invoicing, cashierNam
         ],
         margin: [0, 0, 0, 16] as [number, number, number, number],
       },
-      { text: `Date: ${sale.date.slice(0, 10)}   No: ${sale.invoiceNo}`, margin: [0, 0, 0, 16] as [number, number, number, number] },
       {
         table: {
-          widths: ["*", 45, 75, 85],
+          widths: ["*", 45, 80, 80],
           headerRows: 1,
           body: [
             [
@@ -80,20 +96,40 @@ export const template7: InvoiceTemplate = (sale, business, invoicing, cashierNam
           ],
         },
         layout: {
-          hLineWidth: () => 0.5,
+          hLineWidth: (i: number) => (i === 0 ? 0 : 0.75),
           vLineWidth: () => 0,
-          hLineColor: () => accent,
+          hLineColor: () => rowTint,
         },
       },
+      // Narrow floating dark bar for just the subtotal, per the reference
+      // (not a full-width row) -- a right-aligned spacer column plus a
+      // fixed-width table, the same technique businessLogoOrPlaceholder
+      // uses to align a fixed-width block within a wider container.
       {
         margin: [0, 10, 0, 0] as [number, number, number, number],
+        columns: [
+          { width: "*", text: "" },
+          {
+            width: 210,
+            table: {
+              widths: [110, 100],
+              body: [
+                [
+                  { text: "Sub Total", bold: true, color: "#ffffff", fillColor: dark, margin: [8, 6, 0, 6] as [number, number, number, number] },
+                  { text: formatMoney(sale.subtotalCents), bold: true, color: "#ffffff", fillColor: dark, alignment: "right" as const, margin: [0, 6, 8, 6] as [number, number, number, number] },
+                ],
+              ],
+            },
+            layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
+          },
+        ],
+      },
+      {
+        alignment: "right" as const,
+        margin: [0, 4, 0, 0] as [number, number, number, number],
         table: {
-          widths: ["*", 90],
+          widths: [110, 100],
           body: [
-            [
-              { text: "Sub Total", bold: true, color: "#ffffff", fillColor: "#1a1a1a", margin: [8, 6, 0, 6] as [number, number, number, number] },
-              { text: formatMoney(sale.subtotalCents), bold: true, color: "#ffffff", fillColor: "#1a1a1a", alignment: "right" as const, margin: [0, 6, 8, 6] as [number, number, number, number] },
-            ],
             ...taxBreakdownRow(sale, invoicing.showTaxBreakdown),
             [
               { text: "Total", bold: true },
@@ -111,8 +147,14 @@ export const template7: InvoiceTemplate = (sale, business, invoicing, cashierNam
         margin: [0, 26, 0, 0] as [number, number, number, number],
         columns: [
           footerNoteBlock(business, invoicing.showFooterNote),
-          { text: "Thank You!", font: "Brittany", fontSize: 32, color: "#1a1a1a", alignment: "right" as const },
+          { text: "Thank You!", font: "Brittany", fontSize: 32, color: dark, alignment: "right" as const },
         ],
+      },
+      // Full-width dark bar hugging the bottom edge (reference: a rect at
+      // y=1943 h=57 of its 2000-tall viewBox, scaled onto A4's 841.89pt).
+      {
+        absolutePosition: { x: 0, y: 818 },
+        canvas: [{ type: "rect", x: 0, y: 0, w: 595.28, h: 24, color: dark }],
       },
     ],
     defaultStyle: { fontSize: 10, font: "Serif" },

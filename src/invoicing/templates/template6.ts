@@ -2,30 +2,64 @@ import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
 import type { Content } from "pdfmake/interfaces";
-import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAccentPalette, documentHeading, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
+import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAccentPalette, documentHeading, footerNoteBlock, mixWithWhite, taxBreakdownRow, templateAccent } from "./shared";
 
 // Curved banner header matching "Blue Modern Creative Professional
-// Company Invoice". Native color: deep blue.
+// Company Invoice" (native color: deep blue) and its red sibling in the
+// same design project, "Red Modern Invoice Template" -- confirmed by
+// wave.svg, the shared source both recolor via CSS variables. The
+// reference's banner is two-tone (a lighter accent ribbon crossing the
+// primary wave diagonally), its item table is fully bordered/gridded,
+// and it adds a blank "Note:" line plus two signature underlines above
+// the footer -- all three reproduced below.
 export const template6: InvoiceTemplate = (sale, business, invoicing, cashierName, documentType) => {
   const accent = templateAccent(invoicing.accentColor, "#1e3a8a");
   const palette = deriveAccentPalette(accent);
+  const rowLineColor = "#c9c9c9";
+  const signatureLineColor = "#8b8b8b";
   return {
     pageSize: "A4",
     pageMargins: [0, 0, 0, 50],
     content: [
       {
         canvas: [
+          // Back layer: the primary wave, dipping deepest at the left
+          // edge per the reference (y up to ~202 at x=0, ~119 at x=595).
           {
             type: "polyline",
             points: [
               { x: 0, y: 0 },
+              { x: 299, y: 0 },
+              { x: 362, y: 0 },
               { x: 595, y: 0 },
-              { x: 595, y: 110 },
-              { x: 300, y: 130 },
-              { x: 0, y: 95 },
+              { x: 595, y: 119 },
+              { x: 368, y: 149 },
+              { x: 261, y: 144 },
+              { x: 174, y: 139 },
+              { x: 0, y: 202 },
             ],
             closePath: true,
             color: accent,
+          },
+          // Front layer: a lighter diagonal ribbon crossing the wave,
+          // matching the reference's distinct (brighter) accent color.
+          {
+            type: "polyline",
+            points: [
+              { x: 299, y: 0 },
+              { x: 362, y: 0 },
+              { x: 330, y: 8 },
+              { x: 178, y: 32 },
+              { x: 60, y: 46 },
+              { x: 15, y: 63 },
+              { x: 0, y: 72 },
+              { x: 0, y: 55 },
+              { x: 59, y: 31 },
+              { x: 156, y: 19 },
+              { x: 279, y: 4 },
+            ],
+            closePath: true,
+            color: mixWithWhite(accent, 0.3),
           },
         ],
       },
@@ -34,7 +68,7 @@ export const template6: InvoiceTemplate = (sale, business, invoicing, cashierNam
         columns: [
           { ...(businessLogoOrPlaceholder(business, 32) as object), width: 32 } as Content,
           { text: documentHeading(documentType), fontSize: 30, bold: true, color: palette.onAccent, width: "*", margin: [12, 0, 0, 0] as [number, number, number, number] },
-          { text: `NO: ${sale.invoiceNo}`, fontSize: 10, bold: true, color: palette.onAccent, alignment: "right" as const, width: "auto" },
+          { text: `NO: ${sale.invoiceNo}`, fontSize: 12, bold: true, color: palette.onAccent, alignment: "right" as const, width: "auto" },
           { text: "", width: 44 },
         ],
       },
@@ -62,7 +96,7 @@ export const template6: InvoiceTemplate = (sale, business, invoicing, cashierNam
       {
         margin: [44, 18, 44, 0] as [number, number, number, number],
         table: {
-          widths: ["*", 45, 75, 85],
+          widths: ["*", 45, 80, 80],
           headerRows: 1,
           body: [
             [
@@ -80,9 +114,10 @@ export const template6: InvoiceTemplate = (sale, business, invoicing, cashierNam
           ],
         },
         layout: {
-          hLineWidth: () => 0.5,
-          vLineWidth: () => 0,
-          hLineColor: () => "#dddddd",
+          hLineWidth: (i: number, node: { table: { body: unknown[] } }) => (i === 0 || i === node.table.body.length ? 1 : 0.5),
+          vLineWidth: () => 0.5,
+          hLineColor: () => rowLineColor,
+          vLineColor: () => rowLineColor,
         },
       },
       {
@@ -102,6 +137,25 @@ export const template6: InvoiceTemplate = (sale, business, invoicing, cashierNam
           ],
         },
         layout: { hLineWidth: () => 0, vLineWidth: () => 0 },
+      },
+      {
+        margin: [44, 18, 44, 0] as [number, number, number, number],
+        columns: [
+          { text: "Note:", bold: true, width: "auto" },
+          {
+            width: 150,
+            margin: [8, 10, 0, 0] as [number, number, number, number],
+            canvas: [{ type: "line", x1: 0, y1: 0, x2: 150, y2: 0, lineWidth: 1, lineColor: signatureLineColor }],
+          },
+        ],
+      },
+      {
+        margin: [44, 14, 0, 0] as [number, number, number, number],
+        canvas: [{ type: "line", x1: 0, y1: 0, x2: 160, y2: 0, lineWidth: 1, lineColor: signatureLineColor }],
+      },
+      {
+        margin: [44, 14, 0, 0] as [number, number, number, number],
+        canvas: [{ type: "line", x1: 0, y1: 0, x2: 160, y2: 0, lineWidth: 1, lineColor: signatureLineColor }],
       },
       ...cashierLine(cashierName, invoicing.showCashierName).map((l) => ({
         ...l,

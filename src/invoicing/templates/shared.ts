@@ -31,6 +31,16 @@ function toHex2(n: number): string {
     .padStart(2, "0");
 }
 
+// Blends a hex color toward white by `amount` (0-1) -- shared by
+// deriveAccentPalette's tint below and by templates that need a second,
+// differently-weighted tint of the same accent (e.g. template4's two-tone
+// wave footer).
+export function mixWithWhite(hex: string, amount: number): string {
+  const { r, g, b } = hexToRgb(hex);
+  const mix = (c: number) => c + (255 - c) * amount;
+  return `#${toHex2(mix(r))}${toHex2(mix(g))}${toHex2(mix(b))}`;
+}
+
 // Derives a coordinated palette from the single admin-picked accent color,
 // rather than every template reusing the raw accent hex directly as a fill
 // AND a text color (which breaks readability for light accent picks, e.g.
@@ -51,9 +61,8 @@ export interface AccentPalette {
 export function deriveAccentPalette(accentColor: string): AccentPalette {
   const { r, g, b } = hexToRgb(accentColor);
   const luminance = (0.299 * r + 0.587 * g + 0.114 * b) / 255;
-  const mix = (c: number, amount: number) => c + (255 - c) * amount;
   return {
-    tint: `#${toHex2(mix(r, 0.88))}${toHex2(mix(g, 0.88))}${toHex2(mix(b, 0.88))}`,
+    tint: mixWithWhite(accentColor, 0.88),
     onAccent: luminance > 0.6 ? "#1a1a1a" : "#ffffff",
   };
 }

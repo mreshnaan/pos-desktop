@@ -9,7 +9,9 @@ import { businessContactLines, businessLogoOrPlaceholder, cashierLine, documentH
 // plain vector circle). Native color: near-black.
 export const template5: InvoiceTemplate = (sale, business, invoicing, cashierName, documentType) => {
   const accent = templateAccent(invoicing.accentColor, "#1a1a1a");
-  const initial = business.name.trim().charAt(0).toUpperCase() || "?";
+  // Lowercase + trailing period, matching the reference's cursive "m."
+  // monogram (rendered in the Brittany script font below).
+  const initial = `${business.name.trim().charAt(0).toLowerCase() || "?"}.`;
   return {
     pageSize: "A4",
     pageMargins: [50, 50, 50, 50],
@@ -33,8 +35,8 @@ export const template5: InvoiceTemplate = (sale, business, invoicing, cashierNam
               },
               {
                 text: initial,
+                font: "Brittany",
                 fontSize: 26,
-                bold: true,
                 alignment: "center" as const,
                 relativePosition: { x: 0, y: -68 },
               },
@@ -94,9 +96,9 @@ export const template5: InvoiceTemplate = (sale, business, invoicing, cashierNam
           ],
         },
         layout: {
-          hLineWidth: (i: number) => (i === 1 ? 1 : 0.5),
+          hLineWidth: (i: number, node: { table: { body: unknown[] } }) => (i === 1 || i === node.table.body.length ? 1 : 0),
           vLineWidth: () => 0,
-          hLineColor: () => "#c8c8c8",
+          hLineColor: () => accent,
           paddingTop: () => 7,
           paddingBottom: () => 7,
         },

@@ -1,13 +1,17 @@
 import { formatMoney } from "@/domain/money";
 import { lineTotal } from "@/domain/sale";
 import type { InvoiceTemplate } from "./types";
-import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAccentPalette, documentHeading, footerNoteBlock, taxBreakdownRow, templateAccent } from "./shared";
+import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAccentPalette, documentHeading, footerNoteBlock, mixWithWhite, taxBreakdownRow, templateAccent } from "./shared";
 
-// Bold wordmark, light-gray table header, dark wave footer. Native color:
-// charcoal, matching the reference's fixed dark gray.
+// Bold wordmark, light-gray table header, two-tone wave footer. Native
+// color: charcoal, matching the reference's fixed dark gray.
 export const template4: InvoiceTemplate = (sale, business, invoicing, cashierName, documentType) => {
   const accent = templateAccent(invoicing.accentColor, "#2b2b2b");
   const palette = deriveAccentPalette(accent);
+  // Second, stronger tint than palette.tint (which is nearly white) -- gives
+  // the wave footer's back layer a visible mid-gray distinct from the front
+  // accent-colored layer, per the reference's light-gray-behind-dark wave.
+  const waveLight = mixWithWhite(accent, 0.75);
   return {
     pageSize: "A4",
     pageMargins: [40, 40, 40, 110],
@@ -18,7 +22,7 @@ export const template4: InvoiceTemplate = (sale, business, invoicing, cashierNam
           { text: `NO. ${sale.invoiceNo}`, alignment: "right" as const, fontSize: 9, bold: true },
         ],
       },
-      { text: documentHeading(documentType), fontSize: 44, bold: true, margin: [0, 16, 0, 20] },
+      { text: documentHeading(documentType), fontSize: 52, bold: true, margin: [0, 12, 0, 20] },
       { text: `Date: ${sale.date.slice(0, 10)}`, bold: true, margin: [0, 0, 0, 18] },
       {
         columns: [
@@ -100,6 +104,24 @@ export const template4: InvoiceTemplate = (sale, business, invoicing, cashierNam
       {
         absolutePosition: { x: 0, y: 762 },
         canvas: [
+          // Back layer (light tint): drawn first so the front layer's
+          // trough exposes it as a distinct band, per the reference's
+          // two-tone wave.
+          {
+            type: "polyline",
+            points: [
+              { x: 0, y: 5 },
+              { x: 150, y: 25 },
+              { x: 320, y: 10 },
+              { x: 480, y: 40 },
+              { x: 595, y: 55 },
+              { x: 595, y: 80 },
+              { x: 0, y: 80 },
+            ],
+            closePath: true,
+            color: waveLight,
+          },
+          // Front layer (accent color).
           {
             type: "polyline",
             points: [

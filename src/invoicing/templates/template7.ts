@@ -7,15 +7,18 @@ import { businessContactLines, businessLogoOrPlaceholder, cashierLine, deriveAcc
 // geometric triangle corner, a full-width dark footer bar, Montserrat
 // headings, PT Serif body/table text, Brittany-script "Thank You!" --
 // confirmed as the one template using three distinct font families.
-// Native color: deep red (the reference's own default accent,
-// #A81645); native dark tone #313031 (the reference's fixed secondary
-// color, distinct from the accent).
+// Colors and triangle geometry below are taken directly from the
+// design's .dc.html/SVG export: native accent #b21645, native dark
+// #333333 (both hardcoded in the export's CSS/SVG, not approximated),
+// row-separator tint #e0587f. Triangle vertices are the export's SVG
+// polygon points (a 210x297 viewBox = 1mm/unit over the full A4 page)
+// converted mm->pt (x2.834645669). The footer bar isn't in the .dc.html
+// export itself but is kept by request.
 export const template7: InvoiceTemplate = (sale, business, invoicing, cashierName, documentType) => {
-  const accent = templateAccent(invoicing.accentColor, "#A81645");
+  const accent = templateAccent(invoicing.accentColor, "#b21645");
   const palette = deriveAccentPalette(accent);
-  const dark = "#313031";
-  // Reference's row-separator tint: color-mix(accent 35%, white).
-  const rowTint = mixWithWhite(accent, 0.65);
+  const dark = "#333333";
+  const rowTint = accent === "#b21645" ? "#e0587f" : mixWithWhite(accent, 0.65);
   return {
     pageSize: "A4",
     pageMargins: [44, 120, 44, 50],
@@ -23,25 +26,28 @@ export const template7: InvoiceTemplate = (sale, business, invoicing, cashierNam
       {
         absolutePosition: { x: 0, y: 0 },
         canvas: [
+          // Page background: the export's <section> has background:#f2f2f2
+          // (a faint warm gray, not white) under everything else.
+          { type: "rect", x: 0, y: 0, w: 595.28, h: 841.89, color: "#f2f2f2" },
           {
             type: "polyline",
             points: [
-              { x: 300, y: 0 },
+              { x: 269, y: 0 },
               { x: 595, y: 0 },
-              { x: 595, y: 140 },
+              { x: 389, y: 85 },
             ],
             closePath: true,
-            color: dark,
+            color: accent,
           },
           {
             type: "polyline",
             points: [
-              { x: 380, y: 0 },
               { x: 595, y: 0 },
-              { x: 595, y: 100 },
+              { x: 428, y: 68 },
+              { x: 595, y: 198 },
             ],
             closePath: true,
-            color: accent,
+            color: dark,
           },
         ],
       },
@@ -49,11 +55,11 @@ export const template7: InvoiceTemplate = (sale, business, invoicing, cashierNam
         columns: [
           [
             businessLogoOrPlaceholder(business, 32),
-            { text: business.name, font: "Montserrat", bold: true, fontSize: 11, margin: [0, 8, 0, 0] as [number, number, number, number] },
+            { text: business.name, font: "Montserrat", bold: true, fontSize: 11, color: "#3a3a3a", margin: [0, 8, 0, 0] as [number, number, number, number] },
           ],
           [
-            { text: `NO: ${sale.invoiceNo}`, font: "Montserrat", bold: true, alignment: "right" as const },
-            { text: `Date: ${sale.date.slice(0, 10)}`, font: "Montserrat", bold: true, alignment: "right" as const, margin: [0, 2, 0, 0] as [number, number, number, number] },
+            { text: `NO: ${sale.invoiceNo}`, font: "Montserrat", bold: true, color: "#3a3a3a", alignment: "right" as const },
+            { text: `Date: ${sale.date.slice(0, 10)}`, alignment: "right" as const, margin: [0, 2, 0, 0] as [number, number, number, number] },
           ],
         ],
         margin: [0, 0, 0, 6] as [number, number, number, number],
@@ -88,10 +94,10 @@ export const template7: InvoiceTemplate = (sale, business, invoicing, cashierNam
               { text: "Total", font: "Montserrat", bold: true, color: palette.onAccent, fillColor: accent, alignment: "right" as const },
             ],
             ...sale.lines.map((l) => [
-              l.name,
-              { text: String(l.qty), alignment: "right" as const },
-              { text: formatMoney(l.unitPriceCents), alignment: "right" as const },
-              { text: formatMoney(lineTotal(l)), alignment: "right" as const },
+              { text: l.name, color: "#5f5f5f" },
+              { text: String(l.qty), color: "#5f5f5f", alignment: "right" as const },
+              { text: formatMoney(l.unitPriceCents), color: "#5f5f5f", alignment: "right" as const },
+              { text: formatMoney(lineTotal(l)), color: "#5f5f5f", alignment: "right" as const },
             ]),
           ],
         },
